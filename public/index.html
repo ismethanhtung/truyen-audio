@@ -11,8 +11,15 @@ svg{width:100%;border-radius:14px;box-shadow:0 14px 25px #18383122}h1{font:norma
 button{cursor:pointer;background:none;border:none;border-top:1px solid #dcded4;font:inherit;color:inherit;padding:20px;display:flex;gap:20px;width:100%;text-align:left}
 button[aria-current=true]{background:#dfebe2;color:#115c50;font-weight:600}button:hover{background:#e7eee5}span{margin-left:auto}
 @media(max-width:620px){section{display:block;margin:10px 0 30px}svg{width:100%;height:175px;margin-bottom:24px}header{padding:18px}}
+#connection{display:flex;align-items:center;gap:8px;font-size:13px;color:#586561}
+#connection:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+#connection[data-state=ok]{color:#13754e}
+#connection[data-state=error]{color:#a33222}
+#retry{width:auto;padding:5px;border:0;text-decoration:underline;font-size:13px}
+#retry[hidden]{display:none}
+header{flex-wrap:wrap;gap:12px}
 </style>
-<header><strong>◖ Bến Kể</strong><small>TRUYỆN AUDIO</small></header>
+<header><strong>◖ Bến Kể</strong><div id="connection"><span role="status" id="status">Đang kiểm tra…</span><button id="retry" hidden>Thử lại</button></div></header>
 <main>
 <section>
 <svg viewBox="0 0 320 370" preserveAspectRatio="xMidYMid slice" aria-label="Con thuyền dưới trăng" role="img">
@@ -30,10 +37,39 @@ button[aria-current=true]{background:#dfebe2;color:#115c50;font-weight:600}butto
 </main>
 <script type="module">
 const $=s=>document.querySelector(s), player=$('audio')
-try {
- const response=await fetch('/api/stories')
- if(!response.ok) throw Error()
- const [story]=await response.json()
+const endpoint='/api/stories'
+const demo=endpoint==='/stories.json'
+const retry=$('#retry')
+let loaded=false, pending=false
+function status(state,text){
+ $('#connection').dataset.state=state
+ $('#status').textContent=text
+ retry.hidden=state!=='error'
+}
+async function check(){
+ if(pending) return
+ pending=true
+ try {
+   const response=await fetch(endpoint,{cache:'no-store',signal:AbortSignal.timeout(10000)})
+   if(!response.ok) throw Error()
+   const [story]=await response.json()
+   if(!story?.title || !Array.isArray(story.chapters) || !story.chapters.length) throw Error()
+   if(!loaded) render(story)
+   loaded=true
+   status(demo?'demo':'ok',demo?'Nghe thử · Dữ liệu mẫu':'Đã kết nối API')
+ } catch {
+   status('error',demo?'Lỗi dữ liệu mẫu':'Mất kết nối API')
+   if(!loaded) $('#title').textContent='Không tải được truyện.'
+ } finally { pending=false }
+}
+retry.onclick=()=>{status('pending','Đang kiểm tra…'); check()}
+check()
+if(!demo){
+ setInterval(()=>{if(!document.hidden) check()},60000)
+ window.addEventListener('online',check)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden) check()})
+}
+function render(story){
  $('#title').textContent=story.title
  $('#author').textContent=story.author.toUpperCase()
  const rows=story.chapters.map(({title},i)=>{
@@ -59,6 +95,6 @@ try {
  player.onended=()=>{if(rows[current+1])select(current+1,true)}
  player.onerror=()=>$('#now').textContent='Không tải được âm thanh. Chọn lại chương để thử lại.'
  select(0,false)
-} catch {$('#title').textContent='Không tải được truyện. Vui lòng tải lại trang.'}
+}
 </script>
 </html>

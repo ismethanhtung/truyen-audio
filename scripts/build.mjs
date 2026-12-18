@@ -14,7 +14,6 @@ export function build(out, origin) {
     copyFileSync('seed/stories.json',join(out,'stories.json'))
     html = html.replace("'/api/stories'","'/stories.json'")
       .replace("'/api/audio/'+c.id","'/'+c.id+'.wav'")
-      .replace('TRUYỆN AUDIO','NGHE THỬ')
   }
   writeFileSync(join(out,'index.html'),html)
 }

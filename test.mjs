@@ -75,3 +75,32 @@ test('Vercel demo and EC2 builds',async t=>{
   assert.ok(html.includes('https://audio.example.org/api/audio/'))
   assert.throws(()=>build(dir,'http://audio.example.org'))
 })
+
+test('connection badge distinguishes API failure, recovery and static data',async t=>{
+  const {runInNewContext}=await import('node:vm')
+  const {build}=await import('./scripts/build.mjs')
+  const dir=mkdtempSync(tmpdir()+'/badge-')
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  for(const origin of [undefined,'https://audio.example.org']){
+    build(dir,origin)
+    const script=readFileSync(dir+'/index.html','utf8').split('<script type="module">')[1].split('</script>')[0]
+    const nodes={}
+    const document={
+      querySelector:key=>nodes[key]??={dataset:{},append(){}},
+      createElement:()=>({append(){},setAttribute(){},lastChild:{}}),
+      addEventListener(){}
+    }
+    let ok=false
+    const ctx={document,window:document,setInterval(){},AbortSignal,
+      fetch:async()=>({ok,json:async()=>JSON.parse(readFileSync('seed/stories.json'))})}
+    runInNewContext(script,ctx)
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(nodes['#connection'].dataset.state,'error')
+    assert.equal(nodes['#retry'].hidden,false)
+    ok=true
+    nodes['#retry'].onclick()
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(nodes['#connection'].dataset.state,origin?'ok':'demo')
+    assert.equal(nodes['#retry'].hidden,true)
+  }
+})
