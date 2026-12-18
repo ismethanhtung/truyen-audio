@@ -1,0 +1,17 @@
+{
+  "name": "truyen-audio",
+  "private": true,
+  "version": "0.2.0",
+  "engines": {
+    "node": ">=24.12"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "start": "node server.mjs",
+    "test": "node --test test.mjs",
+    "backup": "node db.mjs backup",
+    "restore": "node db.mjs restore",
+    "deploy": "bash scripts/deploy.sh",
+    "guard:version": "node -e \"require('node:assert').ok(require('fs').readFileSync('changelog/changelog.md','utf8').startsWith('# '+require('./package.json').version+' '))\""
+  }
+}

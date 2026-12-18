@@ -1,0 +1,9 @@
+data/
+backups/
+.env*
+.vercel/
+node_modules/
+*.sqlite*
+*.log
+.DS_Store
+dist/
