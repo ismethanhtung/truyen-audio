@@ -1,8 +1,20 @@
 # Bến Kể
 
-Chạy từ gốc Truyen-audio với Node 24.12+ bằng `npm start`, mở http://127.0.0.1:3080. Không có thư viện cần cài. Chạy `npm test` với DB tạm.
+Chạy từ gốc Truyen-audio với Node 24.12+ bằng `npm ci && npm start`, mở http://127.0.0.1:3080. Chạy `npm test` với DB tạm.
 
-Trang tĩnh public/index.html hiển thị truyện đầu tiên. Node phục vụ GET /api/health, /api/stories và /api/audio/:id (WAV, hỗ trợ một byte range). DB data/library.sqlite chứa stories và chapters, bao gồm audio. Hai WAV trong seed chỉ dùng lần đầu, giọng Linh macOS, chưa nối VieNeu. API công khai chỉ đọc.
+Trang chủ có tìm kiếm, đọc chữ, tủ truyện và trình phát nền. Node phục vụ GET /api/health, /api/stories và /api/audio/:id (WAV, hỗ trợ một byte range). DB data/library.sqlite chứa stories và chapters, bao gồm audio. Hai WAV trong seed chỉ dùng lần đầu, giọng Linh macOS, chưa nối VieNeu. Bản công khai chỉ đọc. Vercel khóa biểu mẫu đăng nhập khi build, Docker mặc định ACCOUNTS_ENABLED=false. Tủ khách và chương gần nhất lưu trong localStorage trên thiết bị, xóa dữ liệu trình duyệt sẽ mất. Chưa thu phí VIP.
+
+## Tài khoản local
+
+Chạy `PORT=3081 npm start` và mở http://localhost:3081. Dùng email thử, mật khẩu 10–128 ký tự. Chưa có xác minh email hoặc quên mật khẩu. Phiên có hạn 7 ngày, trình duyệt giữ token trong sessionStorage của tab. DB và backup chứa dữ liệu riêng tư, giữ ngoài Git. Chỉ dùng trên máy tin cậy.
+
+Google Identity Services dùng OAuth Web Client ID. Thêm http://localhost và http://localhost:3081 vào Authorized JavaScript origins, chạy `GOOGLE_CLIENT_ID=YOUR_ID.apps.googleusercontent.com PORT=3081 npm start`. Không dùng Client Secret. Backend kiểm tra chữ ký, issuer, audience, email_verified, thời hạn và định danh sub. Hai phương thức cùng email không tự động ghép.
+
+## Nguồn chữ
+
+`node scripts/zongheng.mjs` tải mục lục https://book.zongheng.com/showchapter/672340.html và ghi seed/kiem.json. Khởi động lại để thêm mục mới, giữ nguyên nội dung hiện có. Các liên kết tới Zongheng có thể cần đăng nhập hoặc bị giới hạn theo khu vực. Trang mở đầu chứa tóm tắt do Bến Kể viết, không phải toàn văn bản dịch.
+
+Với văn bản bạn được phép dùng, chạy từ gốc repo trên máy chứa DB, ví dụ `node scripts/import-text.mjs z36898237 vi ./chuong-1.txt`. Thay vi bằng zh cho nguyên bản hoặc thay đường dẫn bằng URL HTTPS trực tiếp text/plain. Script sao lưu trước khi thay tóm tắt và từ chối ghi đè toàn văn. Không commit văn bản riêng hay file DB. Chỉ chạy trên đúng DB đích, không tự đồng bộ giữa Mac và EC2.
 
 ## EC2
 

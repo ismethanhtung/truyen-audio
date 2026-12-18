@@ -1,3 +1,4 @@
+import {migrate} from "./library.mjs"
 import { DatabaseSync } from 'node:sqlite'
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -43,7 +44,9 @@ export function openLibrary() {
     }
   }
   validate(file)
-  return new DatabaseSync(file,{readOnly:true})
+  const db = new DatabaseSync(file)
+  migrate(db)
+  return db
 }
 
 function copyDatabase(source,target) {

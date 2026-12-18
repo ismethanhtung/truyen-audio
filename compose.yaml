@@ -2,6 +2,9 @@ services:
   app:
     build: .
     image: truyen-audio-app:latest
+    environment:
+      ACCOUNTS_ENABLED: ${ACCOUNTS_ENABLED:-false}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
     pull_policy: never
     networks:
       default:

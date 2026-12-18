@@ -1,3 +1,6 @@
+# 0.4.0 — MVP-READ-004
+Tài khoản email, xác thực Google có cấu hình, tủ và lịch sử, đọc chữ và nghe, danh mục Kiếm Lai.
+
 # 0.3.0 — MVP-OPS-003
 HTTPS trên EC2, trạng thái kết nối và thử lại.
 

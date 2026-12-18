@@ -1,24 +1,39 @@
+import {catalog} from './library.mjs'
+import {account} from './accounts.mjs'
 import {createServer} from 'node:http'
 import {readFileSync} from 'node:fs'
 import {openLibrary,tick} from './db.mjs'
 
-export function serve(db) {
-  return createServer((req,res)=>{
+export function serve(db,accountsEnabled=process.env.ACCOUNTS_ENABLED==='true'||(process.env.ACCOUNTS_ENABLED===undefined&&!process.env.HOST)) {
+  return createServer(async (req,res)=>{
     const path=req.url.split('?')[0]
     const send=(code,body='',type='text/plain')=>{
       res.writeHead(code,{'Content-Type':type,'Content-Length':Buffer.byteLength(body)})
       res.end(body)
     }
     try {
+      const json=(code,obj={})=>send(code,JSON.stringify(obj),'application/json')
+      res.setHeader('Access-Control-Allow-Origin','*')
+      res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type')
+      res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS')
+      if(req.method==='OPTIONS')return send(204)
+      if(/^\/api\/(me|register|login|logout|google|shelf)$/.test(path)){
+        res.setHeader('Cache-Control','no-store')
+        if(!accountsEnabled)return path==='/api/me'?json(200,{disabled:true,items:[]}):json(403,{error:'Chưa mở tài khoản trên máy chủ này.'})
+        return await account(db,req,path,json)
+      }
       if (!['GET','HEAD'].includes(req.method)) return send(405)
-      if (path==='/') return send(200,readFileSync('public/index.html'),'text/html; charset=utf-8')
-      if (path==='/api/health') return send(200,db.prepare("SELECT 'ok' AS status FROM stories LIMIT 1").get().status)
-      if (path==='/api/stories') {
-        res.setHeader("Access-Control-Allow-Origin","*")
-        const stories=db.prepare('SELECT * FROM stories ORDER BY id').all()
-        const chapters=db.prepare('SELECT id,title FROM chapters WHERE story_id=? ORDER BY id')
-        for(const s of stories) s.chapters=chapters.all(s.id)
-        return send(200,JSON.stringify(stories),'application/json')
+      const assets=new Map([['/',['index.html','text/html']],['/app.js',['app.js','text/javascript']],['/style.css',['style.css','text/css']],['/kiem.png',['kiem.png','image/png']],['/river.svg',['river.svg','image/svg+xml']]])
+      if(assets.has(path)){
+        const [name,type]=assets.get(path)
+        return send(200,readFileSync('public/'+name),type+'; charset=utf-8')
+      }
+      if(path==='/api/health')return send(200,db.prepare("SELECT 'ok' AS status FROM stories LIMIT 1").get().status)
+      if(path==='/api/stories')return json(200,catalog(db))
+      const page=path.match(/^\/api\/pages\/([a-z0-9]+)$/)?.[1]
+      if(page){
+        const row=db.prepare('SELECT * FROM pages WHERE id=?').get(page)
+        return row?json(200,row):json(404)
       }
       const id=path.match(/^\/api\/audio\/(\d+)$/)?.[1]
       const size=id && db.prepare('SELECT length(audio) AS n FROM chapters WHERE id=?').get(id)?.n

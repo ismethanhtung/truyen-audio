@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 370" preserveAspectRatio="xMidYMid slice" aria-label="Con thuyền dưới trăng" role="img">
+<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#377576"/><stop offset=".6" stop-color="#f6bf89"/><stop offset="1" stop-color="#367472"/></linearGradient></defs>
+<path fill="url(#sky)" d="M0 0H320V370H0Z"/><circle cx="196" cy="141" r="48" fill="#ffe3ac"/>
+<path fill="#527872" d="M0 90L102 157 151 146 240 199 320 123V228H0Z"/>
+<path fill="#1d504e" d="M0 120Q66 145 92 185L171 216H0M320 153L275 166 213 210H320"/>
+<path stroke="#ffe6b8" stroke-width="3" d="M166 221h60m-42 8h29m-50 11h69m-58 12h34m-20 12h53m-62 26h22"/>
+<path fill="#123e40" d="M90 254q52 13 109 0l-19 13h-72ZM115 257q7-39 41 0M0 270Q80 318 180 325L320 284V370H0"/>
+<path stroke="#153c3e" fill="none" stroke-width="2" d="M84 101l9 6 10-9m8-12 7 5 9-8"/>
+</svg>

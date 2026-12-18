@@ -1,100 +1,19 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-api="">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Bến Kể · Truyện audio</title>
-<style>
-*{box-sizing:border-box}body{background:#f7f5ee;color:#193d39;font:16px system-ui;margin:0}main,header{max-width:940px;margin:auto;padding:24px}
-header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dcded4}strong{font:700 26px Georgia}
-small{letter-spacing:2px;font-size:11px;font-weight:700}section{display:grid;grid-template-columns:36% 1fr;gap:6%;align-items:center;margin:40px 0 54px}
-svg{width:100%;border-radius:14px;box-shadow:0 14px 25px #18383122}h1{font:normal clamp(34px,5vw,54px)/1.1 Georgia;margin:18px 0}p{color:#566f68}audio{width:100%;margin-top:12px}
-button{cursor:pointer;background:none;border:none;border-top:1px solid #dcded4;font:inherit;color:inherit;padding:20px;display:flex;gap:20px;width:100%;text-align:left}
-button[aria-current=true]{background:#dfebe2;color:#115c50;font-weight:600}button:hover{background:#e7eee5}span{margin-left:auto}
-@media(max-width:620px){section{display:block;margin:10px 0 30px}svg{width:100%;height:175px;margin-bottom:24px}header{padding:18px}}
-#connection{display:flex;align-items:center;gap:8px;font-size:13px;color:#586561}
-#connection:before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
-#connection[data-state=ok]{color:#13754e}
-#connection[data-state=error]{color:#a33222}
-#retry{width:auto;padding:5px;border:0;text-decoration:underline;font-size:13px}
-#retry[hidden]{display:none}
-header{flex-wrap:wrap;gap:12px}
-</style>
-<header><strong>◖ Bến Kể</strong><div id="connection"><span role="status" id="status">Đang kiểm tra…</span><button id="retry" hidden>Thử lại</button></div></header>
-<main>
-<section>
-<svg viewBox="0 0 320 370" preserveAspectRatio="xMidYMid slice" aria-label="Con thuyền dưới trăng" role="img">
-<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#377576"/><stop offset=".6" stop-color="#f6bf89"/><stop offset="1" stop-color="#367472"/></linearGradient></defs>
-<path fill="url(#sky)" d="M0 0H320V370H0Z"/><circle cx="196" cy="141" r="48" fill="#ffe3ac"/>
-<path fill="#527872" d="M0 90L102 157 151 146 240 199 320 123V228H0Z"/>
-<path fill="#1d504e" d="M0 120Q66 145 92 185L171 216H0M320 153L275 166 213 210H320"/>
-<path stroke="#ffe6b8" stroke-width="3" d="M166 221h60m-42 8h29m-50 11h69m-58 12h34m-20 12h53m-62 26h22"/>
-<path fill="#123e40" d="M90 254q52 13 109 0l-19 13h-72ZM115 257q7-39 41 0M0 270Q80 318 180 325L320 284V370H0"/>
-<path stroke="#153c3e" fill="none" stroke-width="2" d="M84 101l9 6 10-9m8-12 7 5 9-8"/>
-</svg>
-<div><small id="author"></small><h1 id="title">Đang tải truyện…</h1><p id="now"></p><audio controls preload="metadata"></audio></div>
-</section>
-<h2>Danh sách chương</h2><div id="list"></div>
-</main>
-<script type="module">
-const $=s=>document.querySelector(s), player=$('audio')
-const endpoint='/api/stories'
-const demo=endpoint==='/stories.json'
-const retry=$('#retry')
-let loaded=false, pending=false
-function status(state,text){
- $('#connection').dataset.state=state
- $('#status').textContent=text
- retry.hidden=state!=='error'
-}
-async function check(){
- if(pending) return
- pending=true
- try {
-   const response=await fetch(endpoint,{cache:'no-store',signal:AbortSignal.timeout(10000)})
-   if(!response.ok) throw Error()
-   const [story]=await response.json()
-   if(!story?.title || !Array.isArray(story.chapters) || !story.chapters.length) throw Error()
-   if(!loaded) render(story)
-   loaded=true
-   status(demo?'demo':'ok',demo?'Nghe thử · Dữ liệu mẫu':'Đã kết nối API')
- } catch {
-   status('error',demo?'Lỗi dữ liệu mẫu':'Mất kết nối API')
-   if(!loaded) $('#title').textContent='Không tải được truyện.'
- } finally { pending=false }
-}
-retry.onclick=()=>{status('pending','Đang kiểm tra…'); check()}
-check()
-if(!demo){
- setInterval(()=>{if(!document.hidden) check()},60000)
- window.addEventListener('online',check)
- document.addEventListener('visibilitychange',()=>{if(!document.hidden) check()})
-}
-function render(story){
- $('#title').textContent=story.title
- $('#author').textContent=story.author.toUpperCase()
- const rows=story.chapters.map(({title},i)=>{
-   const row=document.createElement('button')
-   row.textContent=String(i+1).padStart(2,'0')+'　'+title
-   row.append(document.createElement('span'))
-   row.onclick=()=>select(i,true)
-   $('#list').append(row)
-   return row
- })
- let current
- function select(i,play){
-   current=i
-   const c=story.chapters[i]
-   $('#now').textContent='Chương '+(i+1)+' · '+c.title
-   rows.forEach((row,j)=>{
-     row.setAttribute('aria-current',i===j)
-     row.lastChild.textContent=i===j?'Đã chọn':'▶'
-   })
-   player.src='/api/audio/'+c.id
-   if(play) player.play().catch(()=>{})
- }
- player.onended=()=>{if(rows[current+1])select(current+1,true)}
- player.onerror=()=>$('#now').textContent='Không tải được âm thanh. Chọn lại chương để thử lại.'
- select(0,false)
-}
-</script>
+<title>Bến Kể · Đọc và nghe truyện</title>
+<link rel="stylesheet" href="/style.css">
+<header><nav>
+<a href="#home" class="logo"><b><i></i><i></i><i></i><i></i><i></i></b>Bến Kể</a>
+<a href="#home" id="home">Khám phá</a><a href="#shelf" id="shelf">Tủ truyện</a>
+<label class="search"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg><input type="search" placeholder="Tên truyện, tác giả…" aria-label="Tìm truyện"></label>
+<button id="vip">♕ VIP</button><button id="login" class="primary">Đăng nhập</button>
+</nav></header>
+<main><div class="line"><small id="status" role="status">Đang kết nối…</small><button id="retry" hidden>Thử lại</button></div>
+<div id="view">Đang tải thư viện…</div></main>
+<footer><audio controls preload="metadata"></audio><div><b id="track"></b><div id="sub"></div></div><button id="close" aria-label="Đóng trình phát">×</button></footer>
+<dialog><button id="dismiss" aria-label="Đóng">×</button><div id="modal"></div></dialog>
+<div id="notice" role="status"></div>
+<script type="module" src="/app.js"></script>
 </html>

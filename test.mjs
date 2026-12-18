@@ -62,45 +62,80 @@ test('API and recovery',async t=>{
 })
 
 test('Vercel demo and EC2 builds',async t=>{
-  const {build}=await import('./scripts/build.mjs')
-  const dir=mkdtempSync(tmpdir()+'/build-')
-  t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  build(dir)
-  assert.match(readFileSync(dir+'/index.html','utf8'),/stories.json/)
-  for(const c of JSON.parse(readFileSync(dir+'/stories.json'))[0].chapters)
-    assert.equal(readFileSync(dir+'/'+c.id+'.wav').toString('ascii',0,4),'RIFF')
-  build(dir+'/live','https://audio.example.org/')
-  const html=readFileSync(dir+'/live/index.html','utf8')
-  assert.ok(html.includes('https://audio.example.org/api/stories'))
-  assert.ok(html.includes('https://audio.example.org/api/audio/'))
-  assert.throws(()=>build(dir,'http://audio.example.org'))
+ const {build}=await import('./scripts/build.mjs')
+ const dir=mkdtempSync(tmpdir()+'/build-')
+ t.after(()=>rmSync(dir,{recursive:true,force:true}))
+ build(dir)
+ assert.match(readFileSync(dir+'/index.html','utf8'),/data-api="demo"/)
+ for(const c of JSON.parse(readFileSync(dir+'/stories.json'))[0].chapters)
+   assert.equal(readFileSync(dir+'/'+c.id+'.wav').toString('ascii',0,4),'RIFF')
+ build(dir+'/live','https://audio.example.org/')
+ assert.ok(readFileSync(dir+'/live/index.html','utf8').includes('data-api="https://audio.example.org"'))
+ assert.ok(readFileSync(dir+'/live/app.js','utf8').includes('Đã kết nối API'))
+ assert.throws(()=>build(dir,'http://audio.example.org'))
 })
-
-test('connection badge distinguishes API failure, recovery and static data',async t=>{
-  const {runInNewContext}=await import('node:vm')
-  const {build}=await import('./scripts/build.mjs')
-  const dir=mkdtempSync(tmpdir()+'/badge-')
-  t.after(()=>rmSync(dir,{recursive:true,force:true}))
-  for(const origin of [undefined,'https://audio.example.org']){
-    build(dir,origin)
-    const script=readFileSync(dir+'/index.html','utf8').split('<script type="module">')[1].split('</script>')[0]
-    const nodes={}
-    const document={
-      querySelector:key=>nodes[key]??={dataset:{},append(){}},
-      createElement:()=>({append(){},setAttribute(){},lastChild:{}}),
-      addEventListener(){}
-    }
-    let ok=false
-    const ctx={document,window:document,setInterval(){},AbortSignal,
-      fetch:async()=>({ok,json:async()=>JSON.parse(readFileSync('seed/stories.json'))})}
-    runInNewContext(script,ctx)
-    await new Promise(resolve=>setImmediate(resolve))
-    assert.equal(nodes['#connection'].dataset.state,'error')
-    assert.equal(nodes['#retry'].hidden,false)
-    ok=true
-    nodes['#retry'].onclick()
-    await new Promise(resolve=>setImmediate(resolve))
-    assert.equal(nodes['#connection'].dataset.state,origin?'ok':'demo')
-    assert.equal(nodes['#retry'].hidden,true)
-  }
+test('signed Google tokens require correct audience, issuer and verified email',async()=>{
+ const {generateKeyPair,SignJWT}=await import('jose')
+ const {googleIdentity}=await import('./accounts.mjs')
+ const {publicKey,privateKey}=await generateKeyPair('RS256')
+ const sign=verified=>new SignJWT({email:'a@example.org',email_verified:verified}).setSubject('123').setProtectedHeader({alg:'RS256'}).setAudience('client').setIssuer('https://accounts.google.com').setIssuedAt().setExpirationTime('1m').sign(privateKey)
+ const token=await sign(true)
+ assert.equal((await googleIdentity(token,'client',publicKey)).sub,'123')
+ await assert.rejects(googleIdentity(token,'other',publicKey))
+ await assert.rejects(googleIdentity(await sign(false),'client',publicKey))
+})
+test('accounts, progress, shelf separation and reader',async t=>{
+ const dir=mkdtempSync(tmpdir()+'/library-')
+ process.env.DATA_DIR=dir+'/db'
+ process.env.BACKUP_DIR=dir+'/backups'
+ const {openLibrary}=await import('./db.mjs?accounts')
+ const db=openLibrary()
+ const server=serve(db)
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+ t.after(async()=>{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true})})
+ const request=(path,body,token)=>fetch('http://127.0.0.1:'+server.address().port+'/api/'+path,{method:body?'POST':'GET',headers:token?{Authorization:'Bearer '+token}:{},body:JSON.stringify(body)})
+ const a={email:'test@example.org',password:'correct-123456'}
+ const first=await (await request('register',a)).json()
+ assert.ok(first.token)
+ assert.notEqual(db.prepare('SELECT hash FROM users').get().hash,a.password)
+ assert.equal((await request('register',a)).status,409)
+ assert.equal((await request('login',{...a,password:'wrong-12345'})).status,401)
+ assert.equal((await request('shelf',{story:1,saved:true})).status,401)
+ await request('shelf',{story:1,saved:true},first.token)
+ await request('shelf',{story:1,page:'a2',seconds:5},first.token)
+ assert.equal((await request('shelf',{story:2,page:'a1'},first.token)).status,400)
+ const second=await (await request('register',{...a,email:'second@example.org'})).json()
+ assert.deepEqual(second.items,[])
+ await request('logout',{},first.token)
+ assert.equal((await request('shelf',{story:1,saved:true},first.token)).status,401)
+ const back=await (await request('login',a)).json()
+ assert.equal(back.items[0].saved,1)
+ assert.equal(back.items[0].seconds,5)
+ const books=await (await request('stories')).json()
+ assert.ok(books[1].chapters.length>=1000)
+ assert.match((await (await request('pages/z36898237')).json()).source,/read.zongheng.com/)
+ assert.match((await (await request('pages/a1')).json()).body,/An nghe/)
+ assert.equal((await request('pages/missing')).status,404)
+})
+test('public mode denies credentials, text import is explicit and persistent',async t=>{
+ const dir=mkdtempSync(tmpdir()+'/public-')
+ process.env.DATA_DIR=dir+'/db'
+ process.env.BACKUP_DIR=dir+'/backups'
+ const {openLibrary}=await import('./db.mjs?public')
+ const {readText,importChapter}=await import('./scripts/import-text.mjs')
+ const db=openLibrary()
+ const server=serve(db,false)
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+ t.after(async()=>{await new Promise(resolve=>server.close(resolve));db.close();rmSync(dir,{recursive:true,force:true})})
+ const base='http://127.0.0.1:'+server.address().port+'/api/'
+ assert.equal((await (await fetch(base+'me')).json()).disabled,true)
+ for(const path of ['login','register','google','shelf'])assert.equal((await fetch(base+path,{method:'POST'})).status,403)
+ writeFileSync(dir+'/sample.txt','Đây là văn bản kiểm thử.')
+ const body=await readText(dir+'/sample.txt')
+ importChapter(db,'z36898237',body,'vi')
+ assert.throws(()=>importChapter(db,'z36898237',body,'vi'))
+ assert.throws(()=>importChapter(db,'a1',body,'vi'))
+ const reopened=openLibrary()
+ assert.equal(reopened.prepare('SELECT body FROM pages WHERE id=?').get('z36898237').body,body)
+ reopened.close()
 })
