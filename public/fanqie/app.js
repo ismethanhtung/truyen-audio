@@ -40,7 +40,7 @@
   var doSearch = function () {
     var q = (searchInput.value || '').trim();
     if (!q) { searchInput.focus(); return; }
-    location.hash = 'search/' + encodeURIComponent(q);
+    location.href = '/fanqie/library.html?q=' + encodeURIComponent(q);
   };
   if (searchBtn) searchBtn.addEventListener('click', doSearch);
   if (searchInput) {
