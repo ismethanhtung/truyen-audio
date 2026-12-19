@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bảng xếp hạng · Thong Thả</title>
+  <meta name="description" content="Bảng xếp hạng truyện Thong Thả theo đề cử, số chương và bản audio.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/fanqie/styles.css">
+  <link rel="stylesheet" href="/fanqie/library.css">
+  <link rel="stylesheet" href="/fanqie/rank.css">
+</head>
+<body class="lib-page rank-page">
+  <header class="muye-header scrolled lib-header" id="siteHeader">
+    <div class="muye-header-content">
+      <a class="muye-header-logo" href="/" aria-label="Thong Thả">
+        <img src="/fanqie/assets/img/logo-header.png" alt="Thong Thả">
+      </a>
+      <nav class="muye-header-right" aria-label="Điều hướng chính">
+        <div class="nav-item"><a href="/">Trang chủ</a><div class="nav-item-bar"></div></div>
+        <div class="nav-item"><a href="/fanqie/library.html">Thư viện</a><div class="nav-item-bar"></div></div>
+        <div class="nav-item"><a href="/#shelf">Tủ truyện</a><div class="nav-item-bar"></div></div>
+        <div class="nav-item nav-item_active"><a href="/fanqie/rank.html" aria-current="page">Bảng xếp hạng</a><div class="nav-item-bar"></div></div>
+        <div class="nav-item"><a href="/#writer">Khu tác giả</a><div class="nav-item-bar"></div></div>
+        <div class="nav-item"><a href="/#copyright">Bản quyền</a><div class="nav-item-bar"></div></div>
+        <form class="muye-header-search" id="rankSearchForm" role="search">
+          <input id="searchInput" type="search" placeholder="Nhập tên truyện hoặc tác giả" autocomplete="off" aria-label="Tìm truyện">
+          <button class="search-icon muyeicon muyeicon-search" type="submit" aria-label="Tìm kiếm"></button>
+        </form>
+        <div class="serial-divider"></div>
+        <div class="slogin-user-avatar">
+          <div class="slogin-user-avatar__buttons">
+            <a class="slogin-user-avatar__buttons__item" href="/test/ben-ke/#shelf">Đăng nhập</a>
+            <a class="slogin-user-avatar__buttons__item" href="/test/ben-ke/#shelf">Đăng ký</a>
+          </div>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="rank-main">
+    <div class="rank-container">
+      <aside class="rank-sidebar" aria-label="Chọn bảng xếp hạng">
+        <nav id="rankBoards"></nav>
+      </aside>
+      <section class="rank-panel" aria-live="polite">
+        <div class="rank-panel-head">
+          <h1 class="rank-title" id="rankTitle">Bảng xếp hạng</h1>
+          <p class="rank-note" id="rankNote"></p>
+        </div>
+        <div class="rank-list" id="rankList"></div>
+      </section>
+    </div>
+  </main>
+
+  <footer class="zone-footer lib-footer">
+    <div class="zone-footer-ctn">
+      <div class="zone-footer-ctn-left">
+        <div class="zone-footer-ctn-left-left">
+          <div class="zone-footer-logo"><img src="/fanqie/assets/img/logo-footer.png" alt="Thong Thả"></div>
+          <a href="/#terms">Điều khoản sử dụng</a>
+          <a href="/#privacy">Chính sách bảo mật</a>
+          <p>© 2026 Thong Thả</p>
+        </div>
+        <div class="zone-footer-ctn-left-right">
+          <a href="/fanqie/library.html">Thư viện truyện</a>
+          <a href="/#shelf">Tủ truyện của tôi</a>
+          <a href="/fanqie/rank.html">Bảng xếp hạng</a>
+          <div class="zone-footer-ctn-left-licence">
+            <a href="/#writer">Khu vực tác giả</a>
+            <a href="/#copyright">Chuyển thể bản quyền</a>
+            <a href="/#help">Trung tâm trợ giúp</a>
+          </div>
+          <div class="zone-footer-ctn-left-right-msg">
+            <p>Liên hệ góp ý &amp; bản quyền qua trang chủ Thong Thả</p>
+          </div>
+        </div>
+      </div>
+      <div class="zone-footer-ctn-right">
+        <div class="zone-footer-ctn-right-wechat">
+          <img src="/fanqie/assets/img/qr-1.jpg" alt="Mã QR cộng đồng">
+          <div class="zone-footer-ctn-right-wechat-desc">Quét mã QR để theo dõi cộng đồng</div>
+        </div>
+        <div class="zone-footer-ctn-right-tiktok">
+          <img src="/fanqie/assets/img/qr-2.jpg" alt="Mã QR kênh chính thức">
+          <div class="zone-footer-ctn-right-tiktok-desc">Quét mã QR để theo dõi kênh chính thức</div>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <div class="float-wrapper lib-float" id="floatBar">
+    <a href="/"><div class="float-wrapper-item"><i class="muyeicon muyeicon-tomato float-wrapper-item-icon"></i><div>Thong Thả</div></div></a>
+    <a href="/#help"><div class="float-wrapper-item"><i class="muyeicon muyeicon-question-circle float-wrapper-item-icon"></i><div>Trợ giúp</div></div></a>
+    <a href="/#writer"><div class="float-wrapper-item"><i class="muyeicon muyeicon-helper float-wrapper-item-icon"></i><div>Tác giả</div></div></a>
+  </div>
+
+  <nav class="lib-tabbar" aria-label="Điều hướng di động">
+    <a href="/"><span>Trang chủ</span></a>
+    <a href="/fanqie/library.html"><span>Thư viện</span></a>
+    <a href="/#shelf"><span>Tủ truyện</span></a>
+    <a href="/fanqie/rank.html" class="is-active" aria-current="page"><span>Xếp hạng</span></a>
+    <a href="/#writer"><span>Tác giả</span></a>
+  </nav>
+
+  <script src="/fanqie/rank.js"></script>
+</body>
+</html>
