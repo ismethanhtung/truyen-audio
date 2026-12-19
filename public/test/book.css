@@ -1,0 +1,33 @@
+* { box-sizing: border-box }
+body { margin:0; color:#282528; background:#f6f5f2; font:16px/1.6 system-ui,sans-serif }
+a { color:inherit; text-decoration:none }
+a:hover { color:#973925 }
+main,.mast>div { width:min(1140px,94%); margin:auto }
+.mast { background:#282628; color:#fff; border-bottom:4px solid #b55a40 }
+.mast>div,.mast nav,.actions { display:flex; align-items:center; gap:24px }
+.mast>div { justify-content:space-between; padding:14px 0 }
+.brand { font:bold 27px Georgia,serif }
+.mast nav,.crumb,aside small,.actions { font-size:14px }
+.crumb { color:#64605e; margin:18px 0 }
+.book,article,section { background:white; border:1px solid #e2ded8 }
+.book { display:grid; grid-template-columns:170px 1fr minmax(155px,23%); align-items:center; gap:38px; padding:32px }
+.jacket { aspect-ratio:2/3; background:linear-gradient(0deg,#1a2530 1%,transparent 64%),url('/kiem.png') center/cover; color:#fff; display:flex; flex-direction:column; justify-content:flex-end; padding:16px; border-left:5px solid #334046; box-shadow:4px 6px 12px #20252a22 }
+.jacket b { font:36px Georgia,serif }.jacket small { font-size:10px; letter-spacing:.06em }
+h1 { font-size:clamp(34px,5vw,54px); line-height:1.15; margin:8px 0 }
+.genre { font-size:13px; background:#f7e8df; color:#85361e; padding:4px 10px; border-radius:3px }
+.identity p { margin:7px 0; color:#625953 }.author { font-weight:600 }
+.actions { margin-top:22px; flex-wrap:wrap; gap:16px }
+.read { background:#99412d; color:white; padding:9px 22px; border-radius:5px; font-weight:650 }
+.read:hover { background:#783120; color:white }
+aside { border-left:2px solid #eadbd0; padding-left:20px }
+aside small,aside a { display:block }aside a { font-weight:650; margin-top:6px }
+article,section { margin:16px 0; padding:24px 32px }
+h2 { margin:0; font-size:24px } h2 small { color:#766e66; font-size:14px; font-weight:400; margin-left:12px }
+article p { max-width:80ch; margin:8px 0 0 }
+details { border-top:1px solid #e7e3de; margin-top:14px }
+summary { cursor:pointer; padding:12px 4px; font-weight:600 }
+.chapters { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); column-gap:28px }
+.chapters a { padding:10px 2px; border-bottom:1px solid #eeeae6 }
+.chapters span { color:#746c65; font-size:13px; margin-right:9px }
+@media(max-width:760px){.book{grid-template-columns:125px 1fr;gap:18px;padding:20px}aside{grid-column:1/-1}article,section{padding:18px}.chapters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.book{grid-template-columns:90px 1fr;padding:14px;gap:12px}.jacket{padding:7px}.jacket b{font-size:22px}.chapters{grid-template-columns:1fr}.actions{gap:8px}.mast nav{gap:12px}}

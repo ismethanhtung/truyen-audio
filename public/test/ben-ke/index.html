@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="vi" data-api="">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bến Kể · Đọc và nghe truyện</title>
+<link rel="stylesheet" href="./style.css">
+<header id="siteHeader"><nav class="wrap">
+<a href="#home" class="logo"><b><i></i><i></i><i></i><i></i><i></i></b>Bến Kể</a>
+<div class="menu">
+<a href="#home" id="home">Trang chủ</a><a href="#home">Thư viện</a><a href="#shelf" id="shelf">Tủ sách</a><a href="#" data-soon>Bảng xếp hạng</a><a href="#" data-soon>Khu tác giả</a><a href="#" data-soon>Bản quyền</a>
+</div>
+<label class="search"><input type="search" placeholder="Nhập tên truyện hoặc tác giả" aria-label="Tìm truyện"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></label>
+<button id="vip">♕ VIP</button><button id="login">Đăng nhập</button><button id="register" class="linklike">Đăng ký</button>
+</nav></header>
+<div class="line wrap"><small id="status" role="status">Đang kết nối…</small><button id="retry" hidden>Thử lại</button></div>
+<main id="view">Đang tải thư viện…</main>
+<footer><audio controls preload="metadata"></audio><div><b id="track"></b><div id="sub"></div></div><button id="close" aria-label="Đóng trình phát">×</button></footer>
+<dialog><button id="dismiss" aria-label="Đóng">×</button><div id="modal"></div></dialog>
+<div id="notice" role="status"></div>
+<script type="module" src="./app.js"></script>
+</html>

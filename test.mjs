@@ -17,6 +17,10 @@ test('API and recovery',async t=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const get=(path,range)=>fetch('http://127.0.0.1:'+server.address().port+path,{headers:range?{range}:{}})
   assert.match(await (await get('/')).text(),/<audio/)
+  for(const asset of ["/home.js","/sail.svg"])assert.equal((await get(asset)).status,200)
+  const identity=await get('/css')
+  assert.equal(identity.status,200)
+  assert.match(await identity.text(),/Thong Thả · Chọn chữ và logo/)
   assert.equal(await (await get('/api/health')).text(),'ok')
   assert.equal((await get("/api/stories")).headers.get("access-control-allow-origin"),"*")
   assert.equal((await (await get('/api/stories')).json())[0].chapters.length,2)
@@ -67,6 +71,7 @@ test('Vercel demo and EC2 builds',async t=>{
  t.after(()=>rmSync(dir,{recursive:true,force:true}))
  build(dir)
  assert.match(readFileSync(dir+'/index.html','utf8'),/data-api="demo"/)
+ assert.match(readFileSync(dir+'/css/index.html','utf8'),/Bộ icon app · 25 mẫu/)
  for(const c of JSON.parse(readFileSync(dir+'/stories.json'))[0].chapters)
    assert.equal(readFileSync(dir+'/'+c.id+'.wav').toString('ascii',0,4),'RIFF')
  build(dir+'/live','https://audio.example.org/')
@@ -138,4 +143,53 @@ test('public mode denies credentials, text import is explicit and persistent',as
  const reopened=openLibrary()
  assert.equal(reopened.prepare('SELECT body FROM pages WHERE id=?').get('z36898237').body,body)
  reopened.close()
+})
+
+test('Vietnamese home uses local sail artwork and links to the last chapter',async()=>{
+ const {renderHome}=await import('./public/home.js')
+ const ordered=Array.from({length:10},(_,i)=>({
+  id:i+1,title:'Truyện '+i,author:'An',
+  chapters:[{id:'a',seq:1,title:'Mở đầu'},{id:'b',seq:90,title:'第90章'}]
+ }))
+ const html=renderHome({ordered,slide:0,rankPage:0,recent:[],href:(b,c)=>'#read/'+b.id+'/'+c.id,
+  esc:String,kind:()=>'Kỳ ảo',hasAudio:()=>false,jacket:()=>''})
+ assert.match(html,/href="#read\/1\/b"/)
+ assert.match(html,/class="muye-home-recommend-block"/)
+ assert.match(html,/class="muye-bottom-choiceness"/)
+ assert.match(html,/Chương 90/)
+ assert.match(html,/data-rank-page="1"/)
+ assert.match(html,/data-author="An"/)
+ assert.match(html,/#library\/K%E1%BB%B3%20%E1%BA%A3o/)
+ assert.doesNotMatch(html,/\p{Script=Han}|fanqie/u)
+ const css=readFileSync('public/style.css','utf8')
+ assert.match(css,/url\(\/sail.svg\)/)
+ assert.doesNotMatch(css,/url\([^)]*(?:banner-\d+\.jpg|fanqie)/)
+})
+
+import {loadConverter} from './scripts/vietphrase.mjs'
+test('VietPhrase formats narration, dialogue and Kiếm Lai names', () => {
+  const c = loadConverter('dict')
+  assert.equal(c.convert('hắn nói：“吴爷爷！”\n　　陈平安。hắn nhìn 宁姚。'), 'Hắn nói: “Ông Ngô!”\nTrần Bình An. Hắn nhìn Ninh Diêu.')
+  assert.equal(c.convert('gọi “山下”，rồi đi。'), 'Gọi “dưới núi”, rồi đi.')
+  assert.equal(c.convert(''), '')
+  assert.equal(c.convertTitle('第12章 小巷'), 'Chương 12 — Hẻm nhỏ')
+})
+
+import {inspectBody} from './scripts/audit-vietphrase.mjs'
+test('translation audit counts Han occurrences inside nonempty reader paragraphs', () => {
+  assert.deepEqual(inspectBody('sạch\n\n có 诸mặt诸\n 了thoáng𠀀'), {
+    paragraphs:3, issues:[[2,'诸诸'],[3,'了𠀀']]
+  })
+  assert.deepEqual(inspectBody(''), {paragraphs:0, issues:[]})
+})
+
+test('Kiếm Lai rank opens its book page with the complete Vietnamese reader directory', () => {
+  const html = readFileSync('public/test/kiem-lai.html','utf8')
+  const index = JSON.parse(readFileSync('public/test/chapters/index.json'))
+  assert.match(readFileSync('public/fanqie/data.js','utf8'), /"name": "Kiếm Lai"[^}]*"href": "\/test\/kiem-lai.html"/)
+  const ids = Array.from(html.matchAll(/href="\/test\/read.html\?c=(\d+)&amp;lang=vi"><span>/g), m => Number(m[1]))
+  assert.deepEqual(ids,index.chapters.map(c=>c.id))
+  assert.match(html, /class="jacket"/)
+  assert.match(html, /href="\/test\/read.html\?c=1222&amp;lang=vi">Chương 1.222/)
+  assert.match(html,/Ch\. 12<\/span>Hẻm nhỏ/)
 })

@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1440">
+  <title>番茄小说网 - 免费小说在线阅读_正版小说_番茄小说官网</title>
+  <meta name="description" content="Bản clone giao diện trang chủ fanqienovel.com (番茄小说网) phục vụ thiết kế.">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ============================ HEADER ============================ -->
+  <header class="muye-header" id="siteHeader">
+    <div class="muye-header-content">
+      <a class="muye-header-logo" href="https://fanqienovel.com/" aria-label="番茄小说网">
+        <img src="assets/img/logo-header.png" alt="番茄小说网">
+      </a>
+      <div class="muye-header-right">
+        <div class="nav-item nav-item_active">
+          <a href="https://fanqienovel.com/">首页</a>
+          <div class="nav-item-bar"></div>
+        </div>
+        <div class="nav-item">
+          <a href="https://fanqienovel.com/library">书库</a>
+          <div class="nav-item-bar"></div>
+        </div>
+        <div class="nav-item">
+          <a href="https://fanqienovel.com/bookshelf">书架</a>
+          <div class="nav-item-bar"></div>
+        </div>
+        <div class="nav-item">
+          <a href="https://fanqienovel.com/rank">原创榜</a>
+          <div class="nav-item-bar"></div>
+        </div>
+        <div class="nav-item">
+          <a href="https://fanqienovel.com/writer/zone/">作家专区</a>
+          <div class="nav-item-bar"></div>
+        </div>
+        <div class="nav-item">
+          <a href="https://fanqienovel.com/writer/zone/copyright">版权专区</a>
+          <div class="nav-item-bar"></div>
+        </div>
+        <div class="muye-header-search">
+          <input id="searchInput" type="text" placeholder="请输入书名或作者名" autocomplete="off">
+          <i class="search-icon muyeicon muyeicon-search" id="searchBtn" role="button" aria-label="搜索"></i>
+        </div>
+        <div class="serial-divider"></div>
+        <div class="slogin-user-avatar">
+          <div class="slogin-user-avatar__buttons">
+            <div class="slogin-user-avatar__buttons__item">登录</div>
+            <div class="slogin-user-avatar__buttons__item">注册</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="muye">
+    <div class="muye-home-wrapper">
+      <!-- ============================ HERO BANNER ============================ -->
+      <div class="muye-home-banner" id="banner" aria-label="轮播图">
+        <div class="banner-slides" id="bannerSlides"></div>
+        <ul class="banner-indicators" id="bannerIndicators"></ul>
+      </div>
+
+      <!-- ============================ NOTICE BAR ============================ -->
+      <div class="muye-home-notice-container">
+        <div class="muye-home-notice" id="noticeBar"></div>
+      </div>
+
+      <!-- ============================ MAIN ============================ -->
+      <div class="muye-home">
+        <div class="muye-home-recommend-block">
+          <!-- Top rank -->
+          <div class="muye-home-block muye-home-top-rank">
+            <h2 class="muye-home-block-title muye-home-top-rank-title">番茄巅峰榜</h2>
+            <p class="muye-home-top-rank-desc">根据作品好评、人气、互动等综合得分排行</p>
+            <div class="muye-home-top-rank-list" id="topRankList">
+              <div class="tr-viewport">
+                <div class="tr-track" id="topRankTrack"></div>
+              </div>
+              <button class="muye-home-top-rank-list-arrow muye-home-top-rank-list-arrow-left is-hidden" id="topRankPrev" type="button" aria-label="上一页"></button>
+              <button class="muye-home-top-rank-list-arrow muye-home-top-rank-list-arrow-right" id="topRankNext" type="button" aria-label="下一页"></button>
+              <ul class="tr-indicators" id="topRankIndicators"></ul>
+            </div>
+          </div>
+
+          <!-- News -->
+          <div class="muye-home-news-block">
+            <h2 class="muye-home-block-title news home-title-icon-wrap">最新资讯</h2>
+            <div class="muye-home-news-content">
+              <div class="muye-home-news-content-list" id="newsList"></div>
+              <a class="more-icon-wrap muye-home-news-content-more" href="https://fanqienovel.com/writer/zone/notice" target="_blank" rel="noopener">更多<i class="more-icon"></i></a>
+            </div>
+          </div>
+        </div>
+
+        <!-- Authors -->
+        <div class="muye-home-write-block">
+          <div class="writer-list-current" id="writerList">
+            <h2 class="muye-home-block-title home-title-icon-wrap">殿堂、金番作家<a class="muye-home-block-title become-writer" href="https://fanqienovel.com/main/writer/author" target="_blank" rel="noopener">成为作家<i class="muyeicon muyeicon-enter"></i></a></h2>
+            <div class="fix-wrapper">
+              <div class="absolute-btn pre is-hidden" id="authorPrev" role="button" aria-label="上一位作者"><i></i></div>
+              <div class="absolute-btn next" id="authorNext" role="button" aria-label="下一位作者"><i></i></div>
+              <div class="fix-mask fix-mask-left" id="authorMaskLeft"></div>
+              <div class="fix-mask fix-mask-right"></div>
+              <div class="author-wrapper" id="authorWrapper"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ============================ BOTTOM (bg #fbfbfb) ============================ -->
+      <div class="muye-bottom">
+        <!-- Choiceness male / female -->
+        <div class="muye-bottom-choiceness-block">
+          <div class="muye-bottom-choiceness left-expand" id="choiceness">
+            <div class="muye-bottom-choiceness-bg">
+              <div class="male"></div>
+              <div class="female"></div>
+            </div>
+            <div class="muye-bottom-choiceness-content">
+              <div class="wrapper" id="choiceContent"></div>
+              <div class="absolute-btn pre" id="choiceToggle" role="button" aria-label="展开/收起"><i></i></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Rank -->
+        <div class="muye-bottom-rank-block">
+          <div class="muye-bottom-rank-wrapper">
+            <div class="muye-bottom-rank-header" id="rankTabs"></div>
+            <div class="muye-bottom-rank-category">
+              <div class="rank-pills" id="rankPills"></div>
+            </div>
+            <div class="muye-bottom-rank-content">
+              <button class="absolute-btn pre disabled" id="rankPrev" type="button" aria-label="上一个分类"><i></i></button>
+              <button class="absolute-btn next" id="rankNext" type="button" aria-label="下一个分类"><i></i></button>
+              <div class="muye-bottom-rank-content-mask mask-left"></div>
+              <div class="muye-bottom-rank-content-mask mask-right"></div>
+              <div class="muye-bottom-rank-view">
+                <div class="muye-bottom-rank-view-wrap" id="rankTrack"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Copyright adaptation -->
+        <div class="home-copyright">
+          <div class="home-copyright-container">
+            <div class="home-copyright-text">
+              <div class="home-copyright-text-title">
+                <img class="title-svg" src="assets/img/copyright-title.svg" alt="版权改编">
+                <img class="title-icon" src="assets/img/copyright-icon.png" alt="">
+              </div>
+              <div class="home-copyright-text-content">热门版权改编动漫、影视尽在番茄小说<div class="home-copyright-text-content-line"></div>来番茄小说，追精品IP原著小说</div>
+              <a class="home-copyright-text-button" href="https://fanqienovel.com/writer/zone/copyright" target="_blank" rel="noopener">查看全部<svg width="7" height="12" viewBox="0 0 7 12" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M1 1L6 6.00031L1 11" stroke="black" stroke-opacity="0.8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+            </div>
+            <div class="home-copyright-list-mask">
+              <div class="home-copyright-list" id="copyrightList"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Published works -->
+        <div class="home-publish" id="publishSection">
+          <div class="home-publish-text" id="publishText">
+            <div class="home-publish-text-bg"></div>
+            <div class="home-publish-text-title">
+              <div class="home-publish-text-title-main">
+                <img src="assets/img/publish-title-main.svg" alt="出版作品">
+              </div>
+              <div class="home-publish-text-title-second">
+                <img src="assets/img/publish-title-second.svg" alt="番茄原创 · 精品出版">
+              </div>
+            </div>
+            <div class="home-publish-text-footer">
+              <img src="assets/img/publish-title-footer.svg" alt="FANQIE PUBLISH WORKS">
+            </div>
+          </div>
+          <div class="home-publish-list-container">
+            <div class="pub-grid" id="pubGrid"></div>
+          </div>
+          <button class="home-publish-list-button" id="publishBtn" type="button">查看全部<svg width="7" height="12" viewBox="0 0 7 12" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M1 1L6 6.00031L1 11" stroke="black" stroke-opacity="0.8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </div>
+
+        <!-- Recent updates -->
+        <div class="muye-bottom-update">
+          <h2 class="update-item-title home-title-icon-wrap">最近更新</h2>
+          <table class="update-item-list" id="updateTable"></table>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ============================ FOOTER ============================ -->
+  <footer class="zone-footer">
+      <div class="zone-footer-ctn">
+        <div class="zone-footer-ctn-left">
+          <div class="zone-footer-ctn-left-left">
+            <div class="zone-footer-logo">
+              <img src="assets/img/logo-footer.png" alt="番茄小说网">
+            </div>
+            <a href="https://fanqienovel.com/protocal/agreement" target="_blank" rel="noopener">《番茄小说网用户协议》</a>
+            <a href="https://fanqienovel.com/protocal/privacy" target="_blank" rel="noopener">《番茄小说网隐私政策》</a>
+            <p>© 2026 北京时光荏苒科技有限公司</p>
+          </div>
+          <div class="zone-footer-ctn-left-right">
+            <a href="https://beian.miit.gov.cn/#/Integrated/index" target="_blank" rel="noopener noreferrer nofollow">京ICP备18018851号-8</a>
+            <a href="http://www.beian.gov.cn/portal/registerSystemInfo?recordcode=11010802030409" target="_blank" rel="noopener noreferrer nofollow"><span class="police"></span>京公网安备 11010802030409号</a>
+            <a href="https://fanqienovel.com/writer/zone/licence/icp" target="_blank" rel="noopener noreferrer nofollow">京ICP证 京B2-20200085</a>
+            <div class="zone-footer-ctn-left-licence">
+              <a href="https://fanqienovel.com/writer/zone/licence/business" target="_blank" rel="noopener noreferrer nofollow">营业执照</a>
+              <a href="https://fanqienovel.com/writer/zone/licence/publication" target="_blank" rel="noopener noreferrer nofollow">出版物经营许可证</a>
+              <a href="https://fanqienovel.com/writer/zone/licence/radioTv" target="_blank" rel="noopener noreferrer nofollow">广播电视节目制作经营许可证</a>
+            </div>
+            <div class="zone-footer-ctn-left-licence">
+              <a href="https://www.12377.cn/" target="_blank" rel="noopener noreferrer nofollow">中国互联网举报中心</a>
+            </div>
+            <div class="zone-footer-ctn-left-right-msg">
+              <p>广告投放：<a href="https://www.oceanengine.com/resource/fanqie?source=fanqiepc" target="_blank" rel="noopener noreferrer nofollow">www.oceanengine.com</a></p>
+              <p>不良信息举报邮箱：<span class="zone-footer-ctn-left-right-msg-report">fanqiejubao@bytedance.com</span></p>
+              <p>意见建议邮箱：original_articles@bytedance.com</p>
+              <p>违法和不良信息举报电话：957124</p>
+              <p>版权咨询：2947820142@qq.com</p>
+              <a href="https://fanqienovel.com/friend_links" target="_blank" rel="noopener noreferrer">友情链接</a>
+            </div>
+          </div>
+        </div>
+        <div class="zone-footer-ctn-right">
+          <div class="zone-footer-ctn-right-wechat">
+            <img src="assets/img/qr-1.jpg" alt="微信公众号二维码">
+            <div class="zone-footer-ctn-right-wechat-desc">打开微信扫码关注微信公众号</div>
+          </div>
+          <div class="zone-footer-ctn-right-tiktok">
+            <img src="assets/img/qr-2.jpg" alt="抖音官方帐号二维码">
+            <div class="zone-footer-ctn-right-tiktok-desc">打开抖音扫码关注官方帐号</div>
+          </div>
+        </div>
+      </div>
+  </footer>
+
+  <!-- ============================ FLOATING TOOLBAR ============================ -->
+  <div class="float-wrapper" id="floatBar">
+    <a href="https://www.changdunovel.com/" target="_blank" rel="noopener">
+      <div class="float-wrapper-item float-wrapper-tomato">
+        <i class="muyeicon muyeicon-tomato float-wrapper-item-icon"></i>
+        <div>番茄小说</div>
+      </div>
+    </a>
+    <a href="https://fanqienovel.com/writer/zone/help" target="_blank" rel="noopener">
+      <div class="float-wrapper-item float-wrapper-help-center">
+        <i class="muyeicon muyeicon-question-circle float-wrapper-item-icon"></i>
+        <div>帮助中心</div>
+      </div>
+    </a>
+    <a href="https://fanqienovel.com/author-helper" target="_blank" rel="noopener">
+      <div class="float-wrapper-item float-wrapper-helper">
+        <i class="muyeicon muyeicon-helper float-wrapper-item-icon"></i>
+        <div>作家助手</div>
+      </div>
+    </a>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

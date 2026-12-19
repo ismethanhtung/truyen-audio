@@ -19,3 +19,22 @@ HTTPS stories 200, Range RIFF, 3 tests PASS, build et guard:version PASS.
 Done local · Codex · Trang chủ, tìm, đọc chữ, nghe, lưu tiến độ, tài khoản email và Google. VIP mới giới thiệu.
 Kế hoạch: nhập mục lục và văn bản SQLite, API xác thực, giao diện và kiểm thử. AC: DB cũ vẫn phát WAV, người dùng tách biệt, chương nguồn mở đúng URL, không sao chép chương trả phí. Kiểm tra migration, đăng nhập, lỗi token, tủ, đọc và build.
 5 tests PASS (DB, WAV, đăng nhập email, JWT Google bằng khóa thử, chế độ khóa tài khoản, nhập chương và tủ tách biệt), build và guard:version PASS. Kiểm tra trình duyệt trang chủ, mục lục 1.317 mục, reader, player. Google thật chờ Client ID. Chỉ phát hành chế độ khách.
+
+# [ ] MVP-INGEST-005 — Thu thập toàn văn
+In Progress · Kiểm tra nguồn Kiếm Lai, nhập chương công khai theo lô nhiều sách, báo số chương đầy đủ và thiếu. Kiểm thử phân tích trang, nhận diện bản xem trước, chống trùng, chạy tiếp. Chưa dịch hoặc xuất bản.
+
+Điều chỉnh theo yêu cầu: ngừng toàn bộ nguồn Việt Nam. Chỉ lấy truyện từ Trung Quốc, thử Fanqie bằng URL, cache chương và bản dịch cục bộ. Kiểm tra số chữ, thứ tự, phục hồi, dịch nhanh, từ chối URL ngoài nguồn. Không đưa nội dung lên web công khai.
+
+# [x] HOME-VI-005 — Trang chủ Fanqie tiếng Việt
+AC: dùng bố cục clone, giữ SVG thuyền tự vẽ, liên kết truyện thật, responsive. Test: npm test, build, kiểm tra desktop và mobile.
+Done local · npm test 6/6, npm run build PASS, Chromium 1440 và 390 px. Không dùng ảnh Fanqie.
+
+# [x] HOME-VI-006 — Áp dụng cấu trúc trang clone
+AC: trang chủ dùng khối đề cử, tin chương, tác giả và tuyển tập từ bản clone, tranh SVG Thong Thả. Test: kiểm tra HTML render, chạy npm test và build.
+Evidence: npm run build và 6/6 tests đạt.
+
+# READ-VP-007 — Căn chỉnh bản đọc VietPhrase — đã kiểm tra chương 12, suite chung còn lỗi API and recovery
+
+# READ-VP-008 — Thống kê chữ Hán còn sót (Done)
+
+# READ-BOOK-009 — Trang truyện Kiếm Lai (Done)

@@ -8,6 +8,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node server.mjs",
+    "dev": "node --env-file-if-exists=.env --watch server.mjs --dev",
     "test": "node --test test.mjs",
     "backup": "node db.mjs backup",
     "restore": "node db.mjs restore",
@@ -16,5 +17,8 @@
   },
   "dependencies": {
     "jose": "^6.3.1"
+  },
+  "devDependencies": {
+    "parse5": "^8.1.1"
   }
 }

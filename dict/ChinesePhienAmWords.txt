@@ -1,0 +1,15 @@
+# Hán-Việt từng chữ mẫu (bỏ file ChinesePhienAmWords.txt đầy đủ vào đây)
+我=ta
+是=là
+一=một
+名=tên
+唯=duy
+有=có
+剑=kiếm
+可=có thể
+叫=gọi
+的=của
+和=và
+在=ở
+人=người
+这=này

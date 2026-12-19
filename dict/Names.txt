@@ -1,0 +1,12 @@
+# Tên riêng (ưu tiên cao nhất) - bỏ file Names.txt đầy đủ vào đây để dịch chính xác hơn
+陈平安=Trần Bình An
+泥瓶巷=Nê Bình Hạng
+剑来=Kiếm Lai
+烽火戏诸侯=Phong Hỏa Hí Chư Hầu
+吴爷爷=ông Ngô
+宁姚=Ninh Diêu
+宋集薪=Tống Tập Tân
+刘羡阳=Lưu Tiện Dương
+齐静春=Tề Tĩnh Xuân
+顾璨=Cố Xán
+阮秀=Nguyễn Tú
