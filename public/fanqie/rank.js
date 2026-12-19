@@ -168,7 +168,7 @@
   $('#rankSearchForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var q = $('#searchInput').value.trim();
-    location.href = '/fanqie/library.html' + (q ? '?q=' + encodeURIComponent(q) : '');
+    location.href = '/fanqie/search.html' + (q ? '?q=' + encodeURIComponent(q) : '');
   });
 
   renderBoards();

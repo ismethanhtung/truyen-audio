@@ -221,8 +221,8 @@
   input.value = state.q;
   $('#libSearchForm').addEventListener('submit', function (e) {
     e.preventDefault();
-    state.q = input.value.trim();
-    state.page = 1; syncUrl(); render();
+    var q = input.value.trim();
+    location.href = '/fanqie/search.html' + (q ? '?q=' + encodeURIComponent(q) : '');
   });
 
   renderFilters();
