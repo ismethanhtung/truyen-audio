@@ -36,17 +36,156 @@ function describe(book){
     }catch(e){el('editError').textContent=e.message}
   }
 }
-for(const id of ['direct','category'])el(id).onclick=()=>{
-  el('options').hidden=id==='direct'
-  el('urls').hidden=id==='category'
-  for(const button of ['direct','category'])el(button).setAttribute('aria-pressed',id===button)
-}
+const selected=new Map()
+let source=null,sourceTurn=0,sourceBusy=false,sourceActive=false,ready=false,jobActive=false,sourcePage=1
 const format=n=>(n||0).toLocaleString('vi-VN')
+const byName=(s='')=>s.toLocaleLowerCase('vi').normalize('NFD').replace(/\p{M}/gu,'').replace(/đ/g,'d')
+const isDirect=()=>el('options').hidden
+function syncStart(){
+  const hasLinks=isDirect()?Boolean(el('links').value.trim()):selected.size>0
+  el('start').disabled=!ready||jobActive||locked||!hasLinks||!el('rights').checked
+  el('selectionCount').textContent=selected.size?'Đã chọn '+format(selected.size)+' truyện.':'Chưa chọn truyện.'
+  el('sourceClear').disabled=!selected.size
+  el('start').lastChild.textContent=jobActive?'Đang nhập':isDirect()?'Nhập liên kết':selected.size?'Nhập '+format(selected.size)+' truyện':'Nhập truyện đã chọn'
+}
+function mode(id){
+  const direct=id==='direct'
+  el('options').hidden=direct
+  el('sourceCatalog').hidden=direct
+  el('urls').hidden=!direct
+  for(const button of ['direct','category'])el(button).setAttribute('aria-pressed',String(id===button))
+  syncStart()
+}
+for(const id of ['direct','category'])el(id).onclick=()=>mode(id)
+el('rights').onchange=syncStart
+el('links').oninput=syncStart
+function renderCatalog(){
+  const grid=el('catalogGrid')
+  if(!source){grid.replaceChildren();return}
+  const query=byName(el('sourceQuery').value.trim())
+  const items=source.items.filter(item=>!query||byName([item.title,item.originalTitle,item.author].join(' ')).includes(query))
+  grid.replaceChildren(...items.map(item=>{
+    const row=document.createElement('div')
+    row.className='source-book'
+    row.innerHTML='<a class="source-cover" target="_blank" rel="noopener noreferrer"><span aria-hidden="true"></span></a><div class="source-info"><a class="source-title" target="_blank" rel="noopener noreferrer"></a><p class="source-original" lang="zh"></p><p class="source-author"></p><div class="source-meta"><span class="source-status"></span><small></small></div></div><div class="source-choice"></div>'
+    const cover=row.querySelector('.source-cover'),title=row.querySelector('.source-title')
+    cover.href=title.href=item.url
+    cover.setAttribute('aria-label','Mở trang nguồn: '+item.title)
+    title.textContent=item.title
+    cover.firstChild.textContent=Array.from(item.title)[0]||'·'
+    if(item.cover){
+      const image=document.createElement('img')
+      image.alt=''
+      image.loading='lazy'
+      image.referrerPolicy='no-referrer'
+      image.onerror=()=>image.remove()
+      image.src=item.cover
+      cover.append(image)
+    }
+    row.querySelector('.source-original').textContent=item.originalTitle===item.title?'':item.originalTitle
+    row.querySelector('.source-author').textContent=[item.author,item.genre].filter(Boolean).join(' · ')
+    const status=row.querySelector('.source-status')
+    status.textContent=item.status
+    status.title=item.originalStatus||''
+    row.querySelector('.source-meta small').textContent=[item.fileSize,item.date].filter(Boolean).join(' · ')
+    const choice=row.querySelector('.source-choice')
+    if(item.savedStory){
+      selected.delete(item.key)
+      const link=document.createElement('a')
+      link.href='/truyen/'+item.savedStory
+      link.target='_blank'
+      link.rel='noopener'
+      link.textContent=item.needsReview?'Đã có · Cần kiểm tra':'Đã có trong thư viện'
+      choice.append(link)
+    }else{
+      const label=document.createElement('label')
+      const checkbox=document.createElement('input')
+      checkbox.type='checkbox'
+      checkbox.checked=selected.has(item.key)
+      checkbox.setAttribute('aria-label','Chọn '+item.title)
+      checkbox.onchange=()=>{
+        if(checkbox.checked){
+          if(selected.size>=200){
+            checkbox.checked=false
+            el('catalogStatus').textContent='Mỗi lô chọn tối đa 200 truyện.'
+            return
+          }
+          selected.set(item.key,item.url)
+        }else selected.delete(item.key)
+        syncStart()
+      }
+      label.append(checkbox,' Chọn')
+      choice.append(label)
+      if(item.possibleStory){
+        const possible=document.createElement('small')
+        possible.textContent='Có thể đã có'
+        possible.title='Đối chiếu theo tên gốc và tác giả. Máy chủ sẽ kiểm tra trùng trước khi lưu.'
+        choice.append(possible)
+      }
+    }
+    return row
+  }))
+  if(!items.length){
+    const empty=document.createElement('p')
+    empty.className='empty'
+    empty.textContent='Không có truyện khớp trên trang này.'
+    grid.append(empty)
+  }
+  el('catalogStatus').textContent='Trang '+format(source.page)+(source.pages?' / '+format(source.pages):'')+
+    (source.total?' · '+format(source.total)+' truyện theo nguồn':'')+' · '+format(items.length)+' đang hiển thị'
+  syncStart()
+}
+async function loadCatalog(page){
+  if(!el('section').value||!Number.isSafeInteger(page)||page<1||page>10000)return
+  const turn=++sourceTurn
+  sourcePage=page
+  sourceBusy=true
+  source=null
+  el('sourcePage').value=page
+  el('sourcePage').disabled=true
+  el('section').disabled=true
+  for(const id of ['sourcePrev','sourceNext','sourceReload'])el(id).disabled=true
+  el('catalogGrid').setAttribute('aria-busy','true')
+  el('catalogGrid').replaceChildren()
+  el('catalogStatus').textContent='Đang tải trang '+format(page)+' từ TXT80…'
+  try{
+    const data=await (await post('import/catalog',{section:el('section').value,page})).json()
+    if(turn!==sourceTurn)return
+    source=data
+    renderCatalog()
+  }catch(e){if(turn===sourceTurn)el('catalogStatus').textContent='Không tải được danh mục: '+e.message}
+  finally{
+    if(turn===sourceTurn){
+      sourceBusy=false
+      el('section').disabled=false
+      el('sourcePage').disabled=false
+      el('catalogGrid').setAttribute('aria-busy','false')
+      el('sourcePrev').disabled=page<=1
+      el('sourceNext').disabled=!source||page>=(source.pages||10000)
+      el('sourcePage').max=source?.pages||10000
+      el('sourceReload').disabled=false
+    }
+  }
+}
+el('section').onchange=()=>loadCatalog(1)
+el('sourceQuery').oninput=renderCatalog
+el('sourcePrev').onclick=()=>loadCatalog(sourcePage-1)
+el('sourceNext').onclick=()=>loadCatalog(sourcePage+1)
+el('sourceReload').onclick=()=>loadCatalog(sourcePage)
+el('sourceJump').onsubmit=e=>{e.preventDefault();if(!sourceBusy)loadCatalog(Number(el('sourcePage').value))}
+el('sourceClear').onclick=()=>{selected.clear();renderCatalog();syncStart()}
 const outcomes={saved:'Qua kiểm tra',review:'Cần kiểm tra',failed:'Thất bại',skipped:'Đã bỏ qua'}
 let timer,serial=0,locked=false
 function display(j){
   const running=j.state==='running',paused=j.state==='paused',active=running||j.busy
-  if(!el('section').options.length)for(const [key,name] of Object.entries(j.sections))el('section').add(new Option(name,key))
+  if(!el('section').options.length){
+    for(const [key,name] of Object.entries(j.sections))el('section').add(new Option(name,key))
+  }
+  if(!sourceActive){sourceActive=true;loadCatalog(1)}
+  const finished=ready&&jobActive&&!active
+  ready=true
+  jobActive=active
+  if(finished&&!sourceBusy)loadCatalog(sourcePage)
   for(const id of ['imported','review','failed','skipped','total'])el(id).textContent=format(j[id])
   el('disk').textContent='Còn '+(j.free/1024**3).toFixed(1)+' GiB'
   el('state').textContent={running:'Đang chạy',paused:j.busy?'Đang dừng':'Đã dừng',finished:'Đã kết thúc',idle:'Sẵn sàng'}[j.state]
@@ -59,14 +198,14 @@ function display(j){
   bar.value=count
   el('summary').textContent=format(j.chapters)+' chương'
   el('size').textContent=((j.bytes||0)/1048576).toFixed(2)+' MB'
-  el('start').disabled=active
+  syncStart()
   el('stop').disabled=!running
   el('stop').hidden=paused
   el('resume').hidden=!paused
   el('resume').disabled=active
   el('retry').hidden=active||!j.failed
   for(const id of ['inputs','direct','category'])el(id).disabled=active
-  el('hint').textContent=active?'Dừng sau mục hiện tại. Tiến độ được lưu trên máy chủ.':paused?'Tiếp tục lô cũ hoặc nhấn Bắt đầu để tạo lô mới.':j.id?'Truyện trùng không tính vào giới hạn danh mục. Số cần kiểm tra nằm trong số đã nhập.':'Nhấn Bắt đầu để thử một truyện mẫu hoặc thay liên kết.'
+  el('hint').textContent=active?'Dừng sau mục hiện tại. Tiến độ được lưu trên máy chủ.':paused?'Tiếp tục lô cũ hoặc nhấn Bắt đầu để tạo lô mới.':j.id?'Truyện trùng không tính vào giới hạn danh mục. Số cần kiểm tra nằm trong số đã nhập.':'Chọn truyện, xác nhận quyền sử dụng rồi nhấn Nhập.'
   el('items').replaceChildren(...j.items.map(item=>{
     const row=document.createElement('div')
     row.className='log'
@@ -94,17 +233,19 @@ async function refresh(action='status'){
       el('notice').textContent=''
       el('filter').value=''
       if(action==='start'){
-        if(el('options').hidden)data.links=el('links').value
-        else Object.assign(data,{section:el('section').value,page:+el('page').value,pages:+el('pages').value,limit:+el('limit').value})
+        data.links=isDirect()?el('links').value:[...selected.values()].join('\n')
+        data.rights=el('rights').checked
       }
     }
     const j=await (await post('import/'+action,data)).json()
     if(turn!==serial)return
+    if(action==='start'&&!isDirect()){selected.clear();renderCatalog()}
     if(display(j))delay=1300
   }catch(e){el('notice').textContent=e.message;delay=3500}
   finally{
     if(turn===serial){
       locked=false
+      syncStart()
       timer=setTimeout(()=>refresh(),delay)
     }
   }

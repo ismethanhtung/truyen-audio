@@ -2,7 +2,7 @@
 
 ## Nhập TXT80 · v0.7.0
 
-Vào `/thanhtung` trên máy chủ, đăng nhập bằng ADMIN_PASSWORD. Chọn **Nhập truyện**. Lần đầu có sẵn một liên kết mẫu. Thay bằng nguồn bạn có quyền sử dụng rồi nhấn **Bắt đầu**. Chọn **Danh mục** để giới hạn thể loại, trang đầu, số trang và lượt mới. Mục bị lỗi tính vào giới hạn, mục trùng trong danh mục được bỏ qua. Chạy tuần tự, mỗi yêu cầu cách nhau tối thiểu 1,4 giây. Đóng trình duyệt vẫn tiếp tục tải.
+Vào `/thanhtung` trên máy chủ, đăng nhập bằng ADMIN_PASSWORD. Chọn **Nhập truyện** → **Duyệt danh mục** để xem bìa, tên VietPhrase và tình trạng theo nguồn. Tick các truyện cần nhập, hoặc dán liên kết ở tab **Nhập liên kết**, xác nhận quyền sử dụng rồi nhấn **Nhập**. Studio không tải toàn văn khi chỉ duyệt danh mục. Chạy tuần tự, mỗi yêu cầu cách nhau tối thiểu 1,4 giây. Đóng trình duyệt vẫn tiếp tục tải.
 
 - **Dừng** chờ xong mục đang chạy. **Tiếp tục** đọc tiếp lô mới nhất, kể cả sau khi app khởi động lại. Bắt đầu lô mới sẽ thay lô đang xem. **Thử lại** tạo lô từ tối đa 200 lỗi của lô hiện tại. Xem nhật ký theo bộ lọc, tối đa 100 dòng mới nhất. Dùng một app xử lý hàng đợi cho mỗi DB.
 - Backend tạo bảng khi gọi API nhập lần đầu. `import_runs` lưu cấu hình, số liệu và tiến độ. `import_items` giữ từng kết quả. `txt80_sources` lưu mã, URL, ngày, mô tả gốc và kích thước. Mã đã lưu được bỏ qua trước khi tải. Với mã mới, backend so sánh SHA-256 của TXT và cặp tên/tác giả trước khi thêm. Mô tả VietPhrase trong `book_metadata.description` có thể sửa ở **Thư viện**.
@@ -23,7 +23,7 @@ ssh -i /path/to/key.pem -o ExitOnForwardFailure=yes -o ServerAliveInterval=45 -N
 
 Chọn MySQL, host 127.0.0.1, port 3307, database thongtha, user thongtha_dataflare. Dùng DB_PASSWORD trong .env.dataflare. Tắt SSH tích hợp nếu đã mở tunnel. File này chỉ lưu trên máy vận hành, không commit. Chạy `node --env-file=.env.dataflare scripts/check-mysql.mjs` để xác minh. Tài khoản này có quyền đọc và ghi trên database thật. Không dùng nó chạy thử nghiệm ghi.
 
-`npm run dev` (hoặc `npm run dev:ec2`) chạy giao diện trên Mac, chuyển API sang EC2 qua HTTPS và không mở SQLite. Vào [Studio EC2](https://truyen-api.thanhtung.xyz/thanhtung) để nhập truyện; `/thanhtung` trên localhost tự chuyển đến đó. Khi mất kết nối EC2, API báo lỗi thay vì ghi vào máy. Khóa công khai của MySQL lưu tại data/mysql-server-public.pem được lấy qua SSH từ /var/lib/mysql/public_key.pem của container db. Khi tạo lại volume, lấy lại khóa từ đúng máy chủ.
+`npm run dev` (hoặc `npm run dev:ec2`) chạy giao diện trên Mac, chuyển API sang EC2 qua HTTPS và không mở SQLite. Mở http://localhost:3090/thanhtung để xem giao diện Studio mới mà không cần deploy. Dùng mật khẩu Studio EC2; đăng nhập, tiến độ và việc nhập đều do EC2 xử lý. Danh mục trên localhost đối chiếu sách đã có theo cặp tên gốc/tác giả; nhập vẫn kiểm tra trùng trên máy chủ. Khi mất kết nối EC2, API báo lỗi thay vì ghi vào máy. Khóa công khai của MySQL lưu tại data/mysql-server-public.pem được lấy qua SSH từ /var/lib/mysql/public_key.pem của container db. Khi tạo lại volume, lấy lại khóa từ đúng máy chủ.
 
 ### Backup và triển khai
 

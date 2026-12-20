@@ -18,19 +18,17 @@
   <section class="setup">
     <div class="settings">
       <h2>Nguồn truyện</h2>
-      <div class="switch"><button id="direct" aria-pressed="true">Liên kết</button><button id="category" aria-pressed="false">Danh mục</button></div>
+      <div class="switch"><button type="button" id="category" aria-pressed="true">Duyệt danh mục</button><button type="button" id="direct" aria-pressed="false">Nhập liên kết</button></div>
       <fieldset id="inputs">
-        <div id="urls"><label for="links">Liên kết truyện TXT80</label><textarea spellcheck="false" id="links" rows="3">https://www.txt80.cc/qita/txt39908.html</textarea><p>Mỗi dòng một liên kết, tối đa 200 truyện.</p></div>
-        <div id="options" hidden>
+        <div id="urls" hidden><label for="links">Liên kết truyện TXT80</label><textarea spellcheck="false" id="links" rows="3" placeholder="Dán liên kết trang truyện…"></textarea><p>Mỗi dòng một liên kết, tối đa 200 truyện.</p></div>
+        <div id="options">
           <label for="section">Thể loại</label><select id="section"></select>
-          <div class="cols">
-            <label>Từ trang<input id="page" type="number" min="1" value="1"></label>
-            <label>Số trang<input id="pages" type="number" min="1" value="1"></label>
-            <label>Tối đa truyện<input id="limit" type="number" min="1" value="1"></label>
-          </div>
+          <p class="tip">Duyệt theo trang, tick truyện muốn nhập. Đổi trang không mất lựa chọn.</p>
+          <p id="selectionCount" role="status">Chưa chọn truyện.</p>
         </div>
+        <label class="rights"><input type="checkbox" id="rights"> Tôi có quyền nhập và đăng các truyện đã chọn.</label>
       </fieldset>
-      <p class="tip">Chỉ nhập nội dung bạn có quyền sử dụng.</p>
+      <p class="tip">Truyện được chọn sẽ nhập vào MySQL trên EC2, không lưu vào máy anh.</p>
     </div>
     <div class="monitor">
       <div class="bar"><h2>Tiến độ lô</h2><b id="progress">–</b></div>
@@ -39,8 +37,23 @@
       <div class="bar"><span id="summary">0 chương</span><span id="size">0 KB</span></div>
       <div id="stage" role="status"></div>
       <div class="actions"><button class="primary" id="start" disabled><i data-icon="play"></i>Bắt đầu</button><button id="stop" disabled><i data-icon="stop"></i>Dừng</button><button id="resume" class="primary" hidden>Tiếp tục</button></div>
-      <p id="hint">Lần đầu, nhấn Bắt đầu để thử một truyện mẫu.</p>
+      <p id="hint">Chọn truyện bên dưới trước khi bắt đầu.</p>
     </div>
+  </section>
+  <section id="sourceCatalog" aria-labelledby="sourceHeading">
+    <div class="tools"><div><h2 id="sourceHeading">Danh mục TXT80</h2><p>Duyệt toàn bộ danh mục theo trang. Bản VietPhrase giúp đọc tên và tác giả.</p></div>
+      <input id="sourceQuery" type="search" aria-label="Lọc truyện trên trang này" placeholder="Lọc tên hoặc tác giả trên trang này">
+    </div>
+    <p id="catalogStatus" class="catalog-status" role="status">Đang kết nối nguồn…</p>
+    <div id="catalogGrid" aria-busy="true"></div>
+    <div class="tools catalog-pager">
+      <button type="button" id="sourcePrev" disabled>Trang trước</button>
+      <form id="sourceJump"><label for="sourcePage">Trang</label><input id="sourcePage" type="number" min="1" max="10000" value="1" required><button>Đến</button></form>
+      <button type="button" id="sourceNext" disabled>Trang sau</button>
+      <button type="button" id="sourceReload" disabled>Tải lại</button>
+      <button type="button" id="sourceClear" disabled>Bỏ chọn hết</button>
+    </div>
+    <p class="foot">“Nguồn ghi: trọn bộ” là nhãn của TXT80, không phải xác nhận đủ toàn bộ chương.</p>
   </section>
   <output id="notice" role="alert"></output>
   <section>

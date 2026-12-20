@@ -42,14 +42,32 @@ function text(node){
   return node.value??(node.childNodes||[]).map(text).join('')
 }
 const clean=node=>text(node).replace(/[ \t\r]+/g,' ').replace(/\n+/g,'\n').trim()
-export function listing(html,section){
+export function listing(html,section,{metadata=false}={}){
   const root=parse(html), items=new Map()
   for(const card of nodes(root,n=>has(n,'slist'))){
     const anchor=tag(tag(card,'h4')[0],'a')[0]
     if(!anchor)continue
     try{
       const book=bookLink(attr(anchor,'href'))
-      if(section==='all'||section===book.section)items.set(book.key,book)
+      if(section!=='all'&&section!==book.section)continue
+      if(metadata){
+        const name=clean(anchor)
+        const byline=clean(nodes(card,n=>has(n,'xm'))[0])
+        const facts=clean(nodes(card,n=>has(n,'l'))[0])
+        const status=/小说状态\s*[:：]\s*([^|]+)/u.exec(facts)?.[1].trim()||''
+        const fileSize=/小说大小\s*[:：]\s*([\d.]+\s*(?:[KMG]?B))/iu.exec(facts)?.[1]||''
+        const date=/发布时间\s*[:：]\s*(\d{4}-\d{2}-\d{2})/u.exec(facts)?.[1]||''
+        const author=/小说作者\s*[:：]\s*(.+)$/u.exec(byline)?.[1].trim()||''
+        const img=tag(nodes(card,n=>has(n,'pic'))[0],'img')[0]
+        let cover=''
+        try{
+          const src=attr(img,'data-src')||attr(img,'src')
+          if(src)cover=checkedUrl(src,'cover').href
+        }catch{}
+        Object.assign(book,{title:(name.match(/^《([^》]+)》/u)?.[1]||name||book.key).slice(0,250),
+          author:author.slice(0,160),status:status.slice(0,80),fileSize,date,cover})
+      }
+      items.set(book.key,book)
     }catch{}
   }
   if(!items.size)throw Error('Không thấy danh sách truyện. Kiểm tra trang nguồn.')

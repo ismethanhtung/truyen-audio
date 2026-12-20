@@ -6,6 +6,7 @@ import {account} from './auth.mjs'
 import {serveAudio} from './audio.mjs'
 import {createServer} from 'node:http'
 import {remoteRoute,origin} from './ec2.mjs'
+import {serveLocalStudio} from './local-studio.mjs'
 
 export function serve(db,accountsEnabled=process.env.ACCOUNTS_ENABLED==='true'||(process.env.ACCOUNTS_ENABLED===undefined&&!process.env.HOST)) {
   return createServer(async (req,res)=>{
@@ -15,6 +16,7 @@ export function serve(db,accountsEnabled=process.env.ACCOUNTS_ENABLED==='true'||
       res.end(body)
     }
     try {
+      if(!db&&(path==='/thanhtung'||path.startsWith('/thanhtung/')))return await serveLocalStudio(req,res,path,getConverter)
       if(!db&&remoteRoute(req,res,path))return
       if(path==='/thanhtung'||path.startsWith('/thanhtung/'))return await admin(db,req,res,path,getConverter)
       const json=(code,obj={})=>send(code,JSON.stringify(obj),'application/json')

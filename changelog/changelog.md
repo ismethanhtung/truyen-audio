@@ -1,3 +1,7 @@
+# 0.7.2 — Danh mục nguồn trong Studio
+- Added — Xem bìa, tựa và tác giả VietPhrase, tình trạng theo nguồn; chọn truyện qua nhiều trang trước khi nhập.
+- Changed — Studio mở ngay ở localhost, nhưng đăng nhập và lệnh nhập chạy trên EC2. Không mở SQLite cục bộ.
+
 # 0.7.1 — P1-EC2-019
 - Changed — EC2/MySQL là kho duy nhất. Localhost chỉ phục vụ giao diện, chuyển API sang EC2 và đưa quản trị đến Studio EC2.
 - Fixed — Chặn ghi SQLite từ các lệnh nhập chương, dịch, audio và bản biên tập. Không ghi cục bộ nếu mất kết nối.

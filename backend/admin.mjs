@@ -2,6 +2,7 @@ import {chapters} from './imports/split.mjs'
 export {chapters}
 import {saveBook} from './imports/save.mjs'
 import {queueFor} from './imports/queue.mjs'
+import {browseCatalog} from './imports/catalog.mjs'
 import {decodeBook} from '../src/lib/decode.mjs'
 import {books} from './models.mjs'
 import {quality} from './migration.mjs'
@@ -14,10 +15,11 @@ const attempts = new Map()
 const ttl = 8 * 3600000
 const hash = value => createHash('sha256').update(value).digest()
 const page = name => readFileSync(new URL('../src/components/AdminPanel/'+name, import.meta.url), 'utf8')
-const studio=()=>page('studio.html')
+export const studio=()=>page('studio.html')
   .replace('<!--import-->',()=>page('import.html'))
   .replace('/*studio*/',()=>page('studio.css'))
   .replace('/*importer*/',()=>page('importer.js'))
+export const adminLogin=()=>page('login.html')
 const clean = (value, max) => typeof value === 'string' && value.trim().length <= max ? value.trim().normalize('NFC') : ''
 
 async function payload(req) {
@@ -47,7 +49,7 @@ export async function admin(db, req, res, path, getConverter) {
   if (logged && path === '/thanhtung/decode.js' && req.method === 'GET') {
     return send(200,readFileSync(new URL('../src/lib/decode.mjs',import.meta.url)),'text/javascript')
   }
-  if (path === '/thanhtung' && req.method === 'GET') return send(200,logged?studio():page('login.html'),'text/html')
+  if (path === '/thanhtung' && req.method === 'GET') return send(200,logged?studio():adminLogin(),'text/html')
   if (logged && req.method === 'GET' && /^\/thanhtung\/cover\/\d+$/.test(path)) {
     const cover = await getCover(db,Number(path.split('/').at(-1)))
     if (!cover) return send(404,'')
@@ -78,7 +80,11 @@ export async function admin(db, req, res, path, getConverter) {
     if (!logged) return send(401,'Phiên đăng nhập đã hết.')
     if(path.startsWith('/thanhtung/import/')){
       const queue=await queueFor(db,getConverter)
-      const result=await queue.command(path.split('/').at(-1),await payload(req))
+      const action=path.split('/').at(-1), data=await payload(req)
+      if(action==='catalog')return send(200,JSON.stringify(await browseCatalog(db,getConverter,data)),'application/json')
+      if(action==='start'&&(data.rights!==true||typeof data.links!=='string'||!data.links.trim()))
+        return send(400,'Chọn truyện hoặc nhập liên kết và xác nhận quyền sử dụng trước khi nhập.')
+      const result=await queue.command(action,data)
       return send(200,JSON.stringify(result),'application/json')
     }
     if(path==='/thanhtung/description'){
