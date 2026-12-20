@@ -31,6 +31,10 @@ test('localhost Studio forwards sessions and selected jobs to EC2 only',async t=
       if(path==='/thanhtung/import/start')return Response.json({state:'running'})
       return new Response('missing',{status:404})
     },
+    async stored(data){
+      assert.deepEqual(data,{limit:100,query:'sách'})
+      return {items:[{title:'Sách mẫu'}],limit:100}
+    },
     async browse(db,converter,data){
       assert.equal(db,null)
       assert.deepEqual(data,{section:'all',page:1})
@@ -47,11 +51,17 @@ test('localhost Studio forwards sessions and selected jobs to EC2 only',async t=
   const wrong=await post('login',{password:'test'},{origin:'https://elsewhere.test'})
   assert.equal(wrong.status,403)
   assert.equal(requests.length,0)
+  const denied=await post('catalog2/list',{limit:100,query:'sách'},{cookie:''})
+  assert.equal(denied.status,401)
+  assert.equal(requests.length,0)
   const login=await post('login',{password:'test'})
   assert.match(login.headers.get('set-cookie'),/Path=\/thanhtung; HttpOnly; SameSite=Strict; Secure/)
   const page=await fetch(base+'/thanhtung',{headers:{cookie}})
   assert.match(await page.text(),/Danh mục TXT80/)
   assert.equal(requests[1][1].headers.Cookie,cookie)
+  const savedCatalog=await post('catalog2/list',{limit:100,query:'sách'})
+  assert.deepEqual(await savedCatalog.json(),{items:[{title:'Sách mẫu'}],limit:100})
+  assert.equal(new URL(requests.at(-1)[0]).pathname,'/thanhtung/decode.js')
   const cat=await post('import/catalog',{section:'all',page:1})
   assert.equal((await cat.json()).items[0].possibleStory,8)
   const blocked=await post('import/start',{section:'all',page:1,rights:true})

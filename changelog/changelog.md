@@ -1,3 +1,7 @@
+# 0.7.3 — Nhập truyện 2
+- Added — Bảng kiểu HiTrang cho kho metadata trên EC2, có tìm toàn kho, bộ lọc và 25/50/100 hàng.
+- Added — Đồng bộ theo trang, chống trùng mã nguồn, tiếp tục từ mốc đã lưu. Chỉ lưu metadata và URL bìa, không tải TXT.
+
 # 0.7.2 — Danh mục nguồn trong Studio
 - Added — Xem bìa, tựa và tác giả VietPhrase, tình trạng theo nguồn; chọn truyện qua nhiều trang trước khi nhập.
 - Changed — Studio mở ngay ở localhost, nhưng đăng nhập và lệnh nhập chạy trên EC2. Không mở SQLite cục bộ.

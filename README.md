@@ -9,6 +9,14 @@ Vào `/thanhtung` trên máy chủ, đăng nhập bằng ADMIN_PASSWORD. Chọn 
 - Truyện đã nhập có thể xuất hiện ngay trong thư viện, kể cả khi cần kiểm tra. Xem ghi chú về số chương, tệp và bìa. Kiểm tra tự động không xác nhận đủ toàn bộ nguyên tác.
 - Tổng dung lượng bao gồm TXT, nội dung, hình và các bản sao MySQL. Hàng đợi tạm dừng nếu trống dưới 3 GiB cộng dự phòng 32 lần dung lượng TXT đã nhập trên MySQL. Đây là ước lượng khi lưu backup trên cùng máy. Theo dõi ổ đĩa và tốc độ tăng bản sao trước khi mở rộng quy mô.
 
+## Nhập truyện 2 · kho danh mục trên EC2
+
+Mở [Nhập truyện 2](http://localhost:3090/thanhtung?tab=catalog2) trong Studio. Tab đọc MySQL EC2 qua đường hầm 3307 đã dùng cho Dataflare; Studio kiểm tra phiên EC2 trước khi đọc. Tìm trên toàn bộ kho đã lưu bằng tiếng Việt, chữ Hán hoặc mã TXT. Có lọc thể loại, tình trạng và xem 25/50/100 hàng.
+
+- Bảng `studio_source_catalog` chỉ giữ metadata công khai và URL bìa. Không nhúng tệp ảnh, không tải TXT, không tạo truyện công khai. Nhãn trọn bộ đến từ nguồn.
+- `studio_source_sync` lưu trang kế tiếp. Tác vụ xử lý nối tiếp, chống trùng theo mã nguồn và lưu từng trang trong một giao dịch; dừng nếu nguồn từ chối hoặc giới hạn.
+- Khi ảnh Docker đã có script: trên EC2, chạy `docker compose run --rm --no-deps app node scripts/catalog-sync.mjs --sample` để đọc 50 trang liên tiếp, hoặc `--all` để tiếp tục đến trang cuối. Không cần khởi động lại dịch vụ web. Số mục nguồn có thể thay đổi trong quá trình duyệt.
+
 ## MySQL trên EC2
 
 Ứng dụng Docker chạy với DB_DRIVER=mysql. Container app kết nối db:3306 qua mạng Compose. Dữ liệu nằm ở volume mysql_data của dự án truyen-audio. SQL khai báo trong backend/mysql.sql, kết nối ở backend/mysql.mjs. Server chỉ chuyển tiếp MySQL tới 127.0.0.1:3307. Cổng 3306 trên host thuộc HiTrang. Cổng web trên máy chủ hiện tại là 1455 theo compose.override.yaml.
