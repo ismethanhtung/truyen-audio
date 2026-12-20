@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="vi" data-api="" data-public="false">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thư viện truyện · Thong Thả</title>
+  <meta name="description" content="Thư viện truyện Thong Thả — lọc theo thể loại, hình thức đọc/nghe và số chương.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="/fanqie/styles.css">
+  <link rel="stylesheet" href="/fanqie/library.css">
+  <link rel="stylesheet" href="/shared/topbar.css">
+  <script type="module" src="/shared/topbar.js"></script>
+</head>
+<body class="lib-page">
+  <!-- TOPBAR:library -->
+
+  <main class="lib-main">
+    <div class="lib-container">
+      <h1 class="lib-title">Thư viện truyện</h1>
+
+      <section class="lib-filters" aria-label="Bộ lọc thư viện" id="libFilters"></section>
+
+      <div class="lib-sortbar">
+        <div class="lib-sort-tabs" role="tablist" aria-label="Sắp xếp" id="libSortTabs"></div>
+        <p class="lib-count" id="libCount" role="status"></p>
+      </div>
+
+      <p class="lib-query" id="libQuery" hidden></p>
+
+      <section class="lib-grid" id="libGrid" aria-live="polite" aria-label="Danh sách truyện"></section>
+
+      <nav class="lib-pagination" id="libPagination" aria-label="Phân trang"></nav>
+    </div>
+  </main>
+
+  <footer class="zone-footer lib-footer">
+    <div class="zone-footer-ctn">
+      <div class="zone-footer-ctn-left">
+        <div class="zone-footer-ctn-left-left">
+          <div class="zone-footer-logo"><img src="/fanqie/assets/img/logo-footer.png" alt="Thong Thả"></div>
+          <a href="/#terms">Điều khoản sử dụng</a>
+          <a href="/#privacy">Chính sách bảo mật</a>
+          <p>© 2026 Thong Thả</p>
+        </div>
+        <div class="zone-footer-ctn-left-right">
+          <a href="/fanqie/library.html">Thư viện truyện</a>
+          <a href="/tu-truyen">Tủ truyện của tôi</a>
+          <a href="/fanqie/rank.html">Bảng xếp hạng</a>
+          <div class="zone-footer-ctn-left-licence">
+            <a href="/#writer">Khu vực tác giả</a>
+            <a href="/#copyright">Chuyển thể bản quyền</a>
+            <a href="/#help">Trung tâm trợ giúp</a>
+          </div>
+          <div class="zone-footer-ctn-left-right-msg">
+            <p>Liên hệ góp ý &amp; bản quyền qua trang chủ Thong Thả</p>
+          </div>
+        </div>
+      </div>
+      <div class="zone-footer-ctn-right">
+        <div class="zone-footer-ctn-right-wechat">
+          <img src="/fanqie/assets/img/qr-1.jpg" alt="Mã QR cộng đồng">
+          <div class="zone-footer-ctn-right-wechat-desc">Quét mã QR để theo dõi cộng đồng</div>
+        </div>
+        <div class="zone-footer-ctn-right-tiktok">
+          <img src="/fanqie/assets/img/qr-2.jpg" alt="Mã QR kênh chính thức">
+          <div class="zone-footer-ctn-right-tiktok-desc">Quét mã QR để theo dõi kênh chính thức</div>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <div class="float-wrapper lib-float" id="floatBar">
+    <a href="/"><div class="float-wrapper-item"><i class="muyeicon muyeicon-tomato float-wrapper-item-icon"></i><div>Thong Thả</div></div></a>
+    <a href="/#help"><div class="float-wrapper-item"><i class="muyeicon muyeicon-question-circle float-wrapper-item-icon"></i><div>Trợ giúp</div></div></a>
+    <a href="/#writer"><div class="float-wrapper-item"><i class="muyeicon muyeicon-helper float-wrapper-item-icon"></i><div>Tác giả</div></div></a>
+  </div>
+
+  <nav class="lib-tabbar" aria-label="Điều hướng di động">
+    <a href="/"><span>Trang chủ</span></a>
+    <a href="/fanqie/library.html" class="is-active" aria-current="page"><span>Thư viện</span></a>
+    <a href="/tu-truyen"><span>Tủ truyện</span></a>
+    <a href="/fanqie/rank.html"><span>Xếp hạng</span></a>
+    <a href="/#writer"><span>Tác giả</span></a>
+  </nav>
+
+  <script type="module" src="/fanqie/library.js"></script>
+</body>
+</html>

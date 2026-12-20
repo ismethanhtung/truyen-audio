@@ -1,5 +1,5 @@
 import {readFileSync, writeFileSync, renameSync} from 'node:fs'
-import {loadConverter} from './vietphrase.mjs'
+import {loadConverter} from '../backend/vietphrase.mjs'
 
 export function inspectBody(body) {
   const paragraphs = body.split(/\n+/).map(p => p.trim()).filter(Boolean)
@@ -12,7 +12,7 @@ export function inspectBody(body) {
 }
 
 if (import.meta.main) {
-  const read = file => JSON.parse(readFileSync('public/test/chapters/' + file + '.json', 'utf8'))
+  const read = file => JSON.parse(readFileSync('seed/kiem-lai/' + file + '.json', 'utf8'))
   const converter = loadConverter('dict')
   const chapters = read('index').chapters.map(({id}) => ({
     id, ...inspectBody(converter.convert(read(id).body))

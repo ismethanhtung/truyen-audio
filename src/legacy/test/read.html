@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="vi" data-api="">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Kiếm Lai · Đọc truyện</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Be Vietnam Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f6f3ed;
+      color: #222;
+      line-height: 1.9;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      background: rgba(255, 255, 255, 0.96);
+      border-bottom: 1px solid #e6e0d6;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header a { color: #fa6725; text-decoration: none; font-weight: 600; font-size: 14px; }
+    .meta { font-size: 14px; color: #555; }
+    .controls { display: flex; align-items: center; gap: 8px; }
+    button, select {
+      font-family: inherit;
+      font-size: 14px;
+      padding: 6px 12px;
+      border: 1px solid #d8d0c3;
+      background: #fff;
+      color: #222;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { border-color: #fa6725; color: #fa6725; }
+    button:disabled { opacity: 0.4; cursor: default; }
+    main {
+      max-width: 780px;
+      margin: 28px auto 60px;
+      background: #fffdf9;
+      padding: 36px 40px;
+      border-radius: 10px;
+      box-shadow: 0 2px 14px rgba(0, 0, 0, 0.04);
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.35; }
+    .sub { color: #777; font-size: 13px; margin-bottom: 28px; }
+    #content p { margin: 0 0 16px; font-size: 18px; text-align: justify; }
+    #audit { padding: 12px 16px; border: 1px solid #ded4c3; border-radius: 8px; margin-bottom: 24px; }
+    #audit summary { cursor: pointer; font-weight: 600; }
+    #audit select { max-width: 100%; }
+    #audit label { display: inline-grid; margin: 0 8px 12px 0; font-size: 14px; }
+    #results { max-height: 18rem; overflow: auto; }
+    #results a { display: block; color: #754520; }
+    #content p { scroll-margin-top: 10rem; }
+    #content mark { background: #ffe2a5; }
+    .controls { flex-wrap: wrap; }
+    .bottom-nav {
+      margin-top: 36px;
+      padding-top: 20px;
+      border-top: 1px solid #eee7db;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    @media (max-width: 640px) {
+      main { margin: 0; border-radius: 0; padding: 24px 18px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/truyen/2">← Mục lục Kiếm Lai</a>
+    <div class="meta" id="bookMeta">Kiếm Lai · Đang tải…</div>
+    <div class="controls">
+      <button id="convertBtn" type="button">Convert TV</button>
+      <button id="prevTop" type="button">← Chương trước</button>
+      <select id="chapterSelect" aria-label="Chọn chương"></select>
+      <button id="nextTop" type="button">Chương sau →</button>
+    </div>
+  </header>
+  <main>
+    <h1 id="title">Đang tải chương…</h1>
+    <div class="sub" id="sub"></div>
+    <details id="audit">
+      <summary>Thống kê chữ Hán còn sót</summary>
+      <p id="auditTotal" role="status">Đang tải thống kê…</p>
+      <label>Chữ còn sót<select id="auditChar"><option value="">Tất cả các chữ</option></select></label>
+      <label>Phạm vi<select id="auditChapter"><option value="">Toàn truyện</option></select></label>
+      <div id="matches"></div><div id="results"></div>
+      <button id="more" hidden>Xem thêm đoạn</button>
+    </details>
+    <audio id="chapterAudio" controls preload="none" hidden aria-label="Nghe chương truyện"></audio>
+    <div id="content"></div>
+    <div class="bottom-nav">
+      <button id="prevBot" type="button">← Chương trước</button>
+      <button id="nextBot" type="button">Chương sau →</button>
+    </div>
+  </main>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const route = location.pathname.match(/^\/truyen\/(\d+)\/chuong\/(\d+)\/?$/)
+    const storyId = Number(route?.[1] || params.get('book') || 2)
+    const bookId = storyId === 2 ? 0 : storyId
+    const api = document.documentElement.dataset.api
+    const base = api === 'demo' ? '' : api
+    const endpoint = base + '/api/books/' + bookId
+    let bookTitle = 'Kiếm Lai'
+    if (bookId) {
+      document.getElementById('audit').hidden = true
+      document.querySelector('header a').href = '/truyen/'+bookId
+      document.querySelector('header a').textContent = '← Mục lục'
+    }
+    let current = Math.max(1, parseInt(route?.[2] || params.get('c') || '1', 10) || 1);
+    let total = 1;
+    let targetParagraph = Number(params.get('p'));
+    let mode = targetParagraph > 0 || (route ? params.get('lang') !== 'zh' : params.get('lang') === 'vi') ? 'vi' : 'zh';
+    if(api === 'demo' && storyId === 2)mode='zh'
+    let lastRaw = null;
+
+    const $ = id => document.getElementById(id);
+
+    function renderChapter(ch, label) {
+      document.title = ch.title + ' · '+bookTitle;
+      $('title').textContent = ch.title;
+      $('sub').textContent = label;
+      const paras = ch.body.split(/\n+/).map(p => p.trim()).filter(Boolean);
+      $('content').replaceChildren(...paras.map((text, i) => {
+        const p = document.createElement('p');
+        p.id = 'p-' + (i + 1);
+        if (mode === 'vi') {
+          for (const part of text.split(/(\p{Script=Han}+)/gu)) {
+            if (/\p{Script=Han}/u.test(part)) {
+              const mark = document.createElement('mark');
+              mark.textContent = part;
+              p.append(mark);
+            } else p.append(part);
+          }
+        } else p.textContent = text;
+        return p;
+      }));
+    }
+
+    async function loadToc() {
+      const res = await fetch(api === 'demo' && storyId === 2 ? '/novel/kiem-lai-toc.json' : base + '/api/books/' + storyId);
+      if(!res.ok)throw Error('Không tải được mục lục');
+      const toc = await res.json();
+      if (bookId) bookTitle = toc.title
+      total = toc.total;
+      $('bookMeta').textContent = toc.title + ' · ' + toc.author;
+      const sel = $('chapterSelect');
+      sel.replaceChildren(...toc.chapters.map(c => new Option(c.id+'. '+c.title,c.id)))
+      sel.addEventListener('change', () => go(Number(sel.value)));
+      loadChapter(current);
+    }
+
+    async function loadChapter(n) {
+      current = Math.min(Math.max(1, n), total);
+      const query = new URLSearchParams()
+      if(mode==='zh')query.set('lang','zh')
+      if(targetParagraph)query.set('p',targetParagraph)
+      history.replaceState(null,'','/truyen/'+storyId+'/chuong/'+current+(query.size?'?'+query:''))
+      const audio = $('chapterAudio')
+      audio.pause()
+      audio.hidden = true
+      audio.removeAttribute('src')
+      $('chapterSelect').value = String(current);
+      $('title').textContent = 'Đang tải…';
+      $('content').innerHTML = '';
+      const res = await fetch(bookId ? endpoint+'/'+current : '/test/chapters/' + current + '.json');
+      if (!res.ok) {
+        $('title').textContent = 'Không tìm thấy chương ' + current;
+        return;
+      }
+      lastRaw = await res.json();
+      lastRaw.total = total
+      if(lastRaw.audio){
+        audio.src = base + '/api/audio/' + lastRaw.audio
+        audio.hidden = false
+      }
+      if (mode === 'vi') {
+        await showConverted();
+      } else {
+        renderChapter(lastRaw, 'Chương ' + lastRaw.id + ' / ' + lastRaw.total);
+      }
+      const atStart = current <= 1;
+      const atEnd = current >= total;
+      $('prevTop').disabled = atStart;
+      $('prevBot').disabled = atStart;
+      $('nextTop').disabled = atEnd;
+      $('nextBot').disabled = atEnd;
+      const target = $('p-' + targetParagraph);
+      if (target) target.scrollIntoView();
+      else window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+
+    async function showConverted() {
+      $('convertBtn').textContent = 'Đang convert…';
+      const res = await fetch(bookId ? endpoint+'/'+current+'?lang=vi' : base + '/api/convert?chapter=' + current);
+      if (!res.ok) {
+        $('convertBtn').textContent = 'Convert TV';
+        return;
+      }
+      const vi = await res.json();
+      renderChapter(vi, 'Chương ' + vi.id + ' / ' + (lastRaw ? lastRaw.total : total) + (vi.dictSize ? ' · VietPhrase (' + vi.dictSize + ' mục từ điển)' : ''));
+      $('convertBtn').textContent = 'Xem bản gốc';
+    }
+
+    $('convertBtn').onclick = () => {
+      if (mode === 'zh') {
+        mode = 'vi';
+        showConverted();
+      } else {
+        mode = 'zh';
+        $('convertBtn').textContent = 'Convert TV';
+        if (lastRaw) renderChapter(lastRaw, 'Chương ' + lastRaw.id + ' / ' + lastRaw.total);
+      }
+    };
+
+    function go(n) { targetParagraph = 0; loadChapter(n); }
+    $('prevTop').onclick = () => go(current - 1);
+    $('prevBot').onclick = () => go(current - 1);
+    $('nextTop').onclick = () => go(current + 1);
+    $('nextBot').onclick = () => go(current + 1);
+    document.addEventListener('keydown', e => {
+      if (e.target.tagName === 'SELECT') return;
+      if (e.key === 'ArrowLeft' && current > 1) go(current - 1);
+      if (e.key === 'ArrowRight' && current < total) go(current + 1);
+    });
+    if(api === 'demo' && storyId === 2)$('convertBtn').hidden = true
+    loadToc().catch(()=>{ $('title').textContent = 'Không tải được danh sách chương.' })
+  </script>
+  <script src="/test/translation-audit.js"></script>
+</body>
+</html>

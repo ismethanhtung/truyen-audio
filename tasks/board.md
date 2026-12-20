@@ -38,3 +38,15 @@ Evidence: npm run build và 6/6 tests đạt.
 # READ-VP-008 — Thống kê chữ Hán còn sót (Done)
 
 # READ-BOOK-009 — Trang truyện Kiếm Lai (Done)
+
+# ADMIN-DB-010 — Nhập truyện (Done)
+
+# ADMIN-UI-011 — Thư viện quản trị (Done)
+ADMIN-TXT-012 — Tiêu đề lặp (Done)
+HOME-DB-013 — Bảng truyện từ SQLite (Done)
+ADMIN-TXT-014 — Nhập TXT nhiều bảng mã (Done)
+FAST-NAV-015 — Khoảng cách topbar (Done)
+P1-ARCH-016 — Tổ chức ứng dụng và dữ liệu truyện (Done)
+P1-DB-017 — MySQL riêng cho Thong Thả trên EC2 (Done)
+P1-IMPORT-018 — Studio nhập truyện hàng loạt từ TXT80 (Done)
+P1-EC2-019 — Một kho truyện trên EC2 (In Progress)

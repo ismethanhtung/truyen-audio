@@ -1,24 +1,25 @@
 {
   "name": "truyen-audio",
   "private": true,
-  "version": "0.4.0",
+  "type": "module",
+  "version": "0.7.1",
   "engines": {
     "node": ">=24.12"
   },
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node server.mjs",
+    "dev:ec2": "npm run dev",
     "dev": "node --env-file-if-exists=.env --watch server.mjs --dev",
-    "test": "node --test test.mjs",
-    "backup": "node db.mjs backup",
-    "restore": "node db.mjs restore",
+    "test": "node --test tests/*.test.mjs",
+    "backup": "node backend/db.mjs backup",
+    "restore": "node backend/db.mjs restore",
     "deploy": "bash scripts/deploy.sh",
     "guard:version": "node -e \"require('node:assert').ok(require('fs').readFileSync('changelog/changelog.md','utf8').startsWith('# '+require('./package.json').version+' '))\""
   },
   "dependencies": {
-    "jose": "^6.3.1"
-  },
-  "devDependencies": {
+    "jose": "^6.3.1",
+    "mysql2": "^3.27.0",
     "parse5": "^8.1.1"
   }
 }

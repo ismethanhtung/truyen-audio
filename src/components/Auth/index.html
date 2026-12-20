@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="vi" data-public="false">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex">
+  <title>Tài khoản · Thong Thả</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&amp;display=swap">
+  <link rel="stylesheet" href="/account/account.css">
+  <script type="module" src="/account/account.js"></script>
+  <link rel="stylesheet" href="/shared/topbar.css">
+</head>
+<body>
+  <div class="backdrop" aria-hidden="true">
+    <video id="ambient" muted loop playsinline preload="none" tabindex="-1"></video>
+  </div>
+  <!-- TOPBAR:auth -->
+  <main class="account-layout">
+    <section class="statement" aria-label="Chuyện hay chạm đến nhiều người hơn.">
+      <p class="handwriting" aria-hidden="true"><span>Chuyện hay</span><span>chạm đến</span><span>nhiều người hơn.</span></p>
+      <svg class="ink-line" viewBox="0 0 300 36" aria-hidden="true"><path d="M3 28C73 12 181 8 292 8c-25 2-51 6-71 15 18-3 44-4 68-2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <p class="statement-note">Đọc một chút. Nghe một chút.</p>
+    </section>
+    <section class="account-card" aria-labelledby="page-title">
+      <h1 id="page-title" class="sr">Đăng nhập · Thong Thả</h1>
+      <nav class="account-tabs" id="tabs" hidden aria-label="Chọn trang tài khoản">
+        <a id="loginTab" href="/dang-nhap">Đăng nhập</a>
+        <a id="registerTab" href="/dang-ky">Đăng ký</a>
+      </nav>
+      <form id="accountForm" method="post" hidden>
+        <div class="field">
+          <label class="sr" for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="username" maxlength="254" placeholder="Địa chỉ email" required>
+        </div>
+        <div class="field password-field">
+          <label class="sr" for="password">Mật khẩu</label>
+          <input id="password" name="password" type="password" maxlength="128" minlength="10" autocomplete="current-password" placeholder="Mật khẩu" required>
+          <button type="button" id="togglePassword" aria-label="Hiện mật khẩu" aria-pressed="false">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2.3 12s3.4-5.6 9.7-5.6 9.7 5.6 9.7 5.6-3.4 5.6-9.7 5.6S2.3 12 2.3 12Z"/><circle cx="12" cy="12" r="2.5"/><path class="eye-slash" d="m4 4 16 16"/></svg>
+          </button>
+        </div>
+        <div class="field" id="confirmField" hidden>
+          <label class="sr" for="confirm">Nhập lại mật khẩu</label>
+          <input id="confirm" type="password" maxlength="128" autocomplete="new-password" placeholder="Nhập lại mật khẩu">
+        </div>
+        <p class="helper" id="formHint">Đọc tiếp từ chương đang dở và lưu truyện yêu thích.</p>
+        <button type="submit" class="primary" id="submitBtn" disabled>Đăng nhập</button>
+      </form>
+      <div class="google-block" id="googleBlock" hidden><p class="separator"><span>hoặc</span></p><div id="googleButton"></div></div>
+      <p id="status" class="account-status" role="status" aria-live="polite" hidden></p>
+      <div id="profile" class="profile" hidden>
+        <p class="profile-label">Bạn đang đăng nhập bằng</p>
+        <p id="activeEmail"></p>
+        <a class="primary" href="/tu-truyen">Mở tủ truyện</a>
+        <button type="button" id="logoutBtn" class="text-btn">Đăng xuất</button>
+      </div>
+      <p class="guest"><a href="/" id="guestLink">Tiếp tục đọc không cần tài khoản</a></p>
+      <noscript>Hãy bật JavaScript để đăng nhập.</noscript>
+    </section>
+  </main>
+  <footer><p>© Thong Thả · Đọc và nghe truyện</p><button type="button" id="motionBtn" hidden>Tạm dừng nền</button></footer>
+</body>
+</html>

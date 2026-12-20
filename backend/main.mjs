@@ -1,0 +1,55 @@
+import {mysqlPool,mysqlDb} from './mysql.mjs'
+import {serveView} from './views.mjs'
+import {admin} from './admin.mjs'
+import {serveBooks,getConverter} from './books.mjs'
+import {account} from './auth.mjs'
+import {serveAudio} from './audio.mjs'
+import {createServer} from 'node:http'
+import {remoteRoute,origin} from './ec2.mjs'
+
+export function serve(db,accountsEnabled=process.env.ACCOUNTS_ENABLED==='true'||(process.env.ACCOUNTS_ENABLED===undefined&&!process.env.HOST)) {
+  return createServer(async (req,res)=>{
+    const path=req.url.split('?')[0]
+    const send=(code,body='',type='text/plain')=>{
+      res.writeHead(code,{'Content-Type':type,'Content-Length':Buffer.byteLength(body)})
+      res.end(body)
+    }
+    try {
+      if(!db&&remoteRoute(req,res,path))return
+      if(path==='/thanhtung'||path.startsWith('/thanhtung/'))return await admin(db,req,res,path,getConverter)
+      const json=(code,obj={})=>send(code,JSON.stringify(obj),'application/json')
+      res.setHeader('Access-Control-Allow-Origin','*')
+      res.setHeader('Access-Control-Allow-Headers','Authorization, Content-Type')
+      res.setHeader('Access-Control-Allow-Methods','GET, POST, OPTIONS')
+      if(req.method==='OPTIONS')return send(204)
+      if(/^\/api\/(me|register|login|logout|google|shelf)$/.test(path)){
+        res.setHeader('Cache-Control','no-store')
+        if(!accountsEnabled)return path==='/api/me'?json(200,{disabled:true,items:[]}):json(403,{error:'Chưa mở tài khoản trên máy chủ này.'})
+        return await account(db,req,path,json)
+      }
+      if (!['GET','HEAD'].includes(req.method)) return send(405)
+      if(!path.startsWith('/api/') && !path.startsWith('/test/chapters/'))
+        return await serveView({db,path,req,send,res})
+      if(path==='/api/health')return send(200,(await db.prepare("SELECT 'ok' AS status FROM stories LIMIT 1").get()).status)
+      if(path.startsWith('/api/audio/'))return await serveAudio({path,db,req,res,send})
+      return await serveBooks({db,path,req,json,send,res})
+    } catch(error) {
+      console.error(error.code||error.name)
+      if(res.headersSent) res.destroy()
+      else send(500)
+    }
+  })
+}
+
+export async function start(){
+  const port=Number(process.env.PORT||(process.argv.includes('--dev')?3090:3080))
+  if(process.argv.includes('--dev')||!process.env.DB_DRIVER||process.env.DB_DRIVER==='sqlite'){
+    return serve(null).listen(port,'127.0.0.1',()=>console.log('http://localhost:'+port+' → '+origin))
+  }
+  if(process.env.DB_DRIVER!=='mysql')throw Error('DB_DRIVER không hợp lệ')
+  const db=mysqlDb(mysqlPool())
+  const state=await db.prepare('SELECT count(*) n FROM stories').get()
+  if(!state.n)throw Error('MySQL chưa có truyện. Chạy migration trước khi mở web.')
+  console.log('MySQL ready',state.n,'stories')
+  return serve(db).listen(port,process.env.HOST||'127.0.0.1',()=>console.log('http://localhost:'+port))
+}

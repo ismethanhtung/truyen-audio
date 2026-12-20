@@ -1,0 +1,80 @@
+@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap');
+.thongtha-topbar,.thongtha-topbar *{box-sizing:border-box}
+.thongtha-topbar{--tt-ink:#171717;--tt-bg:#fff;--tt-search:#f3f3f3;--tt-line:#ececec;position:sticky;inset:0 0 auto;z-index:1000;background:var(--tt-bg);color:var(--tt-ink);border-bottom:1px solid var(--tt-line);font:400 14px/18px "Be Vietnam Pro",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.thongtha-topbar[data-page=home]{position:fixed;--tt-bg:transparent;--tt-line:transparent;--tt-search:#ffffffcf;transition:background-color .25s ease,border-color .25s ease}
+.thongtha-topbar[data-page=home].scrolled{--tt-bg:#fff;--tt-line:#ececec;--tt-search:#f3f3f3}
+.thongtha-topbar[data-page=auth]{color-scheme:dark;--tt-ink:#f5f5f5;--tt-bg:#171717d9;--tt-search:#3b3b3b;--tt-line:#ffffff20}
+.tt-topbar-inner{width:min(1240px,calc(100% - 40px));margin-inline:auto;min-height:79px;display:flex;align-items:center;gap:0}
+.tt-brand{display:inline-flex;align-items:center;gap:9px;flex:none;font:600 18px/1.15 "Be Vietnam Pro",-apple-system,sans-serif;letter-spacing:-.025em;white-space:nowrap}
+.thongtha-topbar a{color:inherit!important;text-decoration:none!important}.thongtha-topbar a:hover{color:#d95022!important}
+.tt-brand svg{width:28px;height:28px;display:block}
+.tt-nav{display:flex;margin-inline:20px auto;align-items:center;white-space:nowrap}
+.tt-nav a{position:relative;margin:0;padding:0 12px}.tt-nav a:after{content:"";position:absolute;left:12px;right:12px;bottom:-6px;border-bottom:1px solid currentColor;transform:scaleX(0);transform-origin:left;transition:transform .2s ease}.tt-nav a:hover:after{transform:scaleX(1)}
+.thongtha-topbar [aria-current=page]{font-weight:700}
+.tt-search{position:relative;display:flex;align-items:center;flex:1 1 224px;min-width:140px;max-width:320px;height:32px;margin:0 16px 0 10px;background:var(--tt-search);border-radius:17px;padding:0 36px 0 14px}
+.tt-search input{width:100%;height:100%;min-width:0;padding:0;border:0;background:none;color:var(--tt-ink);font:inherit;font-size:12px;text-align:left}
+.tt-search input::placeholder{color:inherit;opacity:.65}.tt-search button{position:absolute;inset:0 8px 0 auto;background:none;border:0;border-radius:50%;color:inherit;cursor:pointer;padding:0 5px}
+.tt-search svg{width:16px;height:16px;display:block}
+.tt-account{position:relative;flex:none;display:flex;align-items:center;white-space:nowrap;min-block-size:32px;padding-inline-start:17px}
+.tt-account:before{content:"";position:absolute;inset-inline-start:0;width:1px;height:13px;background:currentColor;opacity:.45}
+.tt-account [hidden]{display:none!important}
+.thongtha-topbar :focus-visible{outline:2px solid #df5f2d;outline-offset:3px}
+/* Original app mark; keep the Vietnamese name as text rather than the wordmark in the source image. */
+.tt-app-icon{--tt-icon-size:28px;display:block;position:relative;inline-size:calc(var(--tt-icon-size) + 2px);block-size:var(--tt-icon-size);overflow:hidden;flex:none}
+.tt-app-icon img{display:block;block-size:100%;inline-size:auto;max-inline-size:none}
+.tt-auth-label,.tt-auth-nav{display:none}
+.tt-guest-links{display:flex;align-items:center;gap:16px}
+.tt-avatar{inline-size:32px;block-size:32px;display:grid;place-items:center;background:#fff0e8;color:#8f3a21!important;border-radius:50%}
+.thongtha-topbar .tt-avatar{color:#8f3a21!important}
+.thongtha-topbar .tt-avatar:hover{background:#ffe3d2}
+.tt-avatar svg{width:19px;height:19px}
+
+.thongtha-topbar[data-page=auth]{--tt-ink:#f7f7f7;--tt-bg:transparent;--tt-line:transparent;position:relative}
+.thongtha-topbar[data-page=auth] .tt-topbar-inner{width:min(992px,calc(100% - 48px));min-height:76px;display:flex;padding:0;gap:0}
+.thongtha-topbar[data-page=auth] .tt-brand{margin:0;font-size:17px;font-weight:500}
+.thongtha-topbar[data-page=auth] :is(.tt-nav,.tt-search,.tt-account){display:none}
+.tt-auth-label{margin-inline-start:9px;padding-inline-start:9px;border-inline-start:1px solid #ffffff70;color:#f2f2f2;font-size:13px;white-space:nowrap}
+.thongtha-topbar[data-page=auth] .tt-auth-label{display:block}
+.thongtha-topbar[data-page=auth] .tt-auth-nav{display:flex;align-items:center;gap:clamp(18px,3.1vw,41px);margin-inline-start:auto;padding-inline-start:16px;white-space:nowrap;font-size:13px}
+.thongtha-topbar[data-page=auth] a:hover{color:#ffb49a!important}
+
+.thongtha-topbar[data-page=search] .tt-search{display:none}
+@media(max-width:1239px){
+  .tt-nav{margin-inline-start:12px}
+  .tt-nav a{padding-inline:8px}
+  .tt-nav a:after{left:8px;right:8px}
+  .tt-search{margin-right:12px}
+  .tt-account{padding-inline-start:13px}
+}
+@media(max-width:1100px){.tt-extra{display:none}}
+@media(max-width:910px){
+  .thongtha-topbar:not([data-page=auth]) .tt-topbar-inner{
+    width:calc(100% - 32px);min-height:auto;padding-block:9px;display:grid;
+    grid-template-columns:auto minmax(0,1fr) auto;gap:9px 10px
+  }
+  .tt-nav{grid-row:2;grid-column:1/-1;justify-content:space-evenly;margin:0}
+  .tt-nav a{padding:0}
+  .tt-nav a:after{left:0;right:0}
+  .tt-search{margin:0;width:100%;min-width:0;justify-self:center}
+  .tt-account{padding-inline-start:0}
+  .tt-account:before{display:none}
+  .thongtha-topbar[data-page=search] .tt-account{grid-column:3}
+}
+@media(max-width:740px){
+  .tt-brand{font-size:16px;gap:5px}
+  .tt-brand .tt-app-icon{--tt-icon-size:24px}
+  .tt-account{font-size:12px}
+  .tt-guest-links{gap:12px}
+  .tt-nav{justify-content:space-between;font-size:clamp(11px,3.4vw,14px)}
+  .thongtha-topbar[data-page=auth] .tt-topbar-inner{width:calc(100% - 32px);min-height:60px}
+  .thongtha-topbar[data-page=auth] .tt-auth-nav{gap:15px;font-size:12px}
+}
+@media(max-width:460px){
+  .tt-search{grid-column:1/-1;grid-row:3;max-width:none}
+  .tt-account{grid-column:3}
+}
+@media(max-width:470px){.thongtha-topbar[data-page=auth] .tt-auth-nav a:nth-child(2){display:none}}
+@media(max-width:350px){
+  .thongtha-topbar[data-page=auth] .tt-auth-nav a:last-child{display:none}
+  .thongtha-topbar[data-page=auth] .tt-brand{font-size:15px}
+}

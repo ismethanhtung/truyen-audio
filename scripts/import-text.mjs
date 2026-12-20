@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs'
-import {openLibrary,snapshot} from '../db.mjs'
+import {chapterFields} from '../backend/migration.mjs'
+import {mysqlPool,mysqlDb} from '../backend/mysql.mjs'
 
 // Trusted operator input only. Never expose arbitrary URL fetching as an HTTP route.
 export async function readText(input){
@@ -15,19 +16,23 @@ export async function readText(input){
 }
 export function importChapter(db,id,text,kind){
  if(!/^z\d+$/.test(id)||!['vi','zh'].includes(kind))throw Error('Cần mã chương Zongheng và ngôn ngữ vi hoặc zh')
- const row=db.prepare('SELECT kind FROM pages WHERE id=? AND story=2').get(id)
+ const row=db.prepare('SELECT kind,title FROM pages WHERE id=? AND story=2').get(id)
  if(!row)throw Error('Chương không tồn tại')
  if(row.kind.startsWith('Toàn văn'))throw Error('Chương đã có văn bản')
- db.prepare('UPDATE pages SET body=?,kind=? WHERE id=?').run(text,kind==='vi'?'Toàn văn tiếng Việt':'Toàn văn tiếng Trung',id)
+ db.prepare('UPDATE pages SET body=?,kind=?,quality=?,source_hash=?,source_number=?,chars=? WHERE id=?').run(text,kind==='vi'?'Toàn văn tiếng Việt':'Toàn văn tiếng Trung',...chapterFields(row.title,text),id)
 }
 if(import.meta.main){
  const [, ,id,lang,input]=process.argv
  if(!input)throw Error('node scripts/import-text.mjs z36898237 vi file.txt')
- const text=await readText(input)
- const db=openLibrary()
+ if(!/^z\d+$/.test(id)||!['vi','zh'].includes(lang))throw Error('Cần mã chương Zongheng và ngôn ngữ vi hoặc zh')
+ const db=mysqlDb(mysqlPool())
  try{
-   console.log('Backup',snapshot())
-   importChapter(db,id,text,lang)
+   const text=await readText(input)
+   const row=await db.prepare('SELECT title FROM pages WHERE id=? AND story=2').get(id)
+   if(!row)throw Error('Chương không tồn tại')
+   const result=await db.prepare("UPDATE pages SET body=?,kind=?,quality=?,source_hash=?,source_number=?,chars=? WHERE id=? AND story=2 AND kind NOT LIKE 'Toàn văn%'")
+     .run(text,lang==='vi'?'Toàn văn tiếng Việt':'Toàn văn tiếng Trung',...chapterFields(row.title,text),id)
+   if(!result.changes)throw Error('Chương đã có văn bản')
    console.log('Đã nhập',id,text.length)
- }finally{db.close()}
+ }finally{await db.close()}
 }

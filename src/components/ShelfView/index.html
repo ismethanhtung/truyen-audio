@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="vi" data-api="" data-public="false">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tủ truyện · Thong Thả</title>
+  <link rel="stylesheet" href="/shared/topbar.css">
+  <link rel="stylesheet" href="/shelf/shelf.css">
+  <script type="module" src="/shared/topbar.js"></script>
+  <script type="module" src="/shelf/shelf.js"></script>
+</head>
+<body>
+  <!-- TOPBAR:shelf -->
+  <main class="shelf-wrap">
+    <header class="shelf-heading">
+      <nav aria-label="Đường dẫn"><a href="/">Trang chủ</a><span aria-hidden="true">/</span><span aria-current="page">Tủ truyện</span></nav>
+      <h1>Tủ truyện của bạn</h1>
+      <p id="shelfHint">Truyện đã lưu và những chương bạn đang đọc dở.</p>
+    </header>
+    <div class="shelf-card">
+      <nav class="shelf-tabs" aria-label="Mục tủ truyện">
+        <button type="button" id="savedTab" aria-pressed="true">Đã lưu <span id="savedCount"></span></button>
+        <button type="button" id="recentTab" aria-pressed="false">Đọc gần đây <span id="recentCount"></span></button>
+      </nav>
+      <p id="shelfStatus" role="status" aria-live="polite">Đang tải tủ truyện…</p>
+      <div id="shelfRows" class="shelf-rows"></div>
+      <section id="shelfEmpty" class="shelf-empty" hidden>
+        <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5c3-1 6-.5 9 1.5 3-2 6-2.5 9-1.5v13c-3-1-6-.5-9 1.5-3-2-6-2.5-9-1.5V5Zm9 1.5v13"/></svg></span>
+        <h2 id="emptyTitle">Chưa có truyện đã lưu</h2>
+        <p id="emptyText">Khi đọc gặp truyện hay, bấm Lưu truyện để tìm lại ở đây.</p>
+        <a class="primary" href="/fanqie/library.html">Khám phá thư viện</a>
+      </section>
+    </div>
+  </main>
+  <footer class="shelf-footer">Thong Thả · Đọc và nghe truyện</footer>
+</body>
+</html>

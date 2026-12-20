@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Thư viện · Thong Thả Studio</title>
+<style>
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {margin:0;background:#f5f7f9;color:#171717;font:14px/1.55 "Plus Jakarta Sans",system-ui,sans-serif}
+header {background:white;border-bottom:1px solid #e6e9ee}
+header div,main {width:min(1100px,92%);margin:auto}
+header div,.bar,.name,.tools,.actions {display:flex;align-items:center;gap:14px}
+header div,.bar {justify-content:space-between}
+header div {height:68px}
+strong {font-size:17px;letter-spacing:-.5px}
+.logo {display:inline-grid;place-items:center;width:32px;height:32px;margin-right:9px;border-radius:10px;background:#007aff;color:white}
+main {padding:36px 0 80px}
+h1,h2,p {margin:0}
+h1 {font-size:28px;letter-spacing:-1px}
+h2 {font-size:17px;margin-bottom:18px}
+small,p {color:#646d79;font-size:13px}
+button,input,textarea,select {font:inherit;color:inherit;border:1px solid #dbe0e7;border-radius:9px;background:white;padding:10px 14px}
+button {cursor:pointer;font-weight:600}
+button:hover {background:#f1f6ff}
+.primary {background:#006fe8;color:white;border-color:transparent}
+.primary:hover {background:#005dc6}
+button:disabled {opacity:.45;cursor:default}
+input:focus,textarea:focus {outline:3px solid #ddecff;border-color:#007aff}
+section,aside {background:white;border:1px solid #e4e8ed;border-radius:16px;box-shadow:0 2px 4px #15234204}
+section {margin-top:24px;overflow:hidden}
+.tools {padding:18px 22px;justify-content:space-between}
+#query {width:min(360px,75%)}
+.row {display:grid;grid-template-columns:2fr 1.2fr 90px 90px;align-items:center;gap:16px;padding:15px 24px;border-top:1px solid #edf0f3;overflow-wrap:anywhere}
+.row:hover {background:#fafcff}
+.head {background:#f8fafc;color:#626d7b;font-size:13px;font-weight:600}
+.row>:nth-last-child(-n+2) {text-align:right;font-variant-numeric:tabular-nums}
+.thumb {width:42px;height:56px;flex:none;object-fit:cover;border-radius:3px 6px 6px 3px}
+span.thumb {display:grid;place-items:center;border-left:4px solid #0002;background:#e2efff;color:#1b559b;font:bold 21px Georgia}
+.row:nth-child(3n+2) .thumb {background-color:#e1f3ed;color:#166650}
+.row:nth-child(3n) .thumb {background-color:#f8ebdb;color:#885627}
+form {display:grid;grid-template-columns:1.6fr 1fr;gap:20px;margin-top:22px;align-items:start}
+aside {padding:24px;min-width:0}
+label {display:block;font-weight:600;margin:16px 0 6px}
+form input,textarea {width:100%;min-width:0}
+textarea {resize:vertical}
+#file {border:1px dashed #8ab6ec;background:#f5f9ff;padding:24px 16px}
+input::file-selector-button {padding:8px 12px;border:0;border-radius:6px;background:#e0edff;color:#105da9;font-weight:600;cursor:pointer;margin-right:12px}
+#picture {display:block;width:100px;max-height:150px;object-fit:contain;margin-top:12px}
+.actions {margin-top:22px;flex-wrap:wrap}
+output {display:block;white-space:pre-line;overflow-wrap:anywhere;margin-top:14px}
+#message:not(:empty) {color:#126548;padding:14px;background:#e5f8ee;border-radius:9px}
+#status {line-height:1.9}
+@media(max-width:700px){
+ form {grid-template-columns:1fr}
+ .row {grid-template-columns:1fr 62px 46px;gap:4px 10px;padding:12px}
+ .row>:nth-child(2) {grid-column:1;grid-row:2;padding-left:56px;font-size:12px;color:#647184}
+ .head>:nth-child(2) {display:none}
+ .row>:nth-child(3),.row>:nth-child(4) {grid-row:1}
+ .tools,aside {padding:14px}
+ h1 {font-size:22px}
+ button {padding:9px 11px}
+}
+/*studio*/
+</style>
+</head>
+<body>
+<!--import-->
+<div id="library">
+  <div class="bar"><h1>Thư viện truyện</h1><button class="primary" id="add">＋ Thêm truyện</button></div>
+  <output id="message" role="status"></output>
+  <section>
+    <div class="tools"><input type="search" id="query" aria-label="Tìm tên truyện hoặc tác giả" placeholder="Tìm tên truyện hoặc tác giả…"><small id="count"></small></div>
+    <div class="row head"><span>Truyện</span><span>Tác giả</span><span>Chương</span><span>Mô tả</span></div>
+    <div id="rows">Đang tải…</div><div class="tools"><button id="prev">Trang trước</button><span id="index"></span><button id="next">Trang sau</button></div>
+  </section>
+</div>
+<div id="editor" hidden>
+  <div class="bar"><h1>Thêm truyện</h1><button id="back">← Thư viện</button></div>
+  <form>
+    <aside>
+      <h2>Bản thảo</h2>
+      <label for="file">Tệp TXT</label>
+      <input id="file" type="file" accept=".txt,text/plain">
+      <p>VietPhrase gợi ý tên truyện từ tên tệp. Tối đa 56 MB.</p>
+      <div id="fileInfo" hidden>
+        <label for="encoding">Bảng mã</label>
+        <select id="encoding">
+          <option value="auto">Tự nhận diện</option>
+          <option value="utf-8">UTF-8</option>
+          <option value="gb18030">GB18030 / GBK</option>
+          <option value="big5">Big5</option>
+          <option value="utf-16le">UTF-16 LE</option>
+          <option value="utf-16be">UTF-16 BE</option>
+        </select>
+        <output id="encodingInfo" role="status"></output>
+        <textarea id="sample" rows="5" readonly aria-label="Đầu bản thảo"></textarea>
+      </div>
+      <label for="draft">Hoặc dán nội dung</label>
+      <textarea id="draft" rows="6" placeholder="Chương 1…"></textarea>
+      <p>Tự tách chương theo “Chương 1”, “Chapter 1” hoặc “第1章”. Văn bản liền được lưu thành một chương.</p>
+      <label for="cover">Ảnh bìa · tùy chọn</label>
+      <input id="cover" type="file" accept="image/jpeg,image/png">
+      <p>JPG hoặc PNG, tối đa 3 MB</p>
+      <img id="picture" alt="Bìa truyện" hidden>
+    </aside>
+    <aside>
+      <h2>Thông tin truyện</h2>
+      <label for="title">Tên truyện</label><input id="title" required maxlength="200">
+      <small id="hint"></small>
+      <label for="author">Tác giả</label><input id="author" required maxlength="160">
+      <label for="genre">Thể loại</label><input id="genre" maxlength="100">
+      <label for="description">Giới thiệu</label><textarea id="description" maxlength="5000" rows="3"></textarea>
+      <label for="language">Ngôn ngữ gốc</label><select id="language"><option value="">Chưa xác định</option><option value="zh">Tiếng Trung</option><option value="vi">Tiếng Việt</option></select>
+      <label for="bookStatus">Trạng thái</label><select id="bookStatus"><option value="">Chưa xác định</option><option>Đang ra</option><option>Hoàn thành</option><option>Tạm dừng</option></select>
+      <details><summary>Nguyên tác và từ khóa</summary>
+        <label for="originalTitle">Tên gốc</label><input id="originalTitle" maxlength="300">
+        <label for="originalAuthor">Tác giả gốc</label><input id="originalAuthor" maxlength="200">
+        <label for="tags">Từ khóa</label><input id="tags" maxlength="500">
+      </details>
+      <output id="status"  role="status"></output>
+      <div class="actions"><button id="preview">Xem trước</button><button type="button" class="primary" id="save">Lưu truyện</button></div>
+    </aside>
+  </form>
+</div>
+</main>
+<script type="module">
+import {decodeBook} from '/thanhtung/decode.js'
+let decoded = null
+async function readFile() {
+  const file = el('file').files[0]
+  const choice = el('encoding').value
+  decoded = null
+  el('fileInfo').hidden = !file
+  el('sample').value = ''
+  if (!file) return
+  el('encodingInfo').textContent = 'Đang đọc tệp…'
+  try {
+    if (file.size > 56*1024**2) throw Error('Tệp TXT tối đa 56 MB.')
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    if (file !== el('file').files[0] || choice !== el('encoding').value) return
+    decoded = decodeBook(bytes,choice)
+    el('encodingInfo').textContent = 'Đã đọc bằng '+decoded.encoding.toUpperCase()
+    el('sample').value = decoded.text.slice(0,800)
+  } catch(error) {
+    if (file === el('file').files[0]) el('encodingInfo').textContent = error.message
+  }
+}
+const el = id => document.getElementById(id)
+const form = document.querySelector('form')
+let books = [], revision = 0, imageUrl, suggestion = ''
+async function post(action,data={}) {
+  const response = await fetch('/thanhtung/'+action,{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)
+  })
+  if (response.status === 401) location.reload()
+  if (!response.ok) throw Error(await response.text())
+  return response
+}
+const normalize = text => text.toLowerCase().normalize('NFD').replace(/\p{M}/gu,'').replaceAll('đ','d')
+let offset=0
+el('prev').onclick=()=>{offset-=30;render()}
+el('next').onclick=()=>{offset+=30;render()}
+function render() {
+  const query = normalize(el('query').value.trim())
+  const list = books.filter(b=>normalize(b.title+' '+b.author).includes(query))
+  el('count').textContent = list.length+' truyện'
+  if(offset>=list.length)offset=0
+  el('prev').disabled=!offset
+  el('next').disabled=offset+30>=list.length
+  el('index').textContent='Trang '+(1+offset/30)+' / '+Math.max(1,Math.ceil(list.length/30))
+  el('rows').replaceChildren(...list.slice(offset,offset+30).map(book=>{
+    const row = document.createElement('div')
+    row.className = 'row'
+    row.innerHTML = '<div class="name"><b></b></div><span></span><span></span><button></button>'
+    const thumb = document.createElement(book.hasCover?'img':'span')
+    thumb.className = 'thumb'
+    if (book.hasCover) {
+      thumb.src = '/thanhtung/cover/'+book.id
+      thumb.alt = ''
+      thumb.loading = 'lazy'
+    } else thumb.textContent = book.title[0]
+    row.firstChild.prepend(thumb)
+    row.querySelector('b').textContent = book.title
+    row.children[1].textContent = book.author
+    row.children[2].textContent = book.chapters.toLocaleString('vi-VN')+(book.issues?' · '+book.issues+' mục lỗi':'')
+    row.children[3].textContent = book.description?'Chỉnh sửa':'+ Thêm'
+    row.children[3].onclick=()=>describe(book)
+    return row
+  }))
+  if (!list.length) el('rows').textContent = 'Không tìm thấy truyện.'
+}
+async function load() {
+  try {
+    books = await (await post('books')).json()
+    render()
+  } catch(error) { el('rows').textContent = error.message }
+}
+function edit(open){view(open?'editor':'library')}
+el('add').onclick = ()=>edit(true)
+el('back').onclick = ()=>edit(false)
+el('query').oninput = render
+form.oninput = ()=>{
+  revision++
+  el('status').textContent = ''
+}
+el('title').oninput = ()=>{ suggestion = '' }
+el('encoding').onchange = readFile
+el('file').onchange = async ()=>{
+  el('encoding').value = 'auto'
+  readFile()
+  const file = el('file').files[0]
+  el('draft').disabled = !!file
+  const title = el('title')
+  if (title.value === suggestion) title.value = ''
+  suggestion = ''
+  el('hint').textContent = ''
+  if (!file) return
+  el('hint').textContent = 'Đang đọc tên tệp…'
+  try {
+    const result = await (await post('title',{filename:file.name})).json()
+    if (file !== el('file').files[0]) return
+    if (!title.value) title.value = suggestion = result.title
+    el('hint').textContent = 'Gợi ý từ tên tệp · '+result.title
+  } catch {
+    if (file !== el('file').files[0]) return
+    suggestion = file.name.replace(/\.txt$/i,'')
+    if (!title.value) title.value = suggestion
+    el('hint').textContent = 'Chưa dịch được tên tệp. Bạn có thể sửa tên ở trên.'
+  }
+}
+el('cover').onchange = ()=>{
+  const file = el('cover').files[0]
+  if (imageUrl) URL.revokeObjectURL(imageUrl)
+  el('picture').hidden = !file
+  if (file) el('picture').src = imageUrl = URL.createObjectURL(file)
+}
+async function submit(save) {
+  if (el('save').disabled) return
+  const fields = [
+    ['draft','Chọn tệp TXT hoặc dán nội dung truyện.'],
+    ['title','Nhập tên truyện.'],
+    ['author','Nhập tên tác giả.']
+  ]
+  for (const [id,message] of fields) {
+    const field = el(id)
+    if (!field.disabled && !field.value.trim()) {
+      field.setCustomValidity(message)
+      field.reportValidity()
+      field.setCustomValidity('')
+      return
+    }
+  }
+  if (!form.reportValidity()) return
+  const version = revision
+  const file = el('file').files[0], image = el('cover').files[0]
+  el('save').disabled = true
+  el('preview').disabled = true
+  el('status').textContent = save?'Đang lưu…':'Đang tách chương…'
+  try {
+    if (file && !decoded) throw Error(el('encodingInfo').textContent)
+    if (image?.size > 3*1024**2) throw Error('Ảnh bìa tối đa 3 MB.')
+    const data = {title:el('title').value,author:el('author').value,text:file?decoded.text:el('draft').value}
+    for (const key of ['genre','description','language','originalTitle','originalAuthor','tags']) data[key]=el(key).value
+    data.status=el('bookStatus').value
+    const base64=blob=>new Promise((resolve,reject)=>{
+      const reader=new FileReader()
+      reader.onload=()=>resolve(reader.result.split(',')[1])
+      reader.onerror=()=>reject(Error('Không đọc được tệp.'))
+      reader.readAsDataURL(blob)
+    })
+    if (file) {
+      delete data.text
+      data.filename=file.name
+      data.encoding=decoded.encoding
+      data.source=await base64(file)
+    }
+    if (save && image) data.cover=await base64(image)
+    if (version !== revision) return
+    if (save) form.inert = true
+    const response = await post(save?'save':'preview',data)
+    if (save) {
+      el('message').textContent = await response.text()
+      form.reset()
+      el('draft').disabled = false
+      el('cover').onchange()
+      el('file').onchange()
+      el('status').textContent = ''
+      el('query').value = ''
+      edit(false)
+      refresh()
+      return
+    }
+    const p = await response.json()
+    if (version !== revision) return
+    el('status').textContent = (p.issues.length?'Thiếu nội dung ở mục '+p.issues.slice(0,20).join(', ')+'\n':'')+p.count.toLocaleString('vi-VN')+' chương\n'+p.first.join('\n')+(p.count>5?'\n…\n'+p.last:'')
+  } catch(error) { el('status').textContent = error.message }
+  finally {
+    form.inert = false
+    el('preview').disabled = false
+    el('save').disabled = false
+  }
+}
+form.onsubmit = event=>{event.preventDefault();submit(false)}
+el('save').onclick = ()=>submit(true)
+el('logout').onclick = async ()=>{await post('logout');location.reload()}
+/*importer*/
+</script></body></html>

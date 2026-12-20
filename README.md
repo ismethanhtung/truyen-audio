@@ -1,8 +1,92 @@
-# Bến Kể
+# Thong Thả
 
-Chạy từ gốc Truyen-audio với Node 24.12+ bằng `npm ci && npm start`, mở http://127.0.0.1:3080. Chạy `npm test` với DB tạm.
+## Nhập TXT80 · v0.7.0
 
-Trang chủ có tìm kiếm, đọc chữ, tủ truyện và trình phát nền. Node phục vụ GET /api/health, /api/stories và /api/audio/:id (WAV, hỗ trợ một byte range). DB data/library.sqlite chứa stories và chapters, bao gồm audio. Hai WAV trong seed chỉ dùng lần đầu, giọng Linh macOS, chưa nối VieNeu. Bản công khai chỉ đọc. Vercel khóa biểu mẫu đăng nhập khi build, Docker mặc định ACCOUNTS_ENABLED=false. Tủ khách và chương gần nhất lưu trong localStorage trên thiết bị, xóa dữ liệu trình duyệt sẽ mất. Chưa thu phí VIP.
+Vào `/thanhtung` trên máy chủ, đăng nhập bằng ADMIN_PASSWORD. Chọn **Nhập truyện**. Lần đầu có sẵn một liên kết mẫu. Thay bằng nguồn bạn có quyền sử dụng rồi nhấn **Bắt đầu**. Chọn **Danh mục** để giới hạn thể loại, trang đầu, số trang và lượt mới. Mục bị lỗi tính vào giới hạn, mục trùng trong danh mục được bỏ qua. Chạy tuần tự, mỗi yêu cầu cách nhau tối thiểu 1,4 giây. Đóng trình duyệt vẫn tiếp tục tải.
+
+- **Dừng** chờ xong mục đang chạy. **Tiếp tục** đọc tiếp lô mới nhất, kể cả sau khi app khởi động lại. Bắt đầu lô mới sẽ thay lô đang xem. **Thử lại** tạo lô từ tối đa 200 lỗi của lô hiện tại. Xem nhật ký theo bộ lọc, tối đa 100 dòng mới nhất. Dùng một app xử lý hàng đợi cho mỗi DB.
+- Backend tạo bảng khi gọi API nhập lần đầu. `import_runs` lưu cấu hình, số liệu và tiến độ. `import_items` giữ từng kết quả. `txt80_sources` lưu mã, URL, ngày, mô tả gốc và kích thước. Mã đã lưu được bỏ qua trước khi tải. Với mã mới, backend so sánh SHA-256 của TXT và cặp tên/tác giả trước khi thêm. Mô tả VietPhrase trong `book_metadata.description` có thể sửa ở **Thư viện**.
+- Truyện đã nhập có thể xuất hiện ngay trong thư viện, kể cả khi cần kiểm tra. Xem ghi chú về số chương, tệp và bìa. Kiểm tra tự động không xác nhận đủ toàn bộ nguyên tác.
+- Tổng dung lượng bao gồm TXT, nội dung, hình và các bản sao MySQL. Hàng đợi tạm dừng nếu trống dưới 3 GiB cộng dự phòng 32 lần dung lượng TXT đã nhập trên MySQL. Đây là ước lượng khi lưu backup trên cùng máy. Theo dõi ổ đĩa và tốc độ tăng bản sao trước khi mở rộng quy mô.
+
+## MySQL trên EC2
+
+Ứng dụng Docker chạy với DB_DRIVER=mysql. Container app kết nối db:3306 qua mạng Compose. Dữ liệu nằm ở volume mysql_data của dự án truyen-audio. SQL khai báo trong backend/mysql.sql, kết nối ở backend/mysql.mjs. Server chỉ chuyển tiếp MySQL tới 127.0.0.1:3307. Cổng 3306 trên host thuộc HiTrang. Cổng web trên máy chủ hiện tại là 1455 theo compose.override.yaml.
+
+### Dataflare trên máy Mac
+
+Mở một terminal và giữ lệnh SSH chạy. Thay đường dẫn khóa và địa chỉ EC2 bằng thông tin của máy triển khai.
+
+```sh
+ssh -i /path/to/key.pem -o ExitOnForwardFailure=yes -o ServerAliveInterval=45 -N -L 127.0.0.1:3307:127.0.0.1:3307 ec2-user@EC2_HOST
+```
+
+Chọn MySQL, host 127.0.0.1, port 3307, database thongtha, user thongtha_dataflare. Dùng DB_PASSWORD trong .env.dataflare. Tắt SSH tích hợp nếu đã mở tunnel. File này chỉ lưu trên máy vận hành, không commit. Chạy `node --env-file=.env.dataflare scripts/check-mysql.mjs` để xác minh. Tài khoản này có quyền đọc và ghi trên database thật. Không dùng nó chạy thử nghiệm ghi.
+
+`npm run dev` chạy SQLite cục bộ khi chưa đặt DB_DRIVER. `npm run dev:ec2` kết nối tới dữ liệu thật qua tunnel và cần cổng 3090 trống. Khóa công khai của MySQL lưu tại data/mysql-server-public.pem được lấy qua SSH từ /var/lib/mysql/public_key.pem của container db. Khi tạo lại volume, lấy lại khóa từ đúng máy chủ.
+
+### Backup và triển khai
+
+- Trên EC2 dùng `docker compose run --rm --no-deps backup manual`. Service backup chạy mysqldump mỗi 3 giờ, giữ 16 bản auto trong backups/mysql. Ảnh, nguồn và audio trên MySQL nằm trong assets.packed và có trong bản dump. Không đưa .env, bản dump hay tài khoản vào Git.
+- Phục hồi thử vào database trống riêng, kiểm tra trước khi chuyển ứng dụng. Không chạy dump trực tiếp vào DB đang phục vụ. Không chạy docker compose down -v.
+- `npm run deploy` dành cho máy đã nạp MySQL, yêu cầu MYSQL_PASSWORD, MYSQL_ROOT_PASSWORD và ADMIN_PASSWORD trong .env. Tài khoản web bật theo ACCOUNTS_ENABLED. Riêng tài khoản Dataflare do quản trị DB cấp.
+- Khi tạo server mới, khởi tạo .env, chạy `docker compose up -d --wait db` rồi build ảnh app. Nạp bản MySQL backup hoặc chuyển một lần từ SQLite bằng lệnh dưới đây. Thư mục data trên EC2 phải có file library.sqlite của **EC2** và catalog.sqlite xuất từ máy nguồn qua `node scripts/export-library.mjs data/catalog.sqlite`. Chỉ chuyển file catalog.sqlite từ Mac. Script từ chối ghi đè MySQL có truyện hoặc người dùng. Kiểm tra số lượng và mã nội dung trước khi chuyển lưu lượng.
+
+```sh
+docker compose build app
+docker compose run --rm --no-deps -v "$PWD/data:/input:ro" app node scripts/migrate-mysql.mjs /input/catalog.sqlite /input/library.sqlite
+docker compose up -d --wait
+```
+
+## Chạy cục bộ
+
+Chạy từ thư mục gốc bằng Node 24.12+. Dùng `npm ci`, `npm run dev` rồi mở http://localhost:3090. `npm start` mặc định dùng cổng 3080. `npm run build` xuất trang tĩnh tại dist/. Không sửa file trong dist/.
+
+## Tìm mã nguồn theo màn hình
+
+Ứng dụng nhiều trang dùng HTML, CSS, ES modules và Node.js. Cách chia src/components, src/lib, src/constants và backend theo HiTrang. [src/App.mjs](src/App.mjs) ánh xạ URL sang file nguồn cho cả Node và bản build. Mỗi thư mục giao diện chứa HTML, CSS và JS liên quan.
+
+| Màn hình | URL | Mã giao diện |
+|---|---|---|
+| Trang chủ | / | [LandingPage](src/components/LandingPage/) |
+| Đăng nhập, đăng ký, tài khoản | /dang-nhap, /dang-ky, /tai-khoan | [Auth](src/components/Auth/) |
+| Tủ truyện | /tu-truyen | [ShelfView](src/components/ShelfView/) |
+| Thư viện | /fanqie/library.html | [LibraryView](src/components/LibraryView/) |
+| Xếp hạng | /fanqie/rank.html | [LeaderboardView](src/components/LeaderboardView/) |
+| Tìm kiếm | /fanqie/search.html | [SearchView](src/components/SearchView/) |
+| Chi tiết và mục lục | /truyen/:id | [BookView](src/components/BookView/) |
+| Trình đọc | /truyen/:id/chuong/:seq | [ReaderView](src/components/ReaderView/) |
+| Thanh điều hướng | Dùng chung | [Topbar](src/components/Topbar/) |
+| Quản trị | /thanhtung | [AdminPanel](src/components/AdminPanel/) qua backend/admin.mjs |
+
+- [src/lib](src/lib/) chứa API, phiên, danh mục và giải mã TXT. [src/constants](src/constants/) chứa dữ liệu trình bày trang chủ. src/legacy giữ trang cũ và mã tương thích. public/ dành cho tài nguyên tĩnh.
+- [backend/main.mjs](backend/main.mjs) khởi động HTTP qua server.mjs. views.mjs xử lý trang, template.mjs ghép topbar. auth.mjs, shelf.mjs, books.mjs, audio.mjs và admin.mjs xử lý từng nghiệp vụ.
+- [backend/db.mjs](backend/db.mjs) quản lý SQLite và backup. models.mjs chứa khởi tạo và truy vấn, migration.mjs chuyển đổi v1 → v2. storage.mjs quản lý tệp. editions.mjs và vietphrase.mjs xử lý các phiên bản nội dung.
+- [tests](tests/) chứa kiểm thử Node và Chromium. Chạy `npm test` với DB tạm. Khi có Playwright và server đang chạy, dùng `node tests/navigation.cjs` và `node tests/topbar.cjs`. Có thể đặt TEST_ORIGIN và CHROMIUM_PATH.
+
+## Dữ liệu SQLite v2 trên Mac
+
+Khi mở DB v1 hiện có, server tạo backup thủ công trước khi chạy migration trong transaction. Giữ nguyên stories, users, sessions, shelf, chapters và ID cũ. Mỗi cặp story và seq chỉ có một mục công khai. seq là vị trí mục lục, source_number ghi số nhận diện ở tiêu đề gốc.
+
+- API danh sách /api/books chỉ trả thông tin tóm tắt. /api/books/:id trả mục lục, /api/books/:id/:seq trả chương. /api/stories và /api/pages/:id phục vụ tương thích.
+- Truyện 2 dùng seed/kiem-lai khi tạo DB hoặc nâng cấp. Sau đó website đọc từ SQLite. Các mã z cũ có published=0 để giữ nguồn và liên kết lịch sử. Bản demo tĩnh dùng bản sao trong dist. Bản ghi quality=placeholder giữ nguyên văn bản để đối chiếu và hiện cảnh báo ở trang đọc.
+- book_metadata lưu thông tin bổ sung. imports giữ tên, bảng mã và mã tệp. TXT nhập mới và ảnh bìa lưu theo SHA-256 trong data/storage. Văn bản dán được giữ dạng UTF-8. Không thể dựng lại tệp gốc của lần nhập cũ chỉ từ nội dung đã tách. Không xóa data/storage hay đưa lên Git.
+- translations lưu riêng theo chương, mã nội dung, engine và phiên bản. Bản biên tập ưu tiên trên AI và VietPhrase. VietPhrase tính khi đọc lần đầu và dùng lại theo mã từ điển và mã bộ chuyển đổi. Chưa có dịch vụ AI/TTS tự sinh. chapter_audio lưu các giọng, active_audio chọn bản phát gần nhất. Hai WAV mẫu vẫn có BLOB cũ để tương thích.
+- shelf giữ vị trí gần nhất và cờ đã lưu. reading_history giữ tiến độ từng chương theo tài khoản. book_stats.reads đếm mỗi cặp tài khoản và chương một lần khi đồng bộ thành công. Tủ khách ở localStorage. Không tính khách vào bảng lượt đọc.
+- data/cn/fanqie.sqlite là kho nghiên cứu độc lập. Sao lưu chính chỉ bao gồm library.sqlite và các tệp đăng ký trong assets.
+
+### Công cụ chạy từ thư mục gốc
+
+Thay ID, thứ tự chương và đường dẫn bằng dữ liệu thực tế. Hai lệnh edition nhận tệp đã chuẩn bị sẵn. JSON bản dịch có title và body. Dùng edited hoặc ai để phân loại bản dịch.
+
+```sh
+node scripts/export-source.mjs 8 ./ban-goc.txt
+node scripts/translate.mjs 6 1 20
+node scripts/edition.mjs translation 6 2 edited ./ban-dich.json
+node scripts/edition.mjs audio 6 2 giong-01 ./chuong-2.mp3
+```
+
+Lệnh xuất không ghi đè tệp đích. Lệnh translate chạy riêng, có thể chạy lại. Lệnh edition tạo backup thủ công trước khi cập nhật.
 
 ## Tài khoản local
 
@@ -12,11 +96,11 @@ Google Identity Services dùng OAuth Web Client ID. Thêm http://localhost và h
 
 ## Nguồn chữ
 
-`node scripts/zongheng.mjs` tải mục lục https://book.zongheng.com/showchapter/672340.html và ghi seed/kiem.json. Khởi động lại để thêm mục mới, giữ nguyên nội dung hiện có. Các liên kết tới Zongheng có thể cần đăng nhập hoặc bị giới hạn theo khu vực. Trang mở đầu chứa tóm tắt do Bến Kể viết, không phải toàn văn bản dịch.
+`node scripts/zongheng.mjs` tải mục lục https://book.zongheng.com/showchapter/672340.html và ghi seed/kiem.json. Mục lục này chỉ dùng khi khởi tạo kho nguồn cũ. Chạy import-text bên dưới chỉ sửa bản lưu trữ z, không thay đổi bản k công khai. Các liên kết tới Zongheng có thể cần đăng nhập hoặc bị giới hạn theo khu vực. Trang mở đầu chứa tóm tắt do Bến Kể viết, không phải toàn văn bản dịch.
 
 Với văn bản bạn được phép dùng, chạy từ gốc repo trên máy chứa DB, ví dụ `node scripts/import-text.mjs z36898237 vi ./chuong-1.txt`. Thay vi bằng zh cho nguyên bản hoặc thay đường dẫn bằng URL HTTPS trực tiếp text/plain. Script sao lưu trước khi thay tóm tắt và từ chối ghi đè toàn văn. Không commit văn bản riêng hay file DB. Chỉ chạy trên đúng DB đích, không tự đồng bộ giữa Mac và EC2.
 
-## EC2
+## Cấu hình mạng EC2
 
 Trên máy có Docker và Compose v2 hỗ trợ --wait, lần đầu chạy
 
@@ -54,14 +138,14 @@ EC2 đã phục vụ cả trang web. Nếu muốn tách FE, import repo từ g�
 - Để trống API_ORIGIN để nghe demo tĩnh, không truy vấn EC2.
 - Để dùng DB thật, đặt biến môi trường Production API_ORIGIN bằng URL HTTPS của EC2 (ví dụ https://api.example.com, không kèm /api), sau đó redeploy Vercel. FE gọi trực tiếp API và phát WAV từ EC2. Kiểm tra /api/stories trên tên miền API và tua audio sau deploy.
 
-## Sao lưu và phục hồi
+## Sao lưu và phục hồi SQLite ngoại tuyến
 
-Khi app chạy, kiểm tra mỗi phút, tạo bản đầu ngay và sao lưu mỗi 3 giờ, giữ 16 bản auto trong backups. Bản manual và trước deploy cần tự dọn. Mỗi bản chứa cả WAV nên cần theo dõi dung lượng. Sao lưu đồng bộ có thể làm gián đoạn phát khi DB lớn. Chỉ dùng cho MVP một máy. Bản trên cùng ổ sẽ mất nếu mất ổ.
+Khi app chạy, kiểm tra mỗi phút, tạo bản đầu ngay và sao lưu mỗi 3 giờ, giữ 16 bản auto trong backups. Bản manual và trước deploy cần tự dọn. Bản manual v2 đóng gói các tệp vào SQLite để mang sang máy khác. Bản auto v2 dùng chung thư mục backups/storage, cần giữ thư mục đó bên cạnh file SQLite khi phục hồi. Xoay vòng file SQLite không tự xóa kho tệp dùng chung. Không dùng bản auto riêng lẻ để chuyển máy. Sao lưu đồng bộ có thể làm gián đoạn phát khi DB lớn. Chỉ dùng cho MVP một máy. Bản trên cùng ổ sẽ mất nếu mất ổ.
 
 Tạo bản trên Mac bằng `npm run backup`. Để tải một bản mới từ EC2 về Mac, thay SSH alias và đường dẫn cho đúng.
 
 ```sh
-ssh truyen 'cd ~/Truyen-audio && docker compose exec -T app node db.mjs backup --stdout' > library.part && mv library.part library-$(date +%s).sqlite
+ssh truyen 'cd ~/Truyen-audio && docker compose exec -T app node backend/db.mjs backup --stdout' > library.part && mv library.part library-$(date +%s).sqlite
 ```
 
 Máy mới chỉ cần code và bản sao tin cậy đặt tại backups/restore.sqlite. Chạy lệnh deploy hoặc npm start khi chưa có data/library.sqlite. App kiểm tra tính toàn vẹn trước khi cài. Sau đó chuyển restore.sqlite ra ngoài để tránh dùng lại bản cũ.
@@ -69,7 +153,7 @@ Máy mới chỉ cần code và bản sao tin cậy đặt tại backups/restore
 Trên máy đã có DB, đặt bản cần phục hồi tại backups/restore.sqlite rồi chạy khi app dừng. Hệ thống lưu thêm một bản trước khi thay DB.
 
 ```sh
-docker compose stop app && docker compose run --rm --no-deps app node db.mjs restore && docker compose up -d --wait
+docker compose stop app && docker compose run --rm --no-deps app node backend/db.mjs restore && docker compose up -d --wait
 ```
 
 Local dừng server rồi chạy `npm run restore -- backups/restore.sqlite && npm start`. Nếu DB hiện tại hỏng, bước sao lưu sẽ chặn ghi đè. Dừng app và chuyển nguyên thư mục data sang nơi khác để giữ bằng chứng rồi làm theo quy trình máy mới.

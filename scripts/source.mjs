@@ -119,6 +119,7 @@ export function stats(db){
  FROM books b JOIN chapters c ON b.id=c.book WHERE c.seq IS NOT NULL GROUP BY b.id ORDER BY b.updated DESC`).all()
 }
 if(import.meta.main){
+ if(process.argv[2])throw Error('Đã tắt nhập vào kho cục bộ. Mở https://truyen-api.thanhtung.xyz/thanhtung để nhập truyện.')
  const db=store()
  const [arg,limit]=process.argv.slice(2)
  if(arg){

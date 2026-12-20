@@ -1,9 +1,9 @@
 *
-!server.mjs
-!db.mjs
-!seed
-!public
-
 !package*.json
-!accounts.mjs
-!library.mjs
+!backend/
+!src/
+!public/
+!server.mjs
+!seed/
+!dict/
+!scripts/

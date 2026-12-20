@@ -1,10 +1,50 @@
 services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_as_cs
+      - --innodb-buffer-pool-size=96M
+      - --innodb-redo-log-capacity=128M
+      - --performance-schema=OFF
+      - --max-connections=30
+      - --max-allowed-packet=128M
+      - --mysqlx=OFF
+      - --binlog-expire-logs-seconds=86400
+    mem_limit: 480m
+    environment:
+      MYSQL_DATABASE: thongtha
+      MYSQL_USER: thongtha
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h127.0.0.1 -u$$MYSQL_USER -D$$MYSQL_DATABASE -e 'SELECT 1' >/dev/null"]
+      interval: 8s
+      timeout: 6s
+      retries: 20
+      start_period: 40s
   app:
     build: .
     image: truyen-audio-app:latest
+    mem_limit: 512m
     environment:
+      DB_DRIVER: mysql
+      DB_HOST: db
+      DB_PORT: 3306
+      DB_NAME: thongtha
+      DB_USER: thongtha
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
       ACCOUNTS_ENABLED: ${ACCOUNTS_ENABLED:-false}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    depends_on:
+      db:
+        condition: service_healthy
     pull_policy: never
     networks:
       default:
@@ -12,14 +52,26 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:3080:3080"
-    volumes:
-      - ./data:/app/data
-      - ./backups:/app/backups
     healthcheck:
       test: ["CMD","node","-e","fetch('http://127.0.0.1:3080/api/health').then(r=>process.exit(r.ok?0:1))"]
       interval: 10s
       timeout: 5s
       retries: 6
+  backup:
+    user: "1000:1000"
+    image: mysql:8.0
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/bash","/backup.sh"]
+    environment:
+      DB_USER: thongtha
+      DB_NAME: thongtha
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/mysql-backup.sh:/backup.sh:ro
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
@@ -34,4 +86,5 @@ services:
       app:
         condition: service_healthy
 volumes:
+  mysql_data:
   caddy_data:

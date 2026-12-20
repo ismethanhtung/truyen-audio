@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mục lục · Thong Thả</title>
+<link rel="stylesheet" href="/test/book.css">
+<header class="mast"><div><a class="brand" href="/">Thong Thả</a><a href="/">← Trang chủ</a></div></header>
+<main>
+  <article>
+    <h1>Đang tải…</h1>
+    <p id="author"></p>
+    <a class="read" hidden>Đọc từ đầu</a>
+  </article>
+  <section><h2>Mục lục <small></small></h2></section>
+</main>
+<script>
+async function loadBook() {
+  const id = Number(new URLSearchParams(location.search).get('id'))
+  const response = await fetch('/api/books/'+id)
+  if (!response.ok) throw Error()
+  const book = await response.json()
+  document.title = book.title+' · Thong Thả'
+  document.querySelector('h1').textContent = book.title
+  document.querySelector('#author').textContent = book.author
+  document.querySelector('small').textContent = book.total.toLocaleString('vi-VN')+' chương'
+  const reader = seq => '/test/read.html?book='+id+'&c='+seq+'&lang=vi'
+  const start = document.querySelector('.read')
+  if (book.total) {
+    start.href = reader(book.chapters[0].id)
+    start.hidden = false
+  }
+  for (let i=0; i<book.total; i+=100) {
+    const batch = book.chapters.slice(i,i+100)
+    const group = document.createElement('details')
+    group.open = i === 0
+    const summary = document.createElement('summary')
+    summary.textContent = 'Chương '+batch[0].id+' – '+batch.at(-1).id
+    const links = document.createElement('div')
+    links.className = 'chapters'
+    for (const chapter of batch) {
+      const link = document.createElement('a')
+      link.href = reader(chapter.id)
+      link.textContent = chapter.id+' · '+chapter.title
+      links.append(link)
+    }
+    group.append(summary,links)
+    document.querySelector('section').append(group)
+  }
+}
+loadBook().catch(()=>document.querySelector('h1').textContent='Không tải được truyện.')
+</script>
+</html>

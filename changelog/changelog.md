@@ -1,4 +1,28 @@
+# 0.7.0 — P1-IMPORT-018
+- Added — Studio nhập TXT80 theo danh mục hoặc liên kết, lưu mô tả, trạng thái lô và kết quả kiểm tra vào DB.
+- Changed — Quản trị theo bố cục HiTrang, chỉnh mô tả và giữ luồng nhập TXT thủ công.
+- Notes — Dừng sau mục hiện tại. Sau khi khởi động lại máy chủ, nhấn Tiếp tục để chạy tiếp.
+
+# 0.6.0 — P1-DB-017
+- Added — MySQL 8 riêng trên EC2, nhập truyện theo danh sách bảng, đối chiếu SHA-256, backup SQL nén.
+- Changed — Docker dùng MySQL, local có dev:ec2 và SQLite ngoại tuyến.
+- Fixed — Tách cổng Dataflare 3307 với HiTrang và giữ riêng tài khoản của EC2.
+- Notes — Không đưa .env hoặc .env.dataflare vào Git.
+
+# 0.5.0 — P1-ARCH-016
+- Added — Kho file gốc, metadata, bản dịch có phiên bản, audio theo giọng, lịch sử đọc và đếm chương theo tài khoản.
+- Changed — Tách src/components, src/lib, backend, public và tests. Dùng chung tuyến trang và API danh mục gọn. Tự chuyển SQLite lên v2 có backup.
+- Fixed — Thống nhất mục lục Kiếm Lai và đánh dấu chương thiếu. Chặn nhập bản nguồn có nội dung thay thế đã biết.
+- Notes — Backup thủ công đóng gói tệp. Khi di chuyển backup tự động cần mang theo backups/storage. Xem README.
+
 # 0.4.0 — MVP-READ-004
+FAST-NAV-015 — Cố định khoảng cách logo và menu, thu gọn vùng tài khoản theo phiên và tránh tràn thanh điều hướng.
+ADMIN-TXT-014 — Nhận diện bảng mã TXT, xem đầu tệp và chọn lại bảng mã trước khi nhập.
+HOME-DB-013 — Bảng Đỉnh Phong lấy truyện từ DB, mở mục lục và đọc theo từng truyện.
+ADMIN-TXT-012 — Gộp tiêu đề chương lặp liên tiếp khi nhập TXT.
+ADMIN-UI-011 — Cho phép lưu trực tiếp khi thêm truyện và báo trường còn thiếu.
+ADMIN-UI-011 — Thư viện quản trị tìm theo tên và tác giả, gợi ý tên TXT bằng VietPhrase và viết hoa chữ đầu từng từ.
+ADMIN-DB-010 — Studio nhập TXT tại /thanhtung, xác thực máy chủ, lưu chương và bìa vào SQLite.
 READ-BOOK-009 — Bố cục bìa dọc, thông tin sách và lối tắt tới chương cuối. Mục 01 Kiếm Lai mở trang truyện với mục lục 1.222 chương nối vào bản đọc VietPhrase.
 READ-VP-008 — Thống kê chữ Hán theo chương, ký tự và đoạn trên trang đọc.
 READ-VP-007 — Viết hoa đầu câu và lời thoại, chuẩn hóa tiêu đề chương và bổ sung tên riêng Kiếm Lai.
