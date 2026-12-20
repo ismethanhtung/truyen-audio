@@ -3,6 +3,11 @@ const num = new Intl.NumberFormat('vi-VN')
 const sourceKey = location.pathname.match(/^\/truyen\/(txt[0-9]{1,10})\/?$/)?.[1]
 const id = Number(location.pathname.match(/^\/truyen\/(\d+)\/?$/)?.[1])
 const api = document.documentElement.dataset.api
+// Original editorial blurbs, keyed by the exact source edition.
+const editorialSynopsis=Object.freeze({
+  txt9206:'Tiêu Viêm từng là thiên tài của Tiêu gia, cho đến khi tu vi tụt dốc không rõ lý do. Sau khi lời hôn ước bị hủy, cậu gặp Dược Lão, một luyện dược sư ẩn trong chiếc nhẫn mẹ để lại. Từ đó, Tiêu Viêm vừa học luyện dược, vừa truy tìm những ngọn dị hỏa để giành lại thực lực và tự định đoạt con đường của mình.',
+  txt7002:'Sau khi chuyển sinh đến Đấu La Đại Lục, Đường Tam lớn lên trong một thế giới nơi mỗi người thức tỉnh một võ hồn. Võ hồn tưởng chừng tầm thường không ngăn cậu gia nhập học viện Sử Lai Khắc, kết bạn với Tiểu Vũ và cùng đồng đội rèn luyện. Khi thân thế dần hé lộ, hành trình trở thành hồn sư của Đường Tam cũng cuốn cậu vào cuộc đối đầu với Võ Hồn Điện.'
+})
 const known = {
   1: ['Truyện ngắn','Một tiếng chuông dưới đáy sông, một chiếc chìa khóa cũ và người cha mất tích từ mười năm trước.'],
   2: ['Tiên hiệp','Từ một thị trấn làm gốm nhỏ bé, thiếu niên Trần Bình An bước vào thế giới rộng lớn của kiếm khách và tiên nhân.'],
@@ -55,16 +60,9 @@ function showBook(book){
   const meta = known[id] || []
   const synopsis=$('#synopsis')
   const pending=sourceKey&&book.descriptionState==='pending'
-  synopsis.textContent=book.description||meta[1]||(pending?'Đang bổ sung giới thiệu từ nguồn.':
+  synopsis.textContent=editorialSynopsis[sourceKey]||book.description||meta[1]||(pending?'Đang bổ sung giới thiệu từ nguồn.':
     book.descriptionState==='gone'?'Hiện không mở được trang giới thiệu ở nguồn.':
     sourceKey&&book.descriptionState==='missing'?'Nguồn không có giới thiệu cho truyện này.':'Truyện này chưa có giới thiệu.')
-  if(sourceKey&&book.sourceUrl){
-    const original=el('a','Xem trang giới thiệu ở nguồn')
-    original.href=book.sourceUrl
-    original.target='_blank'
-    original.rel='noopener noreferrer'
-    synopsis.append(el('br'),original)
-  }
   const tags = ['Truyện chữ',book.genre || meta[0],book.status,...(book.tags||"").split(",").map(tag=>tag.trim()),chapters.some(c=>c.audio) ? 'Có audio' : null].filter(Boolean)
   $('#book-tags').replaceChildren(...tags.map(tag=>el('li',tag)))
   $('.cover span').textContent = Array.from(title.trim())[0] || 'T'

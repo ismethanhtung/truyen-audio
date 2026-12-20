@@ -1,3 +1,7 @@
+# 0.7.9 — Trình bày giới thiệu
+- Changed — Bỏ link nguồn bên dưới Giới thiệu trên trang truyện.
+- Added — Giới thiệu tiếng Việt biên tập riêng cho hai bản gốc Đấu La Đại Lục và Đấu Phá Thương Khung.
+
 # 0.7.8 — Giới thiệu truyện và danh mục cũ
 - Added — Trang công khai hiện giới thiệu ngắn kèm đường dẫn nguồn; phân biệt chưa kiểm tra, không có, và nguồn không còn mở.
 - Added — Đồng bộ bổ sung metadata theo thể loại với tiến độ riêng. Không tải TXT.
