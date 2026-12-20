@@ -1,3 +1,7 @@
+# 0.7.8 — Giới thiệu truyện và danh mục cũ
+- Added — Trang công khai hiện giới thiệu ngắn kèm đường dẫn nguồn; phân biệt chưa kiểm tra, không có, và nguồn không còn mở.
+- Added — Đồng bộ bổ sung metadata theo thể loại với tiến độ riêng. Không tải TXT.
+
 # 0.7.7 — Thư viện công khai
 - Added — Thư viện đọc danh mục EC2 theo trang, gộp với truyện đã có chương.
 - Fixed — Đăng nhập thành công trở về trang chủ nếu không có điểm đến hợp lệ khác.

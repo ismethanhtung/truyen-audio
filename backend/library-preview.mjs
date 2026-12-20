@@ -1,4 +1,4 @@
-import {sections,checkedUrl} from './imports/txt80.mjs'
+import {sections,checkedUrl,bookLink} from './imports/txt80.mjs'
 const genreCase=Object.entries(sections).filter(([key])=>key!=='all')
   .map(([key,label])=>`WHEN '${key}' THEN '${label}'`).join(' ')
 const collate='COLLATE utf8mb4_0900_ai_ci'
@@ -68,10 +68,17 @@ export async function readLocalSourceBook(db,key,{includeSourceSynopsis=true}={}
   if(!/^txt[0-9]{1,10}$/.test(key))return null
   const known=await db.prepare('SELECT s.id FROM txt80_sources t JOIN stories s ON s.id=t.story WHERE t.source_id=?').get(key)
   if(known)return {canonicalId:known.id}
-  const row=await db.prepare('SELECT title,author,section,status,cover_url FROM studio_source_catalog WHERE source_id=?').get(key)
+  const row=await db.prepare('SELECT title,author,section,status,cover_url,source_url FROM studio_source_catalog WHERE source_id=?').get(key)
   if(!row)return null
-  const summary=includeSourceSynopsis?await db.prepare('SELECT description FROM studio_source_synopses WHERE source_id=? AND state=\'saved\'').get(key)
-    .catch(e=>{if(e.code!=='ER_NO_SUCH_TABLE')throw e}):null
+  const summary=await db.prepare('SELECT description,state FROM studio_source_synopses WHERE source_id=?').get(key)
+    .catch(e=>{if(e.code!=='ER_NO_SUCH_TABLE')throw e})
+  const full=summary?.state==='saved'?summary.description||'':''
+  const words=full.trim().split(/\s+/u)
+  const excerpt=Array.from(words.slice(0,25).join(' '))
+  const description=includeSourceSynopsis?full:excerpt.slice(0,240).join('')+(words.length>25||excerpt.length>240?'…':'')
+  let sourceUrl=''
+  try{const link=bookLink(row.source_url);if(link.key===key)sourceUrl=link.url}catch{}
   return {title:row.title,author:row.author,genre:sections[row.section]||'',status:row.status,
-    description:summary?.description||'',cover:safeCover(row.cover_url),chapters:[]}
+    description,descriptionState:summary?.state||'pending',sourceUrl,
+    cover:safeCover(row.cover_url),chapters:[]}
 }

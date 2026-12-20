@@ -53,7 +53,18 @@ function showBook(book){
   $('#book-count').textContent = num.format(chapters.length)
   $('#toc-count').textContent = '· ' + num.format(chapters.length) + ' chương'
   const meta = known[id] || []
-  $('#synopsis').textContent = book.description || meta[1] || 'Truyện này chưa có giới thiệu.'
+  const synopsis=$('#synopsis')
+  const pending=sourceKey&&book.descriptionState==='pending'
+  synopsis.textContent=book.description||meta[1]||(pending?'Đang bổ sung giới thiệu từ nguồn.':
+    book.descriptionState==='gone'?'Hiện không mở được trang giới thiệu ở nguồn.':
+    sourceKey&&book.descriptionState==='missing'?'Nguồn không có giới thiệu cho truyện này.':'Truyện này chưa có giới thiệu.')
+  if(sourceKey&&book.sourceUrl){
+    const original=el('a','Xem trang giới thiệu ở nguồn')
+    original.href=book.sourceUrl
+    original.target='_blank'
+    original.rel='noopener noreferrer'
+    synopsis.append(el('br'),original)
+  }
   const tags = ['Truyện chữ',book.genre || meta[0],book.status,...(book.tags||"").split(",").map(tag=>tag.trim()),chapters.some(c=>c.audio) ? 'Có audio' : null].filter(Boolean)
   $('#book-tags').replaceChildren(...tags.map(tag=>el('li',tag)))
   $('.cover span').textContent = Array.from(title.trim())[0] || 'T'

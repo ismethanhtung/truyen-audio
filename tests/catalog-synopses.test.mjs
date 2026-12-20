@@ -25,7 +25,7 @@ test('metadata-only detail shows synopsis without any readable chapters',async()
   const db={prepare(sql){return {async get(key){
     assert.equal(key,'txt42')
     if(sql.includes('txt80_sources'))return undefined
-    if(sql.includes('studio_source_synopses'))return {description:'Giới thiệu bản mẫu'}
+    if(sql.includes('studio_source_synopses'))return {state:'saved',description:'Giới thiệu bản mẫu'}
     return {title:'Truyện mẫu',author:'Tác giả',section:'wuxia'}
   }}}}
   const book=await readLocalSourceBook(db,'txt42')
@@ -33,14 +33,14 @@ test('metadata-only detail shows synopsis without any readable chapters',async()
   assert.deepEqual(book.chapters,[])
 })
 
-test('public catalog is paginated and does not expose the studio synopsis table',async t=>{
+test('public catalog is paginated and returns only a brief source excerpt',async t=>{
   const {serve}=await import('../backend/main.mjs')
   const db={mysql:true,prepare(sql){return {
     async get(){
-      if(sql.includes('studio_source_synopses'))throw Error('Studio synopsis queried publicly')
+      if(sql.includes('studio_source_synopses'))return {state:'saved',description:'Một '.repeat(25)+'không xuất hiện'}
       if(sql.includes('COUNT(*) n FROM library'))return {n:32000}
       if(sql.includes('FROM txt80_sources'))return undefined
-      if(sql.includes('FROM studio_source_catalog'))return {title:'Tên truyện',author:'Tác giả',section:'wuxia',status:'Hoàn thành'}
+      if(sql.includes('FROM studio_source_catalog'))return {title:'Tên truyện',author:'Tác giả',section:'wuxia',status:'Hoàn thành',source_url:'https://www.txt80.cc/wuxia/txt42.html'}
       throw Error('unhandled query')
     },
     async all(...args){
@@ -60,7 +60,9 @@ test('public catalog is paginated and does not expose the studio synopsis table'
   const detail=await (await fetch(url+'/api/library/txt42')).json()
   assert.equal(detail.title,'Tên truyện')
   assert.deepEqual(detail.chapters,[])
-  assert.equal(detail.description,'')
+  assert.equal(detail.descriptionState,'saved')
+  assert.equal(detail.description,'Một '.repeat(25).trim()+'…')
+  assert.equal(detail.sourceUrl,'https://www.txt80.cc/wuxia/txt42.html')
   assert.equal((await fetch(url+'/api/library',{method:'POST'})).status,405)
   assert.equal((await fetch(url+'/_local/library-preview')).status,404)
 })
