@@ -16,7 +16,7 @@ function allowedNext(value){
   if(typeof value!=='string'||!value.startsWith('/')||value.startsWith('//')||value.includes('\\'))return null
   const url=new URL(value,location.origin)
   if(url.origin!==location.origin)return null
-  if(!['/','/tu-truyen','/test/ben-ke/'].includes(url.pathname) &&
+  if(!['/','/tu-truyen','/thu-vien','/bang-xep-hang','/tim-kiem','/test/ben-ke/'].includes(url.pathname) &&
      !/^\/truyen\/[1-9]\d*(?:\/chuong\/[1-9]\d*)?$/.test(url.pathname) &&
      !/^\/fanqie\/(library|rank|search)\.html$/.test(url.pathname))return null
   return url.pathname+url.search+url.hash

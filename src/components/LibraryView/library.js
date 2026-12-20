@@ -19,6 +19,8 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
     page: Math.max(1, Number(params.get('page')) || 1)
   };
   var books = null;
+  var unified = document.documentElement.dataset.catalogPreview === 'true';
+  var combined = null, request = null;
 
   var $ = function (s) { return document.querySelector(s); };
   var esc = function (s) {
@@ -60,13 +62,15 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
   }
 
   function renderFilters() {
-    var genres = [];
+    var genres = combined ? combined.genres.slice() : [];
     (books || []).forEach(function (b) {
       var g = genreOf(b);
       if (genres.indexOf(g) < 0) genres.push(g);
     });
+    var formats=[['all','Tất cả'],['audio','Có audio'],['text','Chỉ đọc chữ']];
+    if(unified)formats.splice(1,0,['ready','Đọc được']);
     $('#libFilters').innerHTML =
-      pillRow('Hình thức', 'format', [['all', 'Tất cả'], ['audio', 'Có audio'], ['text', 'Chỉ đọc chữ']]) +
+      pillRow('Hình thức','format',formats) +
       pillRow('Phân loại', 'genre', [['all', 'Tất cả']].concat(genres.map(function (g) { return [g, g]; }))) +
       pillRow('Số chương', 'size', [['all', 'Tất cả'], ['short', 'Dưới 10 chương'], ['mid', '10–100 chương'], ['long', 'Trên 100 chương']]);
     var sorts = [['pick', 'Đề cử'], ['chapters', 'Nhiều chương'], ['az', 'Tên A–Z']];
@@ -102,14 +106,15 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
 
   function card(b) {
     var n = total(b);
-    var cover = coverUrl(b)
-      ? '<span class="lib-cover"><img src="' + esc(coverUrl(b)) + '" alt="" loading="lazy"></span>'
+    var coverLink = b.cover || coverUrl(b);
+    var cover = coverLink
+      ? '<span class="lib-cover"><img src="' + esc(coverLink) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></span>'
       : '<span class="lib-cover lib-cover--jacket lib-cover--' + (b.id || 'x') + '">' +
         '<strong>' + esc(b.title) + '</strong><small>' + esc(b.author) + '</small></span>';
     return '<a class="lib-card" href="' + hrefOf(b) + '">' + cover +
       '<span class="lib-card-copy"><h2>' + esc(b.title) + '</h2>' +
       '<p class="lib-card-meta">' + esc(b.author) + '</p>' +
-      '<p class="lib-card-meta">' + esc(genreOf(b)) + ' · ' + n.toLocaleString('vi-VN') + ' chương' +
+      '<p class="lib-card-meta">' + esc(genreOf(b)) + (b.pending ? '' : ' · ' + n.toLocaleString('vi-VN') + ' chương') +
       (hasAudio(b) ? '<span class="lib-badge">Có audio</span>' : '') + '</p>' +
       ((b.description || DESCRIPTIONS[b.id]) ? '<p class="lib-card-desc">' + esc((b.description || DESCRIPTIONS[b.id])) + '</p>' : '') +
       '</span></a>';
@@ -117,20 +122,21 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
 
   function render() {
     renderFilters();
-    var list = filtered();
-    var pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    var list = combined ? combined.items : filtered();
+    var pages = combined ? combined.pages : Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    if(combined)state.page=combined.page;
     if (state.page > pages) state.page = pages;
     var start = (state.page - 1) * PAGE_SIZE;
-    var pageItems = list.slice(start, start + PAGE_SIZE);
+    var pageItems = combined ? list : list.slice(start, start + PAGE_SIZE);
 
-    $('#libCount').textContent = list.length + ' truyện';
+    $('#libCount').textContent = (combined ? combined.total : list.length).toLocaleString('vi-VN') + ' truyện';
     var query = $('#libQuery');
     if (state.q) {
       query.hidden = false;
       query.innerHTML = 'Kết quả cho <b>“' + esc(state.q) + '”</b>' +
         '<button type="button" id="libClearQ">Xóa tìm kiếm</button>';
       $('#libClearQ').addEventListener('click', function () {
-        state.q = ''; state.page = 1; $('#searchInput').value = ''; syncUrl(); render();
+        state.q = ''; state.page = 1; $('#searchInput').value = ''; syncUrl(); rerender();
       });
     } else {
       query.hidden = true;
@@ -144,14 +150,18 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
     var reset = $('#libReset');
     if (reset) reset.addEventListener('click', function () {
       state = { q: '', format: 'all', genre: 'all', size: 'all', sort: state.sort, page: 1 };
-      $('#searchInput').value = ''; syncUrl(); render();
+      $('#searchInput').value = ''; syncUrl(); rerender();
     });
 
     var nav = $('#libPagination');
     if (pages <= 1) { nav.innerHTML = ''; return; }
     var html = '<button type="button" class="lib-page-btn" data-page="' + (state.page - 1) + '"' +
       (state.page === 1 ? ' disabled' : '') + ' aria-label="Trang trước">‹</button>';
-    for (var i = 1; i <= pages; i++) {
+    var nums = [...new Set([1,state.page-1,state.page,state.page+1,pages])].filter(n=>n>=1&&n<=pages).sort((a,b)=>a-b);
+    var previous=0;
+    for (var i of nums) {
+      if(previous && i-previous>1)html += '<span class="lib-page-gap">…</span>';
+      previous=i;
       html += '<button type="button" class="lib-page-btn' + (i === state.page ? ' is-active' : '') +
         '" data-page="' + i + '"' + (i === state.page ? ' aria-current="page"' : '') + '>' + i + '</button>';
     }
@@ -168,8 +178,29 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
     $('#libCount').textContent = 'Đang tải…';
   }
 
+  function rerender() {
+    if(unified)load();else render();
+  }
+
   function load() {
     skeleton();
+    if(unified){
+      request?.abort();
+      var current = new AbortController();
+      request=current;
+      var qs = new URLSearchParams(state);
+      fetch('/_local/library-preview?'+qs,{signal:current.signal,cache:'no-store'})
+        .then(r=>{if(!r.ok)throw Error('catalog');return r.json()})
+        .then(data=>{if(request!==current)return;combined=data;render();syncUrl()})
+        .catch(e=>{
+          if(request!==current||e.name==='AbortError')return;
+          unified=false;combined=null;
+          $('#libNotice').hidden=false;
+          if(state.format==='ready')state.format='all';
+          load();
+        });
+      return;
+    }
     getBooks()
       .then(function (data) {
         if (!Array.isArray(data) || !data.length) throw new Error('empty');
@@ -189,19 +220,19 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
     var pill = e.target.closest('[data-filter]');
     if (pill) {
       state[pill.dataset.filter] = pill.dataset.value;
-      state.page = 1; syncUrl(); render();
+      state.page = 1; syncUrl(); rerender();
       return;
     }
     var tab = e.target.closest('[data-sort]');
     if (tab) {
       state.sort = tab.dataset.sort;
-      state.page = 1; syncUrl(); render();
+      state.page = 1; syncUrl(); rerender();
       return;
     }
     var pageBtn = e.target.closest('[data-page]');
     if (pageBtn && !pageBtn.disabled) {
       state.page = Number(pageBtn.dataset.page);
-      syncUrl(); render();
+      syncUrl(); rerender();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   });
@@ -211,7 +242,10 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
   $('#libSearchForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var q = input.value.trim();
-    location.href = '/fanqie/search.html' + (q ? '?q=' + encodeURIComponent(q) : '');
+    if(unified){
+      state.q=q;state.page=1;syncUrl();load();return;
+    }
+    location.href = '/tim-kiem' + (q ? '?q=' + encodeURIComponent(q) : '');
   });
 
   renderFilters();

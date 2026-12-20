@@ -12,8 +12,8 @@ async function check(){
     await page.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort())
     for(const [path,selector] of [
       ['/','.tt-brand'],['/dang-nhap','#accountForm'],['/dang-ky','#accountForm'],
-      ['/fanqie/library.html','.lib-card'],['/fanqie/rank.html','.rank-row'],
-      ['/fanqie/search.html?q=Ki%E1%BA%BFm','.search-row'],['/truyen/2','#book-count'],
+      ['/thu-vien','.lib-card'],['/bang-xep-hang','.rank-row'],
+      ['/tim-kiem?q=Ki%E1%BA%BFm','.search-row'],['/truyen/2','#book-count'],
       ['/truyen/2/chuong/1','#content p'],['/tu-truyen','#recentTab']
     ]){
       await page.goto(path,{waitUntil:'domcontentloaded'})

@@ -48,9 +48,13 @@ export function catalogFilter(input={}){
   const query=typeof input.query==='string'?input.query.trim().normalize('NFC').slice(0,150):''
   const section=Object.hasOwn(sections,input.section)&&input.section!=='all'?input.section:''
   const status=states.includes(input.status)?input.status:''
-  const limit=[25,50,100].includes(input.limit)?input.limit:50
+  const limit=[12,25,50,100].includes(input.limit)?input.limit:50
   const page=Number.isSafeInteger(input.page)&&input.page>0?Math.min(input.page,10000):1
   const where=[],args=[]
+  if(input.withoutContent===true)where.push(`NOT EXISTS (
+    SELECT 1 FROM txt80_sources t JOIN stories s ON s.id=t.story
+    WHERE t.source_id=c.source_id COLLATE utf8mb4_0900_as_cs
+  )`)
   if(section){where.push('c.section=?');args.push(section)}
   if(status){where.push('c.status=?');args.push(status)}
   if(query){
@@ -60,13 +64,32 @@ export function catalogFilter(input={}){
   }
   return {where:where.length?' WHERE '+where.join(' AND '):'',args,limit,page}
 }
+// Sizes are estimates from the source, not bytes stored on EC2 (decimal MB).
+export const catalogCountsSql=`WITH sizes AS (
+    SELECT cover_url,CASE
+      WHEN REGEXP_LIKE(size_label,'^[0-9]+([.][0-9]+)?[[:space:]]*(GB|MB|KB|B)$','c')
+      THEN CAST(TRIM(LEFT(size_label,CHAR_LENGTH(size_label)-CHAR_LENGTH(unit))) AS DECIMAL(40,8)) *
+        CASE unit
+          WHEN 'GB' THEN 1000 WHEN 'MB' THEN 1 WHEN 'KB' THEN 0.001 WHEN 'B' THEN 0.000001
+        END
+    END AS size_mb
+    FROM (SELECT cover_url,UPPER(TRIM(file_size)) size_label,
+      REGEXP_SUBSTR(UPPER(TRIM(file_size)),'[A-Z]+$') unit FROM studio_source_catalog) source_sizes
+  )
+  SELECT COUNT(*) n,COUNT(NULLIF(cover_url,'')) covers,COUNT(size_mb) sized,
+    SUM(size_mb) AS txt_mb FROM sizes`
+
 export async function readStoredCatalog(db,input){
   if(!db?.mysql)throw Error('Danh mục nhập 2 chỉ đọc MySQL trên EC2.')
   const {where,args,limit,page}=catalogFilter(input)
-  const [progress,counts,total]=await Promise.all([
+  const [progress,counts,total,synopses]=await Promise.all([
     db.prepare('SELECT next_page,source_pages,source_total,state,note,updated_at FROM studio_source_sync WHERE id=1').get(),
-    db.prepare('SELECT COUNT(*) n,COUNT(NULLIF(cover_url,\'\')) covers FROM studio_source_catalog').get(),
-    db.prepare('SELECT COUNT(*) n FROM studio_source_catalog c'+where).get(...args)
+    db.prepare(catalogCountsSql).get(),
+    db.prepare('SELECT COUNT(*) n FROM studio_source_catalog c'+where).get(...args),
+    db.prepare(`SELECT sync.state, sync.note, totals.checked, totals.saved
+      FROM studio_synopsis_sync sync CROSS JOIN (
+        SELECT COUNT(*) checked,COUNT(CASE WHEN state='saved' THEN 1 END) saved FROM studio_source_synopses
+      ) totals WHERE sync.id=1`).get().catch(e=>{if(e.code!=='ER_NO_SUCH_TABLE')throw e})
   ])
   const pages=Math.max(1,Math.ceil(total.n/limit))
   const current=Math.min(pages,page)
@@ -76,5 +99,5 @@ export async function readStoredCatalog(db,input){
     LEFT JOIN txt80_sources t ON t.source_id=c.source_id COLLATE utf8mb4_0900_as_cs
     LEFT JOIN stories s ON s.id=t.story`+where+' ORDER BY c.source_number DESC,c.source_id DESC LIMIT ? OFFSET ?')
     .all(...args,limit,(current-1)*limit)
-  return {progress,counts,total:total.n,page:current,pages,limit,sections,items}
+  return {progress,counts,synopses,total:total.n,page:current,pages,limit,sections,items}
 }

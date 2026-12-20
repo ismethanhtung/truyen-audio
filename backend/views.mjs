@@ -1,4 +1,4 @@
-import {sourcePath,pages} from '../src/App.mjs'
+import {sourcePath,pages,legacyCatalogRoutes} from '../src/App.mjs'
 import {withTopbar} from './template.mjs'
 import {readFileSync,createReadStream,statSync} from 'node:fs'
 
@@ -26,6 +26,11 @@ export async function serveView({db,path,req,send,res}) {
     if(digits(paragraph))query.set('p',paragraph)
     return redirect('/truyen/'+bookId+'/chuong/'+seq+(query.size?'?'+query:''))
   }
+  if(!db&&/^\/truyen\/txt[0-9]{1,10}\/?$/.test(path)){
+    if(path.endsWith('/'))return redirect(path.slice(0,-1)+legacyUrl.search)
+    res.setHeader('X-Robots-Tag','noindex, nofollow')
+    return send(200,withTopbar(readFileSync(sourcePath(pages['/truyen/:id']),'utf8')),'text/html; charset=utf-8')
+  }
   const novel=path.match(/^\/truyen\/([1-9]\d*)(?:\/chuong\/([1-9]\d*))?(\/)?$/)
   if(novel){
     const [,id,seq,slash]=novel
@@ -35,11 +40,15 @@ export async function serveView({db,path,req,send,res}) {
     const exists=!db||await db.prepare('SELECT 1 FROM stories WHERE id=?').get(Number(id))
     return send(exists?200:404,withTopbar(readFileSync(file,'utf8')),'text/html; charset=utf-8')
   }
+  if(Object.hasOwn(legacyCatalogRoutes,path))return redirect(legacyCatalogRoutes[path]+legacyUrl.search)
+  if(path.endsWith('/')&&Object.values(legacyCatalogRoutes).includes(path.slice(0,-1)))
+    return redirect(path.slice(0,-1)+legacyUrl.search)
   if(path==='/tu-truyen/')return redirect('/tu-truyen'+legacyUrl.search)
   if(path.endsWith('/')&&['/dang-nhap','/dang-ky','/tai-khoan'].includes(path.slice(0,-1)))return redirect(path.slice(0,-1)+legacyUrl.search)
   if(Object.hasOwn(pages,path) && !path.includes(':')){
     const tab=({'/dang-nhap':'login','/dang-ky':'register','/tai-khoan':'account'})[path]
-    return send(200,withTopbar(readFileSync(sourcePath(pages[path]),'utf8'),{tab}),'text/html; charset=utf-8')
+    const markup=withTopbar(readFileSync(sourcePath(pages[path]),'utf8'),{tab})
+    return send(200,!db&&path==='/thu-vien'?markup.replace('data-catalog-preview="false"','data-catalog-preview="true"'):markup,'text/html; charset=utf-8')
   }
   if(/^\/(?:shared|shelf|novel|account)\/[a-z-]+\.(js|css)$/.test(path)){
     try{return send(200,readFileSync(sourcePath(path.slice(1))),path.endsWith('.js')?'text/javascript':'text/css')}

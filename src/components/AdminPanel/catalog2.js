@@ -14,16 +14,23 @@
     return ''
   }
   function show(data){
-    const {counts,progress,items,sections}=data
+    const {counts,progress,items,sections,synopses}=data
     page=data.page
     last=data.pages
     if(el('c2Section').options.length===1)
       for(const [key,name] of Object.entries(sections))if(key!=='all')el('c2Section').add(new Option(name,key))
     el('c2Count').textContent=num(counts.n)
     el('c2Covers').textContent=num(counts.covers)
+    el('c2Size').textContent=counts.txt_mb==null?'–':
+      new Intl.NumberFormat('vi-VN',{maximumFractionDigits:2}).format(counts.txt_mb)+' MB'
+    const unknown=Number(counts.n)-Number(counts.sized)
+    el('c2SizeNote').textContent=unknown>0?'Theo nguồn · '+num(unknown)+' truyện chưa rõ dung lượng':'Theo nguồn · Chưa tải'
     el('c2Progress').textContent=progress?.source_pages?num(progress.next_page-1)+' / '+num(progress.source_pages):'–'
     el('c2State').textContent=labels[progress?.state]||'Chưa chạy'
-    el('c2Message').textContent=progress?.note||'Chỉ metadata · Bìa hiển thị từ nguồn.'
+    const synopsisState={waiting:'chờ xong danh mục',running:'đang bổ sung',finished:'đã kiểm tra xong',paused:'tạm dừng'}
+    const synopsisInfo=synopses?'Giới thiệu: '+num(synopses.saved)+' / '+num(counts.n)+' truyện · '+(synopsisState[synopses.state]||'chưa chạy'):''
+    el('c2Message').textContent=[progress?.note||'Chỉ metadata · Bìa hiển thị từ nguồn.',synopsisInfo].filter(Boolean).join(' | ')
+    el('c2Message').title=synopses?.note||''
     el('c2PageInfo').textContent='Trang '+num(page)+' / '+num(last)+' · '+num(data.total)+' kết quả'
     el('c2Prev').disabled=page<=1
     el('c2Next').disabled=page>=last

@@ -115,7 +115,7 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
     $('#rankList').innerHTML = list.length
       ? list.map(row).join('')
       : '<div class="rank-empty"><p>Chưa có truyện nào trong bảng này.</p>' +
-        '<a href="/fanqie/library.html"><button type="button">Xem thư viện</button></a></div>';
+        '<a href="/thu-vien"><button type="button">Xem thư viện</button></a></div>';
   }
 
   function skeleton() {
@@ -161,7 +161,7 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
   $('#rankSearchForm').addEventListener('submit', function (e) {
     e.preventDefault();
     var q = $('#searchInput').value.trim();
-    location.href = '/fanqie/search.html' + (q ? '?q=' + encodeURIComponent(q) : '');
+    location.href = '/tim-kiem' + (q ? '?q=' + encodeURIComponent(q) : '');
   });
 
   renderBoards();

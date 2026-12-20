@@ -209,7 +209,7 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
       $('#searchList').innerHTML =
         '<div class="search-empty"><div class="search-empty-art" aria-hidden="true"></div>' +
         '<h2>Không tìm thấy truyện nào</h2>' +
-        '<p>Thử gõ ngắn hơn, bỏ dấu, hoặc <a href="/fanqie/library.html">xem toàn bộ thư viện</a> nhé.</p>' +
+        '<p>Thử gõ ngắn hơn, bỏ dấu, hoặc <a href="/thu-vien">xem toàn bộ thư viện</a> nhé.</p>' +
         '<button type="button" id="searchReset">Xóa bộ lọc</button></div>';
       $('#searchReset').addEventListener('click', function () {
         state = { q: '', sort: 'rel', format: 'all', genre: 'all', size: 'all', page: 1 };

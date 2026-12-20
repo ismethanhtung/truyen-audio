@@ -1,5 +1,6 @@
 const $ = selector => document.querySelector(selector)
 const num = new Intl.NumberFormat('vi-VN')
+const sourceKey = location.pathname.match(/^\/truyen\/(txt[0-9]{1,10})\/?$/)?.[1]
 const id = Number(location.pathname.match(/^\/truyen\/(\d+)\/?$/)?.[1])
 const api = document.documentElement.dataset.api
 const known = {
@@ -20,7 +21,7 @@ const el = (tag, text) => {
 function error(message){
   const box = $('#page-state')
   const link = el('a','Về thư viện')
-  link.href = '/fanqie/library.html'
+  link.href = '/thu-vien'
   box.replaceChildren(el('p',message),link)
 }
 async function getBook(){
@@ -33,12 +34,14 @@ async function getBook(){
     if(!res.ok) throw Error('load')
     return (await res.json()).find(item=>item.id===id)
   }
-  const res = await fetch(api + '/api/books/' + id,{cache:'no-cache'})
+  const url=sourceKey ? '/_local/library-preview/'+sourceKey : api + '/api/books/' + id
+  const res = await fetch(url,{cache:'no-cache'})
   if(res.status===404)return null
   if(!res.ok)throw Error('load')
   return res.json()
 }
 function showBook(book){
+  if(sourceKey&&book.canonicalId){location.replace('/truyen/'+book.canonicalId+location.search+location.hash);return}
   const title = book.title, author = book.author || 'Chưa rõ tác giả'
   const chapters = book.chapters.filter(c=>Number.isSafeInteger(c.id)&&c.id>0).sort((a,b)=>a.id-b.id)
   document.title = title + ' · Thong Thả'
@@ -53,12 +56,13 @@ function showBook(book){
   const tags = ['Truyện chữ',book.genre || meta[0],book.status,...(book.tags||"").split(",").map(tag=>tag.trim()),chapters.some(c=>c.audio) ? 'Có audio' : null].filter(Boolean)
   $('#book-tags').replaceChildren(...tags.map(tag=>el('li',tag)))
   $('.cover span').textContent = Array.from(title.trim())[0] || 'T'
-  if(book.hasCover || id===2){
+  if(book.cover || book.hasCover || id===2){
     const img = el('img')
     img.alt = ''
     img.decoding = 'async'
     img.addEventListener('error',()=>img.remove(),{once:true})
-    img.src = book.hasCover ? api + '/api/books/' + id + '/cover' : '/kiem.png'
+    img.referrerPolicy = 'no-referrer'
+    img.src = book.cover || (book.hasCover ? api + '/api/books/' + id + '/cover' : '/kiem.png')
     $('#book-cover').append(img)
   }
   if(chapters.length){
@@ -122,7 +126,7 @@ function wireCatalog(chapters){
 }
 $('#share').addEventListener('click',async ()=>{
   try{
-    await navigator.clipboard.writeText(location.origin + '/truyen/' + id)
+    await navigator.clipboard.writeText(location.origin + '/truyen/' + (sourceKey||id))
     $('#share-state').classList.remove('sr')
     $('#share-state').textContent='Đã sao chép liên kết'
   }catch{
@@ -130,5 +134,5 @@ $('#share').addEventListener('click',async ()=>{
     $('#share-state').textContent='Bạn có thể sao chép địa chỉ trên thanh trình duyệt.'
   }
 })
-if(!Number.isSafeInteger(id)||id<1)error('Không tìm thấy truyện.')
+if(!sourceKey&&(!Number.isSafeInteger(id)||id<1))error('Không tìm thấy truyện.')
 else getBook().then(book=>book?showBook(book):error('Không tìm thấy truyện.')).catch(()=>error('Chưa tải được thông tin truyện.'))

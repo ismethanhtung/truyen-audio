@@ -7,6 +7,7 @@ import {serveAudio} from './audio.mjs'
 import {createServer} from 'node:http'
 import {remoteRoute,origin} from './ec2.mjs'
 import {serveLocalStudio} from './local-studio.mjs'
+import {localLibrary,localSourceBook} from './local-catalog.mjs'
 
 export function serve(db,accountsEnabled=process.env.ACCOUNTS_ENABLED==='true'||(process.env.ACCOUNTS_ENABLED===undefined&&!process.env.HOST)) {
   return createServer(async (req,res)=>{
@@ -16,6 +17,19 @@ export function serve(db,accountsEnabled=process.env.ACCOUNTS_ENABLED==='true'||
       res.end(body)
     }
     try {
+      if(path==='/_local/library-preview'||path.startsWith('/_local/library-preview/')){
+        if(db||!['GET','HEAD'].includes(req.method))return send(404)
+        const port=req.socket.localPort
+        if(!['localhost:'+port,'127.0.0.1:'+port,'[::1]:'+port].includes(req.headers.host)||
+            req.headers['sec-fetch-site']==='cross-site'||req.headers.origin&&req.headers.origin!=='http://'+req.headers.host)return send(403)
+        res.setHeader('Cache-Control','no-store')
+        try{
+          const result=path==='/_local/library-preview'
+            ?await localLibrary(new URL(req.url,'http://localhost').searchParams)
+            :await localSourceBook(path.split('/').at(-1))
+          return send(result?200:404,JSON.stringify(result),'application/json; charset=utf-8')
+        }catch{return send(503,JSON.stringify({error:'Danh mục EC2 chưa sẵn sàng.'}),'application/json; charset=utf-8')}
+      }
       if(!db&&(path==='/thanhtung'||path.startsWith('/thanhtung/')))return await serveLocalStudio(req,res,path,getConverter)
       if(!db&&remoteRoute(req,res,path))return
       if(path==='/thanhtung'||path.startsWith('/thanhtung/'))return await admin(db,req,res,path,getConverter)

@@ -4,9 +4,10 @@ import {readFileSync} from 'node:fs'
 import {parseEnv} from 'node:util'
 import {mysqlDb,mysqlPool} from './mysql.mjs'
 import {readStoredCatalog} from './imports/catalog-store.mjs'
+import {readLocalLibrary,readLocalSourceBook} from './library-preview.mjs'
 
 let db
-export async function localStoredCatalog(input){
+function localDb(){
   if(!db){
     let config
     try{config=parseEnv(readFileSync('.env.dataflare','utf8'))}
@@ -15,10 +16,16 @@ export async function localStoredCatalog(input){
       throw Error('Studio chỉ đọc danh mục qua đường hầm MySQL của Thong Thả trên EC2.')
     db=mysqlDb(mysqlPool(config))
   }
-  try{return await readStoredCatalog(db,input)}
+  return db
+}
+export async function localStoredCatalog(input){
+  try{return await readStoredCatalog(localDb(),input)}
   catch(e){
     if(e.code==='ER_NO_SUCH_TABLE')throw Error('Danh mục trên EC2 chưa được đồng bộ.')
     if(e.code)throw Error('Không đọc được MySQL EC2. Kiểm tra đường hầm SSH cổng 3307.')
     throw e
   }
 }
+
+export const localLibrary=params=>readLocalLibrary(localDb(),params)
+export const localSourceBook=key=>readLocalSourceBook(localDb(),key)

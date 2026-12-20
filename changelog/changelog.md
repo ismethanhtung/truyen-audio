@@ -1,3 +1,8 @@
+# 0.7.4 — Thư viện và giới thiệu truyện
+- Changed — URL thư viện, xếp hạng và tìm kiếm bỏ đuôi .html; URL cũ tự chuyển hướng.
+- Added — Thư viện localhost dùng chung một lưới cho truyện đã có chương và truyện chỉ có metadata từ EC2.
+- Added — Studio hiển thị tổng dung lượng TXT ghi ở nguồn và tiến độ bổ sung giới thiệu. Tác vụ giới thiệu không lấy toàn văn.
+
 # 0.7.3 — Nhập truyện 2
 - Added — Bảng kiểu HiTrang cho kho metadata trên EC2, có tìm toàn kho, bộ lọc và 25/50/100 hàng.
 - Added — Đồng bộ theo trang, chống trùng mã nguồn, tiếp tục từ mốc đã lưu. Chỉ lưu metadata và URL bìa, không tải TXT.

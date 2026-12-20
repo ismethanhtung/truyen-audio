@@ -7,7 +7,7 @@ async function check() {
   try {
     const page = await browser.newPage()
     await page.route('**/api/me', route => route.fulfill({json:{email:'reader@example.test'}}))
-    for (const path of ['/', '/fanqie/library.html', '/fanqie/rank.html', '/fanqie/search.html']) {
+    for (const path of ['/', '/thu-vien', '/bang-xep-hang', '/tim-kiem']) {
       const positions = new Map()
       for (const signedIn of [false,true]) {
         if (page.url() !== "about:blank") await page.evaluate(value => {

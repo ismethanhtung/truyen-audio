@@ -18,9 +18,9 @@ test('API and recovery',async t=>{
   const server=serve(db)
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
   const get=(path,range)=>fetch('http://127.0.0.1:'+server.address().port+path,{headers:range?{range}:{}})
-  assert.match(await (await get('/')).text(),/href="\/fanqie\/library\.html">Thư viện</)
-  for(const asset of ["/home.js","/sail.svg","/fanqie/library.html","/fanqie/library.css","/fanqie/library.js","/fanqie/rank.html","/fanqie/rank.css","/fanqie/rank.js","/fanqie/search.html","/fanqie/search.css","/fanqie/search.js"])assert.equal((await get(asset)).status,200)
-  for(const path of ['/','/truyen/2','/tu-truyen','/fanqie/library.html','/fanqie/rank.html','/fanqie/search.html']){
+  assert.match(await (await get('/')).text(),/href="\/thu-vien">Thư viện</)
+  for(const asset of ["/home.js","/sail.svg","/thu-vien","/fanqie/library.css","/fanqie/library.js","/bang-xep-hang","/fanqie/rank.css","/fanqie/rank.js","/tim-kiem","/fanqie/search.css","/fanqie/search.js"])assert.equal((await get(asset)).status,200)
+  for(const path of ['/','/truyen/2','/tu-truyen','/thu-vien','/bang-xep-hang','/tim-kiem']){
     const page=await get(path)
     assert.equal(page.status,200)
     const html=await page.text()
@@ -33,7 +33,13 @@ test('API and recovery',async t=>{
   assert.match(await (await get('/tu-truyen')).text(),/id="shelfRows"/)
   assert.match(await (await get('/shared/legacy-shelf.js')).text(),/location.replace/)
   assert.match(await (await get('/test/ben-ke/')).text(),/legacy-shelf\.js/)
-  assert.match(await (await get('/fanqie/library.html')).text(),/Thư viện truyện · Thong Thả/)
+  assert.match(await (await get('/thu-vien')).text(),/Thư viện truyện · Thong Thả/)
+  assert.equal((await get('/_local/library-preview')).status,404)
+  for(const [old,canonical] of [['/fanqie/library.html','/thu-vien'],['/fanqie/rank.html','/bang-xep-hang'],['/fanqie/search.html','/tim-kiem']]){
+    const moved=await fetch('http://127.0.0.1:'+server.address().port+old+'?q=kiem&page=2',{redirect:'manual'})
+    assert.equal(moved.status,308)
+    assert.equal(moved.headers.get('location'),canonical+'?q=kiem&page=2')
+  }
   const identity=await get('/css')
   assert.equal(identity.status,200)
   assert.match(await identity.text(),/Thong Thả · Chọn chữ và logo/)
@@ -106,8 +112,10 @@ test('Vercel demo and EC2 builds',async t=>{
  build(dir,'demo')
  assert.match(readFileSync(dir+'/index.html','utf8'),/data-api="demo"/)
  assert.match(readFileSync(dir+'/account/index.html','utf8'),/data-public="true"/)
- const library=readFileSync(dir+'/fanqie/library.html','utf8')
+ const library=readFileSync(dir+'/thu-vien/index.html','utf8')
  assert.match(library,/data-public="true"/)
+ assert.match(library,/data-catalog-preview="false"/)
+ assert.throws(()=>readFileSync(dir+'/fanqie/library.html'))
  assert.match(library,/class="thongtha-topbar" data-page="library"/)
  assert.match(library,/id="libSearchForm"/)
  assert.throws(()=>readFileSync(dir+'/novel/kiem-lai-toc.json'))
@@ -280,7 +288,7 @@ test('search page searches real catalog with suggestions and adapts to mobile', 
   assert.match(js,/thongtha-search-recent/)
   assert.doesNotMatch(js,/Math\.random|fanqienovel/)
   for (const f of ['src/components/Topbar/topbar.html','src/components/LeaderboardView/rank.js','src/components/LibraryView/library.js'])
-    assert.match(readFileSync(f,'utf8'),/\/fanqie\/search\.html/)
+    assert.match(readFileSync(f,'utf8'),/\/tim-kiem/)
 })
 
 test('admin authenticates and imports complete stories transactionally', async t => {

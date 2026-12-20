@@ -88,6 +88,18 @@ export function detail(html){
   const cover=attr(tag(root,'img').find(n=>has(n,'pics3')),'src')
   return {title,author,description,cover,expected,genre:field('小说分类'),status:field('小说状态'),date:field('发布时间'),download:checkedUrl(download).href}
 }
+// Catalog blurbs only: ignore chapter excerpts and source boilerplate.
+export function synopsis(html){
+  const root=parse(html)
+  const title=clean(tag(root,'h2')[0])
+  const author=tag(root,'dd').map(clean).find(v=>/^小说作者\s*[:：]/u.test(v))?.replace(/^[^:：]+[:：]\s*/u,'')||''
+  const box=nodes(root,n=>has(n,'softsayxq'))[0]
+  if(!title||!author||!box)throw Error('Không nhận diện được trang giới thiệu TXT80.')
+  const raw=clean(nodes(box,n=>has(n,'cont'))[0]||box)
+  return {title,author,description:Array.from(raw
+    .split(/(?:^|\s)(?:声明\s*[:：]|本站声明|免责声明|第\s*[0-9零〇一二三四五六七八九十百千万]+\s*[章回节卷](?:\s|[:：])|正文\s*[:：])/u)[0]
+    .trim()).slice(0,1200).join('')}
+}
 export function mirrors(html){
   const urls=new Set()
   for(const a of tag(parse(html),'a')){
@@ -100,10 +112,11 @@ export function mirrors(html){
   return [...urls]
 }
 const maxBytes={html:2*1024**2,cover:3*1024**2,txt:56*1024**2}
-export async function request(value,kind='html',referer=origin,fetcher=fetch){
+export async function request(value,kind='html',referer=origin,fetcher=fetch,check=null){
   let url=checkedUrl(value,kind)
   const signal=AbortSignal.timeout(kind==='txt'?90000:25000)
   for(let hop=0;hop<4;hop++){
+    check?.(url)
     const res=await fetcher(url,{signal,redirect:'manual',headers:{referer:encodeURI(decodeURI(referer)),'user-agent':'ThongThaLibrary/1.0'}})
     if(res.status>=300&&res.status<400&&res.headers.get('location')){
       await res.body?.cancel()

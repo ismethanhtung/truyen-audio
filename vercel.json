@@ -4,6 +4,18 @@
   "buildCommand": "npm run build",
   "rewrites": [
     {
+      "source": "/thu-vien",
+      "destination": "/thu-vien/index.html"
+    },
+    {
+      "source": "/bang-xep-hang",
+      "destination": "/bang-xep-hang/index.html"
+    },
+    {
+      "source": "/tim-kiem",
+      "destination": "/tim-kiem/index.html"
+    },
+    {
       "source": "/tu-truyen",
       "destination": "/shelf/index.html"
     },
@@ -26,6 +38,23 @@
     {
       "source": "/truyen/:id",
       "destination": "/novel/index.html"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/fanqie/library.html",
+      "destination": "/thu-vien",
+      "permanent": true
+    },
+    {
+      "source": "/fanqie/rank.html",
+      "destination": "/bang-xep-hang",
+      "permanent": true
+    },
+    {
+      "source": "/fanqie/search.html",
+      "destination": "/tim-kiem",
+      "permanent": true
     }
   ]
 }

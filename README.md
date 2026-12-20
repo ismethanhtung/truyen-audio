@@ -59,9 +59,9 @@ Chạy từ thư mục gốc bằng Node 24.12+. Dùng `npm ci`, `npm run dev` r
 | Trang chủ | / | [LandingPage](src/components/LandingPage/) |
 | Đăng nhập, đăng ký, tài khoản | /dang-nhap, /dang-ky, /tai-khoan | [Auth](src/components/Auth/) |
 | Tủ truyện | /tu-truyen | [ShelfView](src/components/ShelfView/) |
-| Thư viện | /fanqie/library.html | [LibraryView](src/components/LibraryView/) |
-| Xếp hạng | /fanqie/rank.html | [LeaderboardView](src/components/LeaderboardView/) |
-| Tìm kiếm | /fanqie/search.html | [SearchView](src/components/SearchView/) |
+| Thư viện | /thu-vien | [LibraryView](src/components/LibraryView/) |
+| Xếp hạng | /bang-xep-hang | [LeaderboardView](src/components/LeaderboardView/) |
+| Tìm kiếm | /tim-kiem | [SearchView](src/components/SearchView/) |
 | Chi tiết và mục lục | /truyen/:id | [BookView](src/components/BookView/) |
 | Trình đọc | /truyen/:id/chuong/:seq | [ReaderView](src/components/ReaderView/) |
 | Thanh điều hướng | Dùng chung | [Topbar](src/components/Topbar/) |
