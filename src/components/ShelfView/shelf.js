@@ -1,9 +1,8 @@
-import {json,saveShelf,getSession,sessionToken} from '/shared/api.js'
+import {accountsAvailable,json,saveShelf,getSession,sessionToken} from '/shared/api.js'
 const get=id=>document.getElementById(id)
 const api=document.documentElement.dataset.api
-const publicBuild=document.documentElement.dataset.public==='true'
 const base=api==='demo'?'':api
-let token=publicBuild?null:sessionToken()
+const token=sessionToken()
 let signed=false, view='saved', items=[], books=[]
 const format=new Intl.NumberFormat('vi-VN')
 const node=(tag,value)=>{const el=document.createElement(tag);if(value!==undefined)el.textContent=value;return el}
@@ -70,7 +69,7 @@ async function init(){
   if(api==='demo')books=await json('/stories.json')
   else books=await json(base+'/api/books')
 
-  if(!signed&&!publicBuild){
+  if(!signed&&accountsAvailable){
    const link=node('a','Đăng nhập');link.href='/dang-nhap?next=%2Ftu-truyen'
    get('shelfHint').replaceChildren('Tủ truyện đang lưu trên trình duyệt này. ',link,' để mở tủ tài khoản.')
   }

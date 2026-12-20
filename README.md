@@ -165,3 +165,7 @@ docker compose stop app && docker compose run --rm --no-deps app node backend/db
 ```
 
 Local dừng server rồi chạy `npm run restore -- backups/restore.sqlite && npm start`. Nếu DB hiện tại hỏng, bước sao lưu sẽ chặn ghi đè. Dừng app và chuyển nguyên thư mục data sang nơi khác để giữ bằng chứng rồi làm theo quy trình máy mới.
+
+### Tài khoản trên Vercel
+
+Bản Production nối sáu tuyến tài khoản cùng tên miền qua EC2; trên EC2 cần bật `ACCOUNTS_ENABLED=true`. Với Google, đặt `GOOGLE_CLIENT_ID` trên EC2 và thêm origin HTTPS của Vercel trong Google Auth Platform. Bản demo và Vercel Preview vẫn ẩn đăng nhập.

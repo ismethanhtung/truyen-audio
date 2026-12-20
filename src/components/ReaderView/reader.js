@@ -21,7 +21,7 @@ let mode = (api === 'demo' || params.get('lang') === 'zh') && !params.get('p') ?
 let current = requested, targetParagraph = Number(params.get('p')) || 0
 let chapters = [], bookTitle = 'Đọc truyện', raw = null, shown = null, abort, observerTimer
 let signedIn = false, saved = false
-const token = api === '' ? sessionToken() : null
+const token = sessionToken()
 const displayLabel = c => /^chương\s*\d|^第.+章/u.test(c.title.toLowerCase()) ? c.title : 'Chương ' + format.format(c.id) + ' · ' + c.title
 const storage = (key,fallback,session=localStorage) => {
   try{return JSON.parse(session.getItem(key)) ?? fallback}catch{return fallback}

@@ -1,9 +1,8 @@
-import {api,getSession,sessionToken} from '/shared/api.js'
+import {accountsAvailable,api,getSession,sessionToken} from '/shared/api.js'
 
 const get = id => document.getElementById(id)
 const registration = location.pathname === '/dang-ky'
 const account = location.pathname === '/tai-khoan'
-const publicBuild = document.documentElement.dataset.public === 'true'
 const form = get('accountForm')
 const button = get('submitBtn')
 const title = get('page-title')
@@ -93,7 +92,7 @@ function googleButton(id){
   document.head.append(script)
 }
 async function init(){
-  if(publicBuild){
+  if(!accountsAvailable){
     form.hidden=true
     showStatus('Bản xem công khai chưa mở đăng nhập. Bạn vẫn có thể đọc truyện mà không cần tài khoản.')
     return

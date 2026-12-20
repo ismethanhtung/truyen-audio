@@ -1,3 +1,6 @@
+# 0.7.5 — Tài khoản Vercel
+- Added — Bản Production nối đăng nhập, đăng ký và tủ truyện sang EC2; bản demo và Preview vẫn không nhận đăng nhập.
+
 # 0.7.4 — Thư viện và giới thiệu truyện
 - Changed — URL thư viện, xếp hạng và tìm kiếm bỏ đuôi .html; URL cũ tự chuyển hướng.
 - Added — Thư viện localhost dùng chung một lưới cho truyện đã có chương và truyện chỉ có metadata từ EC2.

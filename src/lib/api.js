@@ -1,12 +1,14 @@
-const publicBuild = document.documentElement.dataset.public === 'true'
+const flags=document.documentElement.dataset
+export const accountsAvailable=flags.public!=='true'||flags.accounts==='true'
 export function sessionToken() {
-  if (publicBuild) return null
+  if (!accountsAvailable) return null
   try { return sessionStorage.getItem('session') } catch { return null }
 }
 
 let sessionCheck
 let checkedToken
 export function getSession({refresh = false} = {}) {
+  if(!accountsAvailable)return Promise.resolve({disabled:true,items:[]})
   const token = sessionToken()
   if (refresh || !sessionCheck || checkedToken !== token) {
     checkedToken = token
@@ -22,6 +24,7 @@ export function getSession({refresh = false} = {}) {
 }
 
 export async function api(path,data,token){
+  if(!accountsAvailable)throw Error('Bản xem công khai chưa mở đăng nhập.')
   const headers={}
   if(token)headers.Authorization='Bearer '+token
   if(data!==undefined)headers['Content-Type']='application/json'
