@@ -10,6 +10,8 @@ import {inspect} from '../backend/imports/quality.mjs'
 const links='https://www.txt80.cc/qita/txt11.html'
 const html='<h2>书</h2><dd>小说作者：作者</dd><div class="softsayxq"><div class="cont">介绍<br>书籍声明：广告</div></div><a href="/down/txt11.html">TXT</a>'
 const page='<div class="slist"><h4><a href="'+links+'">书</a></h4></div><a href="/qita/txt99.html">推荐</a>'
+process.env.LEGACY_CHAPTER_DIR='tests/fixtures/kiem-lai'
+
 test('TXT80 restricts redirects, ignores recommendations and removes disclaimer',async()=>{
   assert.deepEqual(listing(page,'all').items,[bookLink(links)])
   assert.equal(detail(html).description,'介绍\n书籍')

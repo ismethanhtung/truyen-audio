@@ -25,6 +25,7 @@ if(import.meta.main){
  const [, ,id,lang,input]=process.argv
  if(!input)throw Error('node scripts/import-text.mjs z36898237 vi file.txt')
  if(!/^z\d+$/.test(id)||!['vi','zh'].includes(lang))throw Error('Cần mã chương Zongheng và ngôn ngữ vi hoặc zh')
+ if(process.env.DB_DRIVER!=='mysql')throw Error('Yêu cầu DB_DRIVER=mysql trên EC2 hoặc qua đường hầm. Không ghi SQLite.')
  const db=mysqlDb(mysqlPool())
  try{
    const text=await readText(input)

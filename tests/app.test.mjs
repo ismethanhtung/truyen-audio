@@ -6,6 +6,8 @@ import {execFileSync} from 'node:child_process'
 import {DatabaseSync} from 'node:sqlite'
 import {serve} from '../backend/main.mjs'
 
+process.env.LEGACY_CHAPTER_DIR='tests/fixtures/kiem-lai'
+
 test('API and recovery',async t=>{
   const dir=mkdtempSync(tmpdir()+'/audio-')
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
@@ -101,15 +103,18 @@ test('Vercel demo and EC2 builds',async t=>{
  const {build}=await import('../scripts/build.mjs')
  const dir=mkdtempSync(tmpdir()+'/build-')
  t.after(()=>rmSync(dir,{recursive:true,force:true}))
- build(dir)
+ build(dir,'demo')
  assert.match(readFileSync(dir+'/index.html','utf8'),/data-api="demo"/)
  assert.match(readFileSync(dir+'/account/index.html','utf8'),/data-public="true"/)
  const library=readFileSync(dir+'/fanqie/library.html','utf8')
  assert.match(library,/data-public="true"/)
  assert.match(library,/class="thongtha-topbar" data-page="library"/)
  assert.match(library,/id="libSearchForm"/)
- assert.equal(JSON.parse(readFileSync(dir+'/novel/kiem-lai-toc.json')).chapters[0].title,'Chương 1 — Kinh Trập')
- assert.equal(JSON.parse(readFileSync(dir+'/stories.json')).find(b=>b.id===2).total,1222)
+ assert.throws(()=>readFileSync(dir+'/novel/kiem-lai-toc.json'))
+ assert.equal(JSON.parse(readFileSync(dir+'/stories.json')).length,1)
+ build(dir+'/default')
+ assert.match(readFileSync(dir+'/default/index.html','utf8'),/data-api="https:\/\/truyen-api\.thanhtung\.xyz"/)
+ assert.throws(()=>readFileSync(dir+'/default/stories.json'))
  assert.throws(()=>readFileSync(dir+'/AdminPanel/studio.html'))
  assert.match(readFileSync(dir+'/css/index.html','utf8'),/Bộ icon app · 25 mẫu/)
  for(const c of JSON.parse(readFileSync(dir+'/stories.json'))[0].chapters)
@@ -157,7 +162,7 @@ test('accounts, progress, shelf separation and reader',async t=>{
  assert.equal(back.items[0].saved,1)
  assert.equal(back.items[0].seconds,5)
  const books=await (await request('stories')).json()
- assert.ok(books[1].chapters.length>=1000)
+ assert.equal(books[1].chapters.length,2)
  assert.match((await (await request('pages/z36898237')).json()).source,/read.zongheng.com/)
  assert.match((await (await request('pages/a1')).json()).body,/An nghe/)
  assert.equal((await request('pages/missing')).status,404)

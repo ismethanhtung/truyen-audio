@@ -1,3 +1,8 @@
+# 0.7.1 — P1-EC2-019
+- Changed — EC2/MySQL là kho duy nhất. Localhost chỉ phục vụ giao diện, chuyển API sang EC2 và đưa quản trị đến Studio EC2.
+- Fixed — Chặn ghi SQLite từ các lệnh nhập chương, dịch, audio và bản biên tập. Không ghi cục bộ nếu mất kết nối.
+- Verified — 11 truyện đã chuyển. Khớp tệp TXT, bìa, mô tả và 3.027 chương qua MySQL chỉ đọc. Giữ bản dữ liệu cũ trên Mac để đối chiếu.
+
 # 0.7.0 — P1-IMPORT-018
 - Added — Studio nhập TXT80 theo danh mục hoặc liên kết, lưu mô tả, trạng thái lô và kết quả kiểm tra vào DB.
 - Changed — Quản trị theo bố cục HiTrang, chỉnh mô tả và giữ luồng nhập TXT thủ công.

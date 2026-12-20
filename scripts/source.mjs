@@ -1,7 +1,7 @@
 import {parse} from 'parse5'
 import {DatabaseSync} from 'node:sqlite'
 import {createHash} from 'node:crypto'
-import {mkdirSync,readFileSync} from 'node:fs'
+import {mkdirSync} from 'node:fs'
 import {setTimeout as wait} from 'node:timers/promises'
 import {normalize} from './font.mjs'
 
@@ -120,28 +120,7 @@ export function stats(db){
 }
 if(import.meta.main){
  if(process.argv[2])throw Error('Đã tắt nhập vào kho cục bộ. Mở https://truyen-api.thanhtung.xyz/thanhtung để nhập truyện.')
- const db=store()
- const [arg,limit]=process.argv.slice(2)
- if(arg){
-   const urls=arg.startsWith('https:')?[arg]:readFileSync(arg,'utf8').trim().split(/\s+/)
-   const max=Number(limit||0)
-   if(!Number.isSafeInteger(max)||max<0)throw Error('Số chương không hợp lệ')
-   for(const url of new Set(urls)){
-     try{
-       const id=await sync(db,url)
-       const total=db.prepare('SELECT total FROM books WHERE id=?').get(id).total
-       for(let i=1;i<=Math.min(max,total);i++){
-         const c=await openChapter(db,id,i)
-         console.log(id,i,c.state,c.actual+'/'+c.expected)
-         if(c.state!=='full')break
-       }
-     }catch(e){
-       console.error(url,e.message)
-       process.exitCode=1
-       if(/HTTP (401|403|429)/.test(e.message))break
-     }
-   }
- }
- console.table(stats(db))
- db.close()
+ const db=new DatabaseSync('data/cn/fanqie.sqlite',{readOnly:true})
+ try{console.table(stats(db))}
+ finally{db.close()}
 }

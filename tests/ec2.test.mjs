@@ -1,4 +1,5 @@
 import test from 'node:test'
+import {spawnSync} from 'node:child_process'
 import assert from 'node:assert/strict'
 import {serve} from '../backend/main.mjs'
 
@@ -15,4 +16,17 @@ test('local Studio sends readers to EC2 and stale admin tabs cannot write locall
     assert.equal(r.status,409)
   }
   assert.equal((await fetch(base+'/truyen/18')).status,200)
+})
+
+test('chapter, translation and edition commands refuse to write to SQLite',()=>{
+  const env={...process.env,DB_DRIVER:'sqlite'}
+  for(const args of [
+    ['scripts/import-text.mjs','z123','vi','unused.txt'],
+    ['scripts/translate.mjs','2','1','2'],
+    ['scripts/edition.mjs','audio','2','1','test','unused.wav']
+  ]){
+    const result=spawnSync(process.execPath,args,{env,encoding:'utf8'})
+    assert.equal(result.status,1)
+    assert.match(result.stderr,/Không ghi SQLite/)
+  }
 })

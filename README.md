@@ -23,7 +23,7 @@ ssh -i /path/to/key.pem -o ExitOnForwardFailure=yes -o ServerAliveInterval=45 -N
 
 Chọn MySQL, host 127.0.0.1, port 3307, database thongtha, user thongtha_dataflare. Dùng DB_PASSWORD trong .env.dataflare. Tắt SSH tích hợp nếu đã mở tunnel. File này chỉ lưu trên máy vận hành, không commit. Chạy `node --env-file=.env.dataflare scripts/check-mysql.mjs` để xác minh. Tài khoản này có quyền đọc và ghi trên database thật. Không dùng nó chạy thử nghiệm ghi.
 
-`npm run dev` chạy SQLite cục bộ khi chưa đặt DB_DRIVER. `npm run dev:ec2` kết nối tới dữ liệu thật qua tunnel và cần cổng 3090 trống. Khóa công khai của MySQL lưu tại data/mysql-server-public.pem được lấy qua SSH từ /var/lib/mysql/public_key.pem của container db. Khi tạo lại volume, lấy lại khóa từ đúng máy chủ.
+`npm run dev` (hoặc `npm run dev:ec2`) chạy giao diện trên Mac, chuyển API sang EC2 qua HTTPS và không mở SQLite. Vào [Studio EC2](https://truyen-api.thanhtung.xyz/thanhtung) để nhập truyện; `/thanhtung` trên localhost tự chuyển đến đó. Khi mất kết nối EC2, API báo lỗi thay vì ghi vào máy. Khóa công khai của MySQL lưu tại data/mysql-server-public.pem được lấy qua SSH từ /var/lib/mysql/public_key.pem của container db. Khi tạo lại volume, lấy lại khóa từ đúng máy chủ.
 
 ### Backup và triển khai
 
@@ -73,7 +73,7 @@ Khi mở DB v1 hiện có, server tạo backup thủ công trước khi chạy m
 - book_metadata lưu thông tin bổ sung. imports giữ tên, bảng mã và mã tệp. TXT nhập mới và ảnh bìa lưu theo SHA-256 trong data/storage. Văn bản dán được giữ dạng UTF-8. Không thể dựng lại tệp gốc của lần nhập cũ chỉ từ nội dung đã tách. Không xóa data/storage hay đưa lên Git.
 - translations lưu riêng theo chương, mã nội dung, engine và phiên bản. Bản biên tập ưu tiên trên AI và VietPhrase. VietPhrase tính khi đọc lần đầu và dùng lại theo mã từ điển và mã bộ chuyển đổi. Chưa có dịch vụ AI/TTS tự sinh. chapter_audio lưu các giọng, active_audio chọn bản phát gần nhất. Hai WAV mẫu vẫn có BLOB cũ để tương thích.
 - shelf giữ vị trí gần nhất và cờ đã lưu. reading_history giữ tiến độ từng chương theo tài khoản. book_stats.reads đếm mỗi cặp tài khoản và chương một lần khi đồng bộ thành công. Tủ khách ở localStorage. Không tính khách vào bảng lượt đọc.
-- data/cn/fanqie.sqlite là kho nghiên cứu độc lập. Sao lưu chính chỉ bao gồm library.sqlite và các tệp đăng ký trong assets.
+- data/cn/fanqie.sqlite là kho nghiên cứu cũ. Nếu cần nâng cấp một bản SQLite v1 đã lưu, đặt `LEGACY_CHAPTER_DIR` trỏ vào thư mục chương trong kho lưu trữ. App EC2 và bản dựng frontend không cần thư mục đó.
 
 ### Công cụ chạy từ thư mục gốc
 
@@ -81,12 +81,12 @@ Thay ID, thứ tự chương và đường dẫn bằng dữ liệu thực tế.
 
 ```sh
 node scripts/export-source.mjs 8 ./ban-goc.txt
-node scripts/translate.mjs 6 1 20
-node scripts/edition.mjs translation 6 2 edited ./ban-dich.json
-node scripts/edition.mjs audio 6 2 giong-01 ./chuong-2.mp3
+node --env-file=.env.dataflare scripts/translate.mjs 6 1 20
+node --env-file=.env.dataflare scripts/edition.mjs translation 6 2 edited ./ban-dich.json
+node --env-file=.env.dataflare scripts/edition.mjs audio 6 2 giong-01 ./chuong-2.mp3
 ```
 
-Lệnh xuất không ghi đè tệp đích. Lệnh translate chạy riêng, có thể chạy lại. Lệnh edition tạo backup thủ công trước khi cập nhật.
+Lệnh xuất không ghi đè tệp đích. Lệnh translate chạy riêng, có thể chạy lại. Lệnh translate và edition cần kết nối MySQL; nên tạo backup MySQL trước khi chỉnh dữ liệu hàng loạt.
 
 ## Tài khoản local
 
@@ -98,7 +98,7 @@ Google Identity Services dùng OAuth Web Client ID. Thêm http://localhost và h
 
 `node scripts/zongheng.mjs` tải mục lục https://book.zongheng.com/showchapter/672340.html và ghi seed/kiem.json. Mục lục này chỉ dùng khi khởi tạo kho nguồn cũ. Chạy import-text bên dưới chỉ sửa bản lưu trữ z, không thay đổi bản k công khai. Các liên kết tới Zongheng có thể cần đăng nhập hoặc bị giới hạn theo khu vực. Trang mở đầu chứa tóm tắt do Bến Kể viết, không phải toàn văn bản dịch.
 
-Với văn bản bạn được phép dùng, chạy từ gốc repo trên máy chứa DB, ví dụ `node scripts/import-text.mjs z36898237 vi ./chuong-1.txt`. Thay vi bằng zh cho nguyên bản hoặc thay đường dẫn bằng URL HTTPS trực tiếp text/plain. Script sao lưu trước khi thay tóm tắt và từ chối ghi đè toàn văn. Không commit văn bản riêng hay file DB. Chỉ chạy trên đúng DB đích, không tự đồng bộ giữa Mac và EC2.
+Với văn bản bạn được phép dùng, chạy từ gốc repo trên máy chứa DB, ví dụ `node --env-file=.env.dataflare scripts/import-text.mjs z36898237 vi ./chuong-1.txt` khi đã mở đường hầm. Thay vi bằng zh cho nguyên bản hoặc thay đường dẫn bằng URL HTTPS trực tiếp text/plain. Script chỉ ghi vào MySQL và từ chối ghi đè toàn văn. Không commit văn bản riêng hay file DB. Chỉ chạy trên đúng DB đích, không tự đồng bộ giữa Mac và EC2.
 
 ## Cấu hình mạng EC2
 
@@ -135,7 +135,7 @@ Thay domain bằng tên thật. Nếu dùng chung máy với hitrang đang chi�
 ## Vercel tùy chọn
 
 EC2 đã phục vụ cả trang web. Nếu muốn tách FE, import repo từ gốc vào Vercel, chọn Other, giữ lệnh build mặc định của repo và output dist.
-- Để trống API_ORIGIN để nghe demo tĩnh, không truy vấn EC2.
+- Mặc định bản dựng dùng API EC2. Chỉ đặt `API_ORIGIN=demo` khi muốn bản demo tĩnh với hai audio mẫu; không đóng gói kho truyện.
 - Để dùng DB thật, đặt biến môi trường Production API_ORIGIN bằng URL HTTPS của EC2 (ví dụ https://api.example.com, không kèm /api), sau đó redeploy Vercel. FE gọi trực tiếp API và phát WAV từ EC2. Kiểm tra /api/stories trên tên miền API và tua audio sau deploy.
 
 ## Sao lưu và phục hồi SQLite ngoại tuyến

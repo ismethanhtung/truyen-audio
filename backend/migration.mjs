@@ -1,4 +1,5 @@
 import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {digest,putAsset} from './storage.mjs'
 
 export function quality(body) {
@@ -44,7 +45,9 @@ export function upgrade(db) {
       SELECT id, CASE WHEN id=2 THEN 'Tiên hiệp' WHEN id IN (1,3,4) THEN 'Truyện ngắn' END,
       CASE WHEN id=2 THEN 'zh' WHEN id IN (1,3,4) THEN 'vi' END FROM stories;
   `)
-  const load=name=>JSON.parse(readFileSync(new URL('../seed/kiem-lai/'+name+'.json',import.meta.url),'utf8'))
+  const folder=process.env.LEGACY_CHAPTER_DIR
+  const load=name=>JSON.parse(readFileSync(join(folder,name+'.json'),'utf8'))
+  if(!folder)throw Error('Nâng cấp SQLite cũ cần LEGACY_CHAPTER_DIR trỏ vào kho lưu trữ; ứng dụng EC2 không dùng bước này.')
   const index=load('index')
   if (!index.total || index.total!==index.chapters.length) throw Error('Mục lục Kiếm Lai không đầy đủ')
   const add=db.prepare('INSERT INTO pages(id,story,seq,title,body,kind) VALUES(?,2,?,?,?,?)')

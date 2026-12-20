@@ -12,6 +12,8 @@ import {updateShelf,shelfItems} from '../backend/shelf.mjs'
 import {mounts,sourcePath} from '../src/App.mjs'
 import {quality} from '../backend/migration.mjs'
 
+process.env.LEGACY_CHAPTER_DIR='tests/fixtures/kiem-lai'
+
 test('shared routes never export admin or private sources',()=>{
   for(const [source,path] of mounts){
     if(path)assert.equal(sourcePath(path),source)
@@ -45,8 +47,8 @@ test('v1 upgrade is atomic, repeatable, keeps archived ids, translations and por
   db=openLibrary()
   migrate(db)
   assert.equal(books(db,5)[0].issues,1)
-  assert.equal(books(db,2)[0].total,1222)
-  assert.equal(catalog(db).find(b=>b.id===2).chapters.length,1222)
+  assert.equal(books(db,2)[0].total,2)
+  assert.equal(catalog(db).find(b=>b.id===2).chapters.length,2)
   assert.equal(db.prepare('SELECT count(*) n FROM pages WHERE published=0').get().n,1317)
   assert.equal(db.prepare('PRAGMA foreign_key_check').get(),undefined)
   db.exec("INSERT INTO users(id,email) VALUES(1,'test@example.test')")
@@ -72,7 +74,8 @@ test('v1 upgrade is atomic, repeatable, keeps archived ids, translations and por
   exportSource()
   assert.deepEqual(readFileSync(dir+'/raw.txt'),data)
   assert.throws(exportSource)
-  execFileSync(process.execPath,['scripts/translate.mjs','2','1','2'])
+  const {translateChapters}=await import('../scripts/translate.mjs')
+  await translateChapters(db,2,1,2)
   assert.equal(db.prepare("SELECT count(*) n FROM translations WHERE page='k2'").get().n,1)
   const backup=snapshot()
   const auto=snapshot(true)
