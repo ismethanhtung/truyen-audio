@@ -64,14 +64,14 @@ export async function readLocalLibrary(db,params){
   }))}
 }
 
-export async function readLocalSourceBook(db,key){
+export async function readLocalSourceBook(db,key,{includeSourceSynopsis=true}={}){
   if(!/^txt[0-9]{1,10}$/.test(key))return null
   const known=await db.prepare('SELECT s.id FROM txt80_sources t JOIN stories s ON s.id=t.story WHERE t.source_id=?').get(key)
   if(known)return {canonicalId:known.id}
   const row=await db.prepare('SELECT title,author,section,status,cover_url FROM studio_source_catalog WHERE source_id=?').get(key)
   if(!row)return null
-  const summary=await db.prepare('SELECT description FROM studio_source_synopses WHERE source_id=? AND state=\'saved\'').get(key)
-    .catch(e=>{if(e.code!=='ER_NO_SUCH_TABLE')throw e})
+  const summary=includeSourceSynopsis?await db.prepare('SELECT description FROM studio_source_synopses WHERE source_id=? AND state=\'saved\'').get(key)
+    .catch(e=>{if(e.code!=='ER_NO_SUCH_TABLE')throw e}):null
   return {title:row.title,author:row.author,genre:sections[row.section]||'',status:row.status,
     description:summary?.description||'',cover:safeCover(row.cover_url),chapters:[]}
 }

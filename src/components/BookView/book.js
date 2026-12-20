@@ -34,7 +34,8 @@ async function getBook(){
     if(!res.ok) throw Error('load')
     return (await res.json()).find(item=>item.id===id)
   }
-  const url=sourceKey ? '/_local/library-preview/'+sourceKey : api + '/api/books/' + id
+  const catalogUrl=document.documentElement.dataset.catalogLive==='true' ? api+'/api/library' : '/_local/library-preview'
+  const url=sourceKey ? catalogUrl+'/'+sourceKey : api + '/api/books/' + id
   const res = await fetch(url,{cache:'no-cache'})
   if(res.status===404)return null
   if(!res.ok)throw Error('load')

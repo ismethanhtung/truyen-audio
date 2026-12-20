@@ -19,7 +19,9 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
     page: Math.max(1, Number(params.get('page')) || 1)
   };
   var books = null;
-  var unified = document.documentElement.dataset.catalogPreview === 'true';
+  var flags = document.documentElement.dataset;
+  var unified = flags.catalogPreview === 'true' || flags.catalogLive === 'true';
+  var catalogUrl = flags.catalogPreview === 'true' ? '/_local/library-preview' : flags.api + '/api/library';
   var combined = null, request = null;
 
   var $ = function (s) { return document.querySelector(s); };
@@ -189,7 +191,7 @@ import {getBooks,total,coverUrl,genreOf,audioCount} from '/shared/catalog.js'
       var current = new AbortController();
       request=current;
       var qs = new URLSearchParams(state);
-      fetch('/_local/library-preview?'+qs,{signal:current.signal,cache:'no-store'})
+      fetch(catalogUrl+'?'+qs,{signal:current.signal,cache:'no-store'})
         .then(r=>{if(!r.ok)throw Error('catalog');return r.json()})
         .then(data=>{if(request!==current)return;combined=data;render();syncUrl()})
         .catch(e=>{

@@ -55,7 +55,7 @@ async function signIn(path,values){
     const result=await api(path,values)
     if(!result.token||!result.email)throw Error('Máy chủ chưa tạo phiên đăng nhập.')
     sessionStorage.setItem('session',result.token)
-    location.replace(next||'/tai-khoan')
+    location.replace(next||'/')
   }catch(e){
     showStatus(e instanceof TypeError?'Không kết nối được máy chủ. Thử lại nhé.':e.message)
     applyBusy(false)
@@ -112,7 +112,7 @@ async function init(){
     }
     if(me.email){
       if(!account){
-        location.replace(next||'/tai-khoan')
+        location.replace(next||'/')
         return
       }
       get('tabs').hidden=true

@@ -1,3 +1,7 @@
+# 0.7.7 — Thư viện công khai
+- Added — Thư viện đọc danh mục EC2 theo trang, gộp với truyện đã có chương.
+- Fixed — Đăng nhập thành công trở về trang chủ nếu không có điểm đến hợp lệ khác.
+
 # 0.7.6 — Nút đăng nhập Google
 - Changed — Dùng hộp chọn tài khoản tích hợp trên phiên bản Chrome hỗ trợ thay vì phụ thuộc vào popup. Không tự chọn tài khoản.
 

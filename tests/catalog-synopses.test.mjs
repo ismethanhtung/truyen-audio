@@ -32,3 +32,35 @@ test('metadata-only detail shows synopsis without any readable chapters',async()
   assert.equal(book.description,'Giới thiệu bản mẫu')
   assert.deepEqual(book.chapters,[])
 })
+
+test('public catalog is paginated and does not expose the studio synopsis table',async t=>{
+  const {serve}=await import('../backend/main.mjs')
+  const db={mysql:true,prepare(sql){return {
+    async get(){
+      if(sql.includes('studio_source_synopses'))throw Error('Studio synopsis queried publicly')
+      if(sql.includes('COUNT(*) n FROM library'))return {n:32000}
+      if(sql.includes('FROM txt80_sources'))return undefined
+      if(sql.includes('FROM studio_source_catalog'))return {title:'Tên truyện',author:'Tác giả',section:'wuxia',status:'Hoàn thành'}
+      throw Error('unhandled query')
+    },
+    async all(...args){
+      if(sql.includes('SELECT DISTINCT genre'))return [{genre:'Võ hiệp, tiên hiệp'}]
+      assert.deepEqual(args.slice(-2),[18,18])
+      return [{id:null,source_key:'txt42',title:'Tên truyện',remote_cover:''}]
+    }
+  }}}
+  const server=serve(db)
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve))
+  t.after(()=>server.close())
+  const url='http://127.0.0.1:'+server.address().port
+  const result=await (await fetch(url+'/api/library?page=2')).json()
+  assert.equal(result.total,32000)
+  assert.equal(result.items[0].id,'txt42')
+  assert.equal(result.page,2)
+  const detail=await (await fetch(url+'/api/library/txt42')).json()
+  assert.equal(detail.title,'Tên truyện')
+  assert.deepEqual(detail.chapters,[])
+  assert.equal(detail.description,'')
+  assert.equal((await fetch(url+'/api/library',{method:'POST'})).status,405)
+  assert.equal((await fetch(url+'/_local/library-preview')).status,404)
+})

@@ -116,6 +116,7 @@ test('Vercel demo and EC2 builds',async t=>{
  const library=readFileSync(dir+'/thu-vien/index.html','utf8')
  assert.match(library,/data-public="true"/)
  assert.match(library,/data-catalog-preview="false"/)
+ assert.doesNotMatch(library,/data-catalog-live="true"/)
  assert.throws(()=>readFileSync(dir+'/fanqie/library.html'))
  assert.match(library,/class="thongtha-topbar" data-page="library"/)
  assert.match(library,/id="libSearchForm"/)
@@ -130,6 +131,7 @@ test('Vercel demo and EC2 builds',async t=>{
  assert.deepEqual(config.rewrites.filter(r=>r.source.startsWith('/api/')).map(r=>[r.source,r.destination]),
    ['me','login','register','logout','google','shelf'].map(x=>['/api/'+x,'https://truyen-api.thanhtung.xyz/api/'+x]))
  assert.match(readFileSync(dir+'/default/index.html','utf8'),/data-api="https:\/\/truyen-api\.thanhtung\.xyz"/)
+ assert.match(readFileSync(dir+'/default/thu-vien/index.html','utf8'),/data-catalog-live="true"/)
  assert.throws(()=>readFileSync(dir+'/default/stories.json'))
  assert.throws(()=>readFileSync(dir+'/AdminPanel/studio.html'))
  assert.match(readFileSync(dir+'/css/index.html','utf8'),/Bộ icon app · 25 mẫu/)

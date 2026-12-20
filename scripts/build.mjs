@@ -7,7 +7,7 @@ export function build(out,origin=ec2Origin,{production=process.env.VERCEL_ENV!==
  const target=origin||ec2Origin
  const demo=target==='demo'
  const accountMode=!demo&&production
- const publicAttrs='data-public="true" data-accounts="'+accountMode+'"'
+ const publicAttrs='data-public="true" data-accounts="'+accountMode+'"'+(!demo?' data-catalog-live="true"':'')
  const mark=html=>html.includes('data-public="false"')?html.replace('data-public="false"',publicAttrs):html.replace('<html ','<html '+publicAttrs+' ')
  const base=demo?'':new URL(target).origin
  if(!demo&&(!base.startsWith('https://')||![base,base+'/'].includes(target)))throw Error('Cần URL HTTPS')

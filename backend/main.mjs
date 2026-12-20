@@ -8,6 +8,7 @@ import {createServer} from 'node:http'
 import {remoteRoute,origin} from './ec2.mjs'
 import {serveLocalStudio} from './local-studio.mjs'
 import {localLibrary,localSourceBook} from './local-catalog.mjs'
+import {readLocalLibrary,readLocalSourceBook} from './library-preview.mjs'
 
 export function serve(db,accountsEnabled=process.env.ACCOUNTS_ENABLED==='true'||(process.env.ACCOUNTS_ENABLED===undefined&&!process.env.HOST)) {
   return createServer(async (req,res)=>{
@@ -46,6 +47,20 @@ export function serve(db,accountsEnabled=process.env.ACCOUNTS_ENABLED==='true'||
       if (!['GET','HEAD'].includes(req.method)) return send(405)
       if(!path.startsWith('/api/') && !path.startsWith('/test/chapters/'))
         return await serveView({db,path,req,send,res})
+      const library=path.match(/^\/api\/library(?:\/(txt[0-9]{1,10}))?$/)
+      if(library){
+        if(!db?.mysql)return json(404)
+        try{
+          const result=library[1]
+            ?await readLocalSourceBook(db,library[1],{includeSourceSynopsis:false})
+            :await readLocalLibrary(db,new URL(req.url,'http://localhost').searchParams)
+          res.setHeader('Cache-Control','public, max-age=30, s-maxage=60')
+          return json(result?200:404,result||{})
+        }catch(error){
+          if(error.code==='ER_NO_SUCH_TABLE')return json(503,{error:'Danh mục chưa sẵn sàng.'})
+          throw error
+        }
+      }
       if(path==='/api/health')return send(200,(await db.prepare("SELECT 'ok' AS status FROM stories LIMIT 1").get()).status)
       if(path.startsWith('/api/audio/'))return await serveAudio({path,db,req,res,send})
       return await serveBooks({db,path,req,json,send,res})

@@ -26,10 +26,11 @@ export async function serveView({db,path,req,send,res}) {
     if(digits(paragraph))query.set('p',paragraph)
     return redirect('/truyen/'+bookId+'/chuong/'+seq+(query.size?'?'+query:''))
   }
-  if(!db&&/^\/truyen\/txt[0-9]{1,10}\/?$/.test(path)){
+  if((!db||db.mysql)&&/^\/truyen\/txt[0-9]{1,10}\/?$/.test(path)){
     if(path.endsWith('/'))return redirect(path.slice(0,-1)+legacyUrl.search)
     res.setHeader('X-Robots-Tag','noindex, nofollow')
-    return send(200,withTopbar(readFileSync(sourcePath(pages['/truyen/:id']),'utf8')),'text/html; charset=utf-8')
+    const markup=withTopbar(readFileSync(sourcePath(pages['/truyen/:id']),'utf8'))
+    return send(200,db?.mysql?markup.replace('<html ','<html data-catalog-live="true" '):markup,'text/html; charset=utf-8')
   }
   const novel=path.match(/^\/truyen\/([1-9]\d*)(?:\/chuong\/([1-9]\d*))?(\/)?$/)
   if(novel){
@@ -48,7 +49,8 @@ export async function serveView({db,path,req,send,res}) {
   if(Object.hasOwn(pages,path) && !path.includes(':')){
     const tab=({'/dang-nhap':'login','/dang-ky':'register','/tai-khoan':'account'})[path]
     const markup=withTopbar(readFileSync(sourcePath(pages[path]),'utf8'),{tab})
-    return send(200,!db&&path==='/thu-vien'?markup.replace('data-catalog-preview="false"','data-catalog-preview="true"'):markup,'text/html; charset=utf-8')
+    const libraryMarkup=path==='/thu-vien'?(!db ? markup.replace('data-catalog-preview="false"','data-catalog-preview="true"') : db.mysql ? markup.replace('<html ','<html data-catalog-live="true" '):markup):markup
+    return send(200,libraryMarkup,'text/html; charset=utf-8')
   }
   if(/^\/(?:shared|shelf|novel|account)\/[a-z-]+\.(js|css)$/.test(path)){
     try{return send(200,readFileSync(sourcePath(path.slice(1))),path.endsWith('.js')?'text/javascript':'text/css')}
