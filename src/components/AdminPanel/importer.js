@@ -18,6 +18,11 @@ function view(id){
     tab.classList.toggle('active',match)
   }
   if(id==='library')load()
+  if(id==='catalog2')dispatchEvent(new Event('studio:catalog2'))
+  const url=new URL(location.href)
+  if(id==='catalog2')url.searchParams.set('tab','catalog2')
+  else url.searchParams.delete('tab')
+  history.replaceState(null,'',url)
   window.scrollTo(0,0)
 }
 for(const tab of tabs)tab.onclick=()=>view(tab.dataset.view)
@@ -181,7 +186,7 @@ function display(j){
   if(!el('section').options.length){
     for(const [key,name] of Object.entries(j.sections))el('section').add(new Option(name,key))
   }
-  if(!sourceActive){sourceActive=true;loadCatalog(1)}
+  if(!sourceActive&&!el('importer').hidden){sourceActive=true;loadCatalog(1)}
   const finished=ready&&jobActive&&!active
   ready=true
   jobActive=active
@@ -252,5 +257,5 @@ async function refresh(action='status'){
 }
 for(const id of ['start','stop','resume','retry'])el(id).onclick=()=>refresh(id)
 el('filter').onchange=()=>refresh()
-view('importer')
+view(new URLSearchParams(location.search).get('tab')==='catalog2'?'catalog2':'importer')
 refresh()

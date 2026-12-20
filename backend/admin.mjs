@@ -3,6 +3,7 @@ export {chapters}
 import {saveBook} from './imports/save.mjs'
 import {queueFor} from './imports/queue.mjs'
 import {browseCatalog} from './imports/catalog.mjs'
+import {readStoredCatalog} from './imports/catalog-store.mjs'
 import {decodeBook} from '../src/lib/decode.mjs'
 import {books} from './models.mjs'
 import {quality} from './migration.mjs'
@@ -19,6 +20,8 @@ export const studio=()=>page('studio.html')
   .replace('<!--import-->',()=>page('import.html'))
   .replace('/*studio*/',()=>page('studio.css'))
   .replace('/*importer*/',()=>page('importer.js'))
+  .replace('/*catalog2*/',()=>page('catalog2.js'))
+  .replace('<!--catalog2-->',()=>page('catalog2.html'))
 export const adminLogin=()=>page('login.html')
 const clean = (value, max) => typeof value === 'string' && value.trim().length <= max ? value.trim().normalize('NFC') : ''
 
@@ -78,6 +81,10 @@ export async function admin(db, req, res, path, getConverter) {
       return send(200,'OK')
     }
     if (!logged) return send(401,'Phiên đăng nhập đã hết.')
+    if(path==='/thanhtung/catalog2/list'){
+      try{return send(200,JSON.stringify(await readStoredCatalog(db,await payload(req))),'application/json')}
+      catch(e){if(e.code==='ER_NO_SUCH_TABLE')return send(400,'Danh mục trên EC2 chưa được đồng bộ.');throw e}
+    }
     if(path.startsWith('/thanhtung/import/')){
       const queue=await queueFor(db,getConverter)
       const action=path.split('/').at(-1), data=await payload(req)

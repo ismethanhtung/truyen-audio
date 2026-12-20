@@ -66,6 +66,7 @@ output {display:block;white-space:pre-line;overflow-wrap:anywhere;margin-top:14p
 </head>
 <body>
 <!--import-->
+<!--catalog2-->
 <div id="library">
   <div class="bar"><h1>Thư viện truyện</h1><button class="primary" id="add">＋ Thêm truyện</button></div>
   <output id="message" role="status"></output>
@@ -304,5 +305,6 @@ async function submit(save) {
 form.onsubmit = event=>{event.preventDefault();submit(false)}
 el('save').onclick = ()=>submit(true)
 el('logout').onclick = async ()=>{await post('logout');location.reload()}
+/*catalog2*/
 /*importer*/
 </script></body></html>

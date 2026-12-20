@@ -4,9 +4,10 @@ import {pipeline} from 'node:stream/promises'
 import {adminLogin,studio} from './admin.mjs'
 import {origin} from './ec2.mjs'
 import {browseCatalog} from './imports/catalog.mjs'
+import {localStoredCatalog} from './local-catalog.mjs'
 
 const postRoutes=new Set(['login','logout','books','description','title','preview','save',
-  'import/start','import/stop','import/resume','import/retry','import/status','import/catalog'])
+  'import/start','import/stop','import/resume','import/retry','import/status','import/catalog','catalog2/list'])
 const tokenPattern=/(?:^|;\s*)story_admin=([a-f0-9]{64})(?:;|$)/
 const originOk=(host,port)=>host===('localhost:'+port)||host===('127.0.0.1:'+port)||host===('[::1]:'+port)
 const failMessage='Không kết nối được Studio trên EC2. Không có dữ liệu nào được lưu trên máy này.'
@@ -23,7 +24,7 @@ async function json(req){
   if(!data||typeof data!=='object')throw Error('Dữ liệu không hợp lệ.')
   return data
 }
-export async function serveLocalStudio(req,res,path,converter,{fetcher=fetch,browse=browseCatalog}={}){
+export async function serveLocalStudio(req,res,path,converter,{fetcher=fetch,browse=browseCatalog,stored=localStoredCatalog}={}){
   res.setHeader('Cache-Control','no-store')
   res.setHeader('X-Robots-Tag','noindex, nofollow')
   res.setHeader('X-Frame-Options','DENY')
@@ -69,6 +70,15 @@ export async function serveLocalStudio(req,res,path,converter,{fetcher=fetch,bro
       return await forward(await connect(path))
     if(req.method!=='POST'||!postRoutes.has(path.slice('/thanhtung/'.length)))return send(404,'Không tìm thấy.')
     if(req.headers['content-type']?.split(';')[0]!=='application/json')return send(415,'Cần JSON.')
+    if(path==='/thanhtung/catalog2/list'){
+      if(!token)return send(401,'Phiên đăng nhập đã hết.')
+      const gate=await connect('/thanhtung/decode.js')
+      await gate.body?.cancel()
+      if([401,404].includes(gate.status))return send(401,'Phiên đăng nhập đã hết.')
+      if(!gate.ok)return send(502,failMessage)
+      try{return send(200,JSON.stringify(await stored(await json(req))),'application/json')}
+      catch(e){return send(400,e.message)}
+    }
     if(path==='/thanhtung/import/catalog'){
       // Existing EC2 API authenticates the session and supplies only metadata.
       const upstream=await connect('/thanhtung/books','POST','{}')
