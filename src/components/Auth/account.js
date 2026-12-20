@@ -85,7 +85,12 @@ function googleButton(id){
   script.onload=()=>{
     if(!window.google?.accounts?.id){block.hidden=true;return}
     const google=window.google.accounts.id
-    google.initialize({client_id:id,callback:result=>{if(result.credential)signIn('google',{credential:result.credential})}})
+    google.initialize({
+      client_id:id,
+      use_fedcm_for_button:true,
+      button_auto_select:false,
+      callback:result=>{if(result.credential)signIn('google',{credential:result.credential})}
+    })
     google.renderButton(root,{type:'standard',theme:'outline',size:'large',text:registration?'signup_with':'signin_with',locale:'vi',width:Math.min(364,root.clientWidth)})
   }
   script.onerror=()=>{block.hidden=true}

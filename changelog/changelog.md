@@ -1,3 +1,6 @@
+# 0.7.6 — Nút đăng nhập Google
+- Changed — Dùng hộp chọn tài khoản tích hợp trên phiên bản Chrome hỗ trợ thay vì phụ thuộc vào popup. Không tự chọn tài khoản.
+
 # 0.7.5 — Tài khoản Vercel
 - Added — Bản Production nối đăng nhập, đăng ký và tủ truyện sang EC2; bản demo và Preview vẫn không nhận đăng nhập.
 
