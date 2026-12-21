@@ -357,6 +357,26 @@ func convertDepth(text string, storyID, depth int) string {
 
 			// 3. Base dictionary (Names + VietPhrase + ChinesePhienAmWords)
 			for j := maxJ; j > i; j-- {
+				// Smart context rules for 了 and 的 when falling back to single char
+				if j == i+1 && (c == '了' || c == '的') {
+					atClauseEnd := i+1 >= len(runes) || runes[i+1] < 0x3400 || punctuation[runes[i+1]] != ""
+					if c == '了' {
+						if atClauseEnd {
+							out.WriteString("rồi ")
+						}
+						i++
+						matched = true
+						break
+					}
+					if c == '的' {
+						if !atClauseEnd {
+							out.WriteString("của ")
+						}
+						i++
+						matched = true
+						break
+					}
+				}
 				if v, ok := words[string(runes[i:j])]; ok {
 					out.WriteString(v)
 					out.WriteByte(' ')

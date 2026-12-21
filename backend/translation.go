@@ -405,7 +405,7 @@ func auditStoryChapters(ctx context.Context, db *sql.DB, storyID int) (object, e
 	if err := db.QueryRowContext(ctx, "SELECT title FROM stories WHERE id=?", storyID).Scan(&storyTitle); err != nil {
 		return nil, validation("Không tìm thấy truyện.")
 	}
-	qRows, err := db.QueryContext(ctx, "SELECT sequence, title, COALESCE(body,'') FROM chapters WHERE story_id=? ORDER BY sequence ASC", storyID)
+	qRows, err := db.QueryContext(ctx, "SELECT seq, COALESCE(title,''), COALESCE(body,'') FROM chapters WHERE story_id=? ORDER BY seq ASC", storyID)
 	if err != nil {
 		return nil, err
 	}
@@ -537,12 +537,12 @@ func fixStoryChapters(ctx context.Context, db *sql.DB, storyID int, findStr, rep
 	if storyID <= 0 {
 		return nil, validation("Vui lòng chọn một truyện để sửa nội dung.")
 	}
-	qRows, err := db.QueryContext(ctx, "SELECT id, sequence, title, COALESCE(body,'') FROM chapters WHERE story_id=? ORDER BY sequence ASC", storyID)
+	qRows, err := db.QueryContext(ctx, "SELECT id, seq, COALESCE(title,''), COALESCE(body,'') FROM chapters WHERE story_id=? ORDER BY seq ASC", storyID)
 	if err != nil {
 		return nil, err
 	}
 	type chRow struct {
-		id     int64
+		id     string
 		seq    int
 		title  string
 		dbBody string
@@ -563,7 +563,7 @@ func fixStoryChapters(ctx context.Context, db *sql.DB, storyID int, findStr, rep
 	}
 	bundles := map[int]*bundleEntry{}
 	var titleFixes []struct {
-		id    int64
+		id    string
 		title string
 	}
 	fixedChapters := 0
@@ -582,7 +582,7 @@ func fixStoryChapters(ctx context.Context, db *sql.DB, storyID int, findStr, rep
 		changed := false
 		if newTitle != r.title {
 			titleFixes = append(titleFixes, struct {
-				id    int64
+				id    string
 				title string
 			}{r.id, cut(newTitle, 240)})
 			changed = true
@@ -639,7 +639,7 @@ func fixStoryChapters(ctx context.Context, db *sql.DB, storyID int, findStr, rep
 				return nil, err
 			}
 			for seq, body := range dirtyChapters {
-				if _, err := tx.ExecContext(ctx, "UPDATE chapters SET body=? WHERE story_id=? AND sequence=?", body, storyID, seq); err != nil {
+				if _, err := tx.ExecContext(ctx, "UPDATE chapters SET body=? WHERE story_id=? AND seq=?", body, storyID, seq); err != nil {
 					tx.Rollback()
 					return nil, err
 				}

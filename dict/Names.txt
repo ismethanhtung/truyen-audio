@@ -1681,5 +1681,9 @@
 签到=điểm danh
 开局=bắt đầu
 系统=Hệ Thống
+小李飞刀=Tiểu Lý Phi Đao
+恩静=Ân Tĩnh
+仙剑=Tiên Kiếm
+地下交通站=Trạm Giao Thông Ngầm
 了=rồi
 的=của
