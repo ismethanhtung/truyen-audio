@@ -43,7 +43,7 @@ func (o sourceInfo) args(id int64, hash string, n int) []any {
 	return []any{o.Key, o.URL, o.date, id, hash, o.description, o.expected, n, o.note}
 }
 
-var hosts = map[string]string{"html": " www.txt80.cc txt80.cc ", "cover": " img.txt80.cc www.txt80.cc img-tailor.11222.cn www.zxcs.click media3.tadu.com ", "txt": " d.txt80.la d.txt80.com d.txt80.cc d.txt02.com d.txt02.cc www.txt80.cc "}
+var hosts = map[string]string{"html": " www.txt80.cc txt80.cc ", "cover": " img.txt80.cc www.txt80.cc img-tailor.11222.cn www.zxcs.click media3.tadu.com www.ptwxz.com www.piaotia.com ", "txt": " d.txt80.la d.txt80.com d.txt80.cc d.txt02.com d.txt02.cc www.txt80.cc "}
 
 func safeURL(raw, kind string) string {
 	if strings.TrimSpace(raw) == "" {
@@ -61,20 +61,37 @@ func safeURL(raw, kind string) string {
 
 var sourcePattern = regexp.MustCompile(`^/([a-z]+)/(?:\d{4}/\d{2}/)?(txt\d{1,10})\.html?$`)
 var txt520Pattern = regexp.MustCompile(`^/([a-z]+)/(\d+)\.html?$`)
+var taduPattern = regexp.MustCompile(`^/book/(\d+)/?$`)
+var ptwxzPattern = regexp.MustCompile(`^/bookinfo/(\d+)/(\d+)\.html?$`)
 
 func link(raw string) (sourceLink, bool) {
 	trimmed := strings.TrimSpace(raw)
-	if u, e := url.Parse(trimmed); e == nil && (u.Host == "www.txt520.com" || u.Host == "txt520.com") {
-		if m := txt520Pattern.FindStringSubmatch(u.Path); m != nil {
-			sec := map[string]string{
-				"ds": "dushi", "xuanhuan": "xuanhuan", "xiuzhen": "wuxia", "wuxia": "wuxia",
-				"yanqing": "yanqing", "yq": "yanqing", "wangyou": "wangyou", "junshi": "junshi",
-				"lishi": "junshi", "kehuan": "kehuan", "danmei": "danmei",
-			}[m[1]]
-			if sec == "" {
-				sec = "qita"
+	if u, e := url.Parse(trimmed); e == nil {
+		switch u.Host {
+		case "www.txt520.com", "txt520.com":
+			if m := txt520Pattern.FindStringSubmatch(u.Path); m != nil {
+				sec := map[string]string{
+					"ds": "dushi", "xuanhuan": "xuanhuan", "xiuzhen": "wuxia", "wuxia": "wuxia",
+					"yanqing": "yanqing", "yq": "yanqing", "wangyou": "wangyou", "junshi": "junshi",
+					"lishi": "junshi", "kehuan": "kehuan", "danmei": "danmei",
+				}[m[1]]
+				if sec == "" {
+					sec = "qita"
+				}
+				return sourceLink{Key: "t520_" + m[2], URL: "https://www.txt520.com" + u.Path, Section: sec}, true
 			}
-			return sourceLink{Key: "t520_" + m[2], URL: "https://www.txt520.com" + u.Path, Section: sec}, true
+		case "www.tadu.com", "tadu.com":
+			if m := taduPattern.FindStringSubmatch(u.Path); m != nil {
+				return sourceLink{Key: "tadu_" + m[1], URL: "https://www.tadu.com/book/" + m[1], Section: "xuanhuan"}, true
+			}
+		case "www.ptwxz.com", "ptwxz.com", "www.piaotia.com", "piaotia.com":
+			if m := ptwxzPattern.FindStringSubmatch(u.Path); m != nil {
+				return sourceLink{Key: "ptwxz_" + m[2], URL: "https://www.ptwxz.com/bookinfo/" + m[1] + "/" + m[2] + ".html", Section: "xuanhuan"}, true
+			}
+		case "www.zxcs.click", "zxcs.click":
+			if m := txt520Pattern.FindStringSubmatch(u.Path); m != nil {
+				return sourceLink{Key: "zxcs_" + m[2], URL: "https://www.zxcs.click" + u.Path, Section: "xuanhuan"}, true
+			}
 		}
 	}
 	u, e := url.Parse(safeURL(trimmed, "html"))
@@ -262,8 +279,15 @@ func details(doc *goquery.Document) (string, map[string]string, string) {
 	return strings.TrimSpace(doc.Find("h2").First().Text()), fields, strings.TrimSpace(desc)
 }
 func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, error) {
-	if strings.HasPrefix(b.Key, "t520_") {
+	switch {
+	case strings.HasPrefix(b.Key, "t520_"):
 		return fetchTXT520Book(ctx, b)
+	case strings.HasPrefix(b.Key, "tadu_"):
+		return fetchTaduBook(ctx, b)
+	case strings.HasPrefix(b.Key, "ptwxz_"):
+		return fetchPTWXZBook(ctx, b)
+	case strings.HasPrefix(b.Key, "zxcs_"):
+		return input{}, nil, nil, validation("ZXCS hiện chỉ cấp link tải qua trang trung gian (116pan), chưa hỗ trợ nhập tự động trực tiếp.")
 	}
 	var in input
 	fail := func(e error) (input, []part, *sourceInfo, error) { return in, nil, nil, e }

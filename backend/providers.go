@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -502,6 +504,343 @@ func fetchTXT520Book(ctx context.Context, b sourceLink) (input, []part, *sourceI
 	in.Source = data
 	in.Encoding = enc
 	meta := &sourceInfo{sourceLink: b, description: desc, expected: len(data)}
+	return in, list, meta, nil
+}
+
+var (
+	rePTag     = regexp.MustCompile(`(?is)<p[^>]*>(.*?)</p>`)
+	reHTMLTags = regexp.MustCompile(`<[^>]+>`)
+	reBRTags   = regexp.MustCompile(`(?i)<br\s*/?>`)
+)
+
+func stripTaduHTML(raw string) string {
+	matches := rePTag.FindAllStringSubmatch(raw, -1)
+	var lines []string
+	if len(matches) > 0 {
+		for _, m := range matches {
+			line := strings.TrimSpace(html.UnescapeString(reHTMLTags.ReplaceAllString(m[1], "")))
+			line = strings.TrimLeft(line, "\u3000 ")
+			if line != "" {
+				lines = append(lines, line)
+			}
+		}
+	} else {
+		s := reBRTags.ReplaceAllString(raw, "\n")
+		s = html.UnescapeString(reHTMLTags.ReplaceAllString(s, ""))
+		for _, l := range strings.Split(s, "\n") {
+			l = strings.TrimSpace(strings.TrimLeft(l, "\u3000 "))
+			if l != "" {
+				lines = append(lines, l)
+			}
+		}
+	}
+	return strings.Join(lines, "\n\n")
+}
+
+// fetchTaduBook fetches metadata + all chapters concurrently from Tadu's clean JSON chapter API.
+func fetchTaduBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, error) {
+	var in input
+	fail := func(e error) (input, []part, *sourceInfo, error) { return in, nil, nil, e }
+	bookID := strings.TrimPrefix(b.Key, "tadu_")
+	if bookID == "" {
+		return fail(validation("Mã truyện Tadu không hợp lệ."))
+	}
+	doc, err := fetchExternalDoc(ctx, "https://www.tadu.com/book/"+bookID)
+	if err != nil {
+		return fail(err)
+	}
+	rawTitle := strings.TrimSpace(doc.Find("a.bkNm").First().Text())
+	rawAuthor := strings.TrimSpace(doc.Find(".author").First().Text())
+	rawAuthor = strings.TrimSpace(strings.TrimSuffix(strings.ReplaceAll(rawAuthor, "\u00a0", " "), "著"))
+	desc := strings.TrimSpace(doc.Find("p.intro").First().Text())
+	coverURL := strings.TrimSpace(doc.Find("meta[property='og:image']").First().AttrOr("content", ""))
+	if rawTitle == "" {
+		return fail(validation("Tadu: không đọc được tên truyện."))
+	}
+
+	catDoc, err := fetchExternalDoc(ctx, "https://www.tadu.com/book/catalogue/"+bookID)
+	if err != nil {
+		return fail(fmt.Errorf("Tadu mục lục: %w", err))
+	}
+	type chItem struct {
+		idx   int
+		title string
+		ref   string
+	}
+	var items []chItem
+	seen := map[string]bool{}
+	catDoc.Find("a[href*='/book/" + bookID + "/']").Each(func(_ int, a *goquery.Selection) {
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		if href == "" || seen[href] {
+			return
+		}
+		if !regexp.MustCompile(`^/book/` + regexp.QuoteMeta(bookID) + `/\d+/?$`).MatchString(href) {
+			return
+		}
+		seen[href] = true
+		t := strings.TrimSpace(a.Text())
+		if t == "" {
+			t = fmt.Sprintf("第%d章", len(items)+1)
+		}
+		items = append(items, chItem{idx: len(items) + 1, title: t, ref: "https://www.tadu.com" + href})
+	})
+	if len(items) == 0 {
+		return fail(validation("Tadu: không tìm thấy danh sách chương."))
+	}
+
+	// Download cover concurrently
+	var coverBytes []byte
+	var coverWG sync.WaitGroup
+	if coverURL != "" {
+		coverWG.Add(1)
+		go func() {
+			defer coverWG.Done()
+			if data, cerr := fetch(ctx, coverURL, "cover", b.URL, false); cerr == nil && len(data) > 500 {
+				coverBytes = data
+			}
+		}()
+	}
+
+	// Fetch chapters concurrently (8 workers) via /getPartContentByCodeTable/{bookID}/{idx}
+	results := make([]part, len(items))
+	client := &http.Client{Transport: sourceTransport, Timeout: 20 * time.Second}
+	jobs := make(chan chItem, len(items))
+	for _, it := range items {
+		jobs <- it
+	}
+	close(jobs)
+
+	var wg sync.WaitGroup
+	workers := 8
+	if len(items) < workers {
+		workers = len(items)
+	}
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for it := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				apiURL := fmt.Sprintf("https://www.tadu.com/getPartContentByCodeTable/%s/%d", bookID, it.idx)
+				req, rerr := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
+				if rerr != nil {
+					continue
+				}
+				req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36")
+				req.Header.Set("Referer", it.ref)
+				resp, rerr := client.Do(req)
+				if rerr != nil {
+					continue
+				}
+				rawBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+				resp.Body.Close()
+				if resp.StatusCode != 200 {
+					continue
+				}
+				var payload struct {
+					Status int `json:"status"`
+					Data   struct {
+						Content string `json:"content"`
+					} `json:"data"`
+				}
+				if json.Unmarshal(rawBody, &payload) == nil && payload.Status == 200 && payload.Data.Content != "" {
+					body := stripTaduHTML(payload.Data.Content)
+					if utf8.RuneCountInString(body) >= 10 {
+						results[it.idx-1] = part{title: it.title, body: body}
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	coverWG.Wait()
+
+	var list []part
+	var totalBytes int
+	var combined strings.Builder
+	for _, p := range results {
+		if p.body != "" {
+			list = append(list, p)
+			totalBytes += len(p.title) + len(p.body)
+			combined.WriteString(p.title)
+			combined.WriteString("\n\n")
+			combined.WriteString(p.body)
+			combined.WriteString("\n\n")
+		}
+	}
+	if len(list) == 0 {
+		return fail(validation("Tadu: không tải được nội dung chương (có thể truyện bị khóa VIP)."))
+	}
+
+	in.OriginalTitle = rawTitle
+	in.OriginalAuthor = rawAuthor
+	in.Title = capitalize(convert(rawTitle))
+	in.Author = convert(rawAuthor)
+	if in.Author == "" {
+		in.Author = "Đang cập nhật"
+	}
+	in.Genre = sections[b.Section]
+	if in.Genre == "" {
+		in.Genre = "Huyền huyễn"
+	}
+	in.Description = convert(cut(desc, 10000))
+	in.Status = "Hoàn thành"
+	in.Language = "zh"
+	in.Filename = b.Key + ".txt"
+	in.Source = []byte(combined.String())
+	in.Encoding = "utf-8"
+	if len(coverBytes) > 0 && imageOK(coverBytes) {
+		in.Cover = coverBytes
+	}
+	meta := &sourceInfo{sourceLink: b, description: desc, expected: totalBytes}
+	return in, list, meta, nil
+}
+
+// fetchPTWXZBook fetches metadata + all HTML chapters concurrently from ptwxz.com.
+func fetchPTWXZBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, error) {
+	var in input
+	fail := func(e error) (input, []part, *sourceInfo, error) { return in, nil, nil, e }
+	m := ptwxzPattern.FindStringSubmatch(strings.TrimPrefix(b.URL, "https://www.ptwxz.com"))
+	if m == nil {
+		return fail(validation("Liên kết PTWXZ không hợp lệ."))
+	}
+	dir, bookID := m[1], m[2]
+	infoDoc, err := fetchExternalDoc(ctx, b.URL)
+	if err != nil {
+		return fail(err)
+	}
+	rawTitle := strings.TrimSpace(infoDoc.Find("h1").First().Text())
+	rawAuthor := ""
+	infoDoc.Find("td").Each(func(_ int, td *goquery.Selection) {
+		t := strings.TrimSpace(td.Text())
+		if strings.Contains(t, "作") && strings.Contains(t, "者：") && rawAuthor == "" {
+			if _, after, ok := strings.Cut(t, "者："); ok {
+				rawAuthor = strings.TrimSpace(after)
+			}
+		}
+	})
+	if rawTitle == "" {
+		return fail(validation("PTWXZ: không đọc được tên truyện."))
+	}
+
+	catURL := fmt.Sprintf("https://www.ptwxz.com/html/%s/%s/index.html", dir, bookID)
+	catDoc, err := fetchExternalDoc(ctx, catURL)
+	if err != nil {
+		return fail(fmt.Errorf("PTWXZ mục lục: %w", err))
+	}
+	type chItem struct {
+		idx   int
+		title string
+		href  string
+	}
+	var items []chItem
+	reCh := regexp.MustCompile(`^\d+\.html$`)
+	catDoc.Find(".centent a[href], li a[href]").Each(func(_ int, a *goquery.Selection) {
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		if !reCh.MatchString(href) {
+			return
+		}
+		t := strings.TrimSpace(a.Text())
+		if t == "" {
+			return
+		}
+		items = append(items, chItem{idx: len(items) + 1, title: t, href: href})
+	})
+	if len(items) == 0 {
+		return fail(validation("PTWXZ: không tìm thấy danh sách chương."))
+	}
+
+	results := make([]part, len(items))
+	client := &http.Client{Transport: sourceTransport, Timeout: 20 * time.Second}
+	jobs := make(chan chItem, len(items))
+	for _, it := range items {
+		jobs <- it
+	}
+	close(jobs)
+
+	rePTBody := regexp.MustCompile(`(?is)&nbsp;&nbsp;&nbsp;&nbsp;(.*?)(?:<div\s+class="bottomlink"|<script|</div>)`)
+	var wg sync.WaitGroup
+	workers := 8
+	if len(items) < workers {
+		workers = len(items)
+	}
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for it := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				u := fmt.Sprintf("https://www.ptwxz.com/html/%s/%s/%s", dir, bookID, it.href)
+				req, rerr := http.NewRequestWithContext(ctx, "GET", u, nil)
+				if rerr != nil {
+					continue
+				}
+				req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36")
+				req.Header.Set("Referer", catURL)
+				resp, rerr := client.Do(req)
+				if rerr != nil {
+					continue
+				}
+				rawBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+				resp.Body.Close()
+				if resp.StatusCode != 200 {
+					continue
+				}
+				decoded, _, derr := decode(rawBytes, "gb18030")
+				if derr != nil {
+					decoded = string(rawBytes)
+				}
+				bm := rePTBody.FindStringSubmatch(decoded)
+				if bm == nil {
+					continue
+				}
+				body := stripTaduHTML(bm[1])
+				if utf8.RuneCountInString(body) >= 10 {
+					results[it.idx-1] = part{title: it.title, body: body}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+
+	var list []part
+	var totalBytes int
+	var combined strings.Builder
+	for _, p := range results {
+		if p.body != "" {
+			list = append(list, p)
+			totalBytes += len(p.title) + len(p.body)
+			combined.WriteString(p.title)
+			combined.WriteString("\n\n")
+			combined.WriteString(p.body)
+			combined.WriteString("\n\n")
+		}
+	}
+	if len(list) == 0 {
+		return fail(validation("PTWXZ: không tải được nội dung chương."))
+	}
+
+	in.OriginalTitle = rawTitle
+	in.OriginalAuthor = rawAuthor
+	in.Title = capitalize(convert(rawTitle))
+	in.Author = convert(rawAuthor)
+	if in.Author == "" {
+		in.Author = "Đang cập nhật"
+	}
+	in.Genre = sections[b.Section]
+	if in.Genre == "" {
+		in.Genre = "Huyền huyễn"
+	}
+	in.Status = "Đang ra"
+	in.Language = "zh"
+	in.Filename = b.Key + ".txt"
+	in.Source = []byte(combined.String())
+	in.Encoding = "utf-8"
+	meta := &sourceInfo{sourceLink: b, expected: totalBytes}
 	return in, list, meta, nil
 }
 
