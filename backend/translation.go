@@ -356,3 +356,303 @@ func retranslateStory(ctx context.Context, db *sql.DB, storyID int) (object, err
 		"message": fmt.Sprintf("Đã dịch lại tiêu đề & mô tả theo bộ từ điển riêng: %s", newTitle),
 	}, nil
 }
+
+func extractSnippet(s string, re *regexp.Regexp) string {
+	loc := re.FindStringIndex(s)
+	if loc == nil {
+		return ""
+	}
+	runes := []rune(s)
+	// Map byte offset to rune index
+	bytePos := 0
+	runeIdx := 0
+	for i, r := range runes {
+		if bytePos >= loc[0] {
+			runeIdx = i
+			break
+		}
+		bytePos += len(string(r))
+	}
+	start := max(0, runeIdx-28)
+	end := min(len(runes), runeIdx+45)
+	snippet := strings.ReplaceAll(string(runes[start:end]), "\n", " ")
+	if start > 0 {
+		snippet = "…" + snippet
+	}
+	if end < len(runes) {
+		snippet += "…"
+	}
+	return strings.TrimSpace(snippet)
+}
+
+func loadStoryChapterBody(ctx context.Context, storyID int64, seq int, dbBody string) string {
+	if dbBody != "" {
+		return dbBody
+	}
+	if r2 != nil {
+		if b, err := r2.GetChapter(ctx, storyID, seq); err == nil {
+			return b
+		}
+	}
+	return ""
+}
+
+func auditStoryChapters(ctx context.Context, db *sql.DB, storyID int) (object, error) {
+	if storyID <= 0 {
+		return nil, validation("Vui lòng chọn một truyện để kiểm tra nội dung.")
+	}
+	var storyTitle string
+	if err := db.QueryRowContext(ctx, "SELECT title FROM stories WHERE id=?", storyID).Scan(&storyTitle); err != nil {
+		return nil, validation("Không tìm thấy truyện.")
+	}
+	qRows, err := db.QueryContext(ctx, "SELECT sequence, title, COALESCE(body,'') FROM chapters WHERE story_id=? ORDER BY sequence ASC", storyID)
+	if err != nil {
+		return nil, err
+	}
+	defer qRows.Close()
+
+	var total, cjkCount, braceCount, spacingCount int
+	hanFreq := map[string]int{}
+	var samples []object
+
+	for qRows.Next() {
+		var seq int
+		var title, dbBody string
+		if qRows.Scan(&seq, &title, &dbBody) != nil {
+			continue
+		}
+		total++
+		body := loadStoryChapterBody(ctx, int64(storyID), seq, dbBody)
+		combined := title + "\n" + body
+		hasCjk := reHasHan.MatchString(combined)
+		hasBrace := reHasBrace.MatchString(combined)
+		hasGlue := reGluedDigitWord.MatchString(combined)
+		if hasCjk {
+			cjkCount++
+			for _, tok := range reHanSeq.FindAllString(combined, -1) {
+				hanFreq[tok]++
+			}
+		}
+		if hasBrace {
+			braceCount++
+		}
+		if hasGlue {
+			spacingCount++
+		}
+		if (hasCjk || hasBrace || hasGlue) && len(samples) < 30 {
+			var issues []string
+			var snippet string
+			if hasCjk {
+				issues = append(issues, "Sót chữ Hán")
+				snippet = extractSnippet(combined, reHasHan)
+			}
+			if hasBrace {
+				issues = append(issues, "Lỗi {a:b}")
+				if snippet == "" {
+					snippet = extractSnippet(combined, reHasBrace)
+				}
+			}
+			if hasGlue {
+				issues = append(issues, "Dính số-chữ")
+				if snippet == "" {
+					snippet = extractSnippet(combined, reGluedDigitWord)
+				}
+			}
+			samples = append(samples, object{
+				"sequence": seq,
+				"title":    title,
+				"issues":   issues,
+				"snippet":  snippet,
+			})
+		}
+	}
+
+	type kv struct {
+		token string
+		count int
+	}
+	var pairs []kv
+	for k, v := range hanFreq {
+		pairs = append(pairs, kv{k, v})
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i].count != pairs[j].count {
+			return pairs[i].count > pairs[j].count
+		}
+		return pairs[i].token < pairs[j].token
+	})
+	if len(pairs) > 25 {
+		pairs = pairs[:25]
+	}
+	topMissing := make([]object, 0, len(pairs))
+	for _, p := range pairs {
+		topMissing = append(topMissing, object{
+			"token":     p.token,
+			"count":     p.count,
+			"suggested": convertWithStory(p.token, storyID),
+		})
+	}
+
+	return object{
+		"story_id":         storyID,
+		"story_title":      storyTitle,
+		"total_chapters":   total,
+		"cjk_chapters":     cjkCount,
+		"brace_chapters":   braceCount,
+		"spacing_chapters": spacingCount,
+		"top_missing":      topMissing,
+		"samples":          samples,
+	}, nil
+}
+
+func cleanVietnameseText(s string, storyID int, findStr, replaceStr string) string {
+	out := s
+	if reHasBrace.MatchString(out) {
+		out = reBraceChoice.ReplaceAllString(out, "$1")
+	}
+	if reHasHan.MatchString(out) {
+		out = reHanSeq.ReplaceAllStringFunc(out, func(tok string) string {
+			conv := strings.TrimSpace(convertWithStory(tok, storyID))
+			if conv == "" {
+				return tok
+			}
+			return " " + conv + " "
+		})
+	}
+	if reGluedDigitWord.MatchString(out) {
+		out = reDigitLetter.ReplaceAllString(out, "$1 $2")
+		out = reLetterDigit.ReplaceAllString(out, "$1 $2")
+	}
+	if findStr != "" {
+		out = strings.ReplaceAll(out, findStr, replaceStr)
+	}
+	if out != s {
+		out = spaces.ReplaceAllString(out, " ")
+		out = before.ReplaceAllString(after.ReplaceAllString(out, "$1"), "$1")
+	}
+	return out
+}
+
+func fixStoryChapters(ctx context.Context, db *sql.DB, storyID int, findStr, replaceStr string) (object, error) {
+	if storyID <= 0 {
+		return nil, validation("Vui lòng chọn một truyện để sửa nội dung.")
+	}
+	qRows, err := db.QueryContext(ctx, "SELECT id, sequence, title, COALESCE(body,'') FROM chapters WHERE story_id=? ORDER BY sequence ASC", storyID)
+	if err != nil {
+		return nil, err
+	}
+	type chRow struct {
+		id     int64
+		seq    int
+		title  string
+		dbBody string
+	}
+	var all []chRow
+	for qRows.Next() {
+		var r chRow
+		if qRows.Scan(&r.id, &r.seq, &r.title, &r.dbBody) == nil {
+			all = append(all, r)
+		}
+	}
+	qRows.Close()
+
+	// Group chapters by 100-chapter R2 bundle so we only rewrite touched bundles
+	type bundleEntry struct {
+		chapters map[int]string
+		dirty    bool
+	}
+	bundles := map[int]*bundleEntry{}
+	var titleFixes []struct {
+		id    int64
+		title string
+	}
+	fixedChapters := 0
+
+	for _, r := range all {
+		body := loadStoryChapterBody(ctx, int64(storyID), r.seq, r.dbBody)
+		newTitle := cleanVietnameseText(r.title, storyID, findStr, replaceStr)
+		newBody := cleanVietnameseText(body, storyID, findStr, replaceStr)
+
+		bIdx := bundleIndex(r.seq)
+		if bundles[bIdx] == nil {
+			bundles[bIdx] = &bundleEntry{chapters: map[int]string{}}
+		}
+		bundles[bIdx].chapters[r.seq] = newBody
+
+		changed := false
+		if newTitle != r.title {
+			titleFixes = append(titleFixes, struct {
+				id    int64
+				title string
+			}{r.id, cut(newTitle, 240)})
+			changed = true
+		}
+		if newBody != body {
+			bundles[bIdx].dirty = true
+			changed = true
+		}
+		if changed {
+			fixedChapters++
+		}
+	}
+
+	if fixedChapters == 0 {
+		return object{"fixed": 0, "bundles": 0, "message": "Không có chương nào bị lỗi hoặc khớp từ cần thay thế."}, nil
+	}
+
+	// Update modified titles in MySQL
+	if len(titleFixes) > 0 {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		for _, tf := range titleFixes {
+			if _, err := tx.ExecContext(ctx, "UPDATE chapters SET title=? WHERE id=?", tf.title, tf.id); err != nil {
+				tx.Rollback()
+				return nil, err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+	}
+
+	// Rewrite only dirty bundles to R2 (or MySQL fallback if R2 disabled)
+	dirtyChapters := map[int]string{}
+	dirtyBundleCount := 0
+	for _, b := range bundles {
+		if b.dirty {
+			dirtyBundleCount++
+			for seq, body := range b.chapters {
+				dirtyChapters[seq] = body
+			}
+		}
+	}
+	if len(dirtyChapters) > 0 {
+		if r2 != nil {
+			if _, err := r2.PutBookChapters(ctx, int64(storyID), dirtyChapters); err != nil {
+				return nil, err
+			}
+		} else {
+			tx, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				return nil, err
+			}
+			for seq, body := range dirtyChapters {
+				if _, err := tx.ExecContext(ctx, "UPDATE chapters SET body=? WHERE story_id=? AND sequence=?", body, storyID, seq); err != nil {
+					tx.Rollback()
+					return nil, err
+				}
+			}
+			if err := tx.Commit(); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	return object{
+		"fixed":   fixedChapters,
+		"bundles": dirtyBundleCount,
+		"message": fmt.Sprintf("Đã sửa sạch %d chương (cập nhật %d gói R2).", fixedChapters, dirtyBundleCount),
+	}, nil
+}

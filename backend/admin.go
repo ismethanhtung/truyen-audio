@@ -161,6 +161,12 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	case "translation/retranslate-story":
 		res, e := retranslateStory(ctx, db, in.ID)
 		result, err = res, e
+	case "translation/audit-story":
+		res, e := auditStoryChapters(ctx, db, in.ID)
+		result, err = res, e
+	case "translation/fix-story-chapters":
+		res, e := fixStoryChapters(ctx, db, in.ID, in.OriginalTitle, in.Title)
+		result, err = res, e
 	case "users":
 		var uTerms []string
 		var uArgs []any

@@ -35,6 +35,22 @@ type AuditData = {
   }[];
 };
 
+type StoryAuditData = {
+  story_id: number;
+  story_title: string;
+  total_chapters: number;
+  cjk_chapters: number;
+  brace_chapters: number;
+  spacing_chapters: number;
+  top_missing: { token: string; count: number; suggested: string }[];
+  samples: {
+    sequence: number;
+    title: string;
+    issues: string[];
+    snippet: string;
+  }[];
+};
+
 type DictItem = {
   id: number;
   story_id: number;
@@ -64,13 +80,53 @@ const SAMPLES = [
   "在叶修的面前，千机伞展开了！我靠，这也太强了吧！",
 ];
 
+const tabBtnStyle = (active: boolean): React.CSSProperties => ({
+  padding: "8px 14px",
+  borderRadius: 10,
+  fontSize: 13,
+  fontWeight: 600,
+  cursor: "pointer",
+  border: active ? "1px solid #2f6f5e" : "1px solid #e2ddd3",
+  background: active ? "#2f6f5e" : "#ffffff",
+  color: active ? "#ffffff" : "#374151",
+  transition: "all .15s ease",
+});
+
+const primaryBtnStyle: React.CSSProperties = {
+  padding: "8px 14px",
+  borderRadius: 10,
+  fontSize: 13,
+  fontWeight: 600,
+  cursor: "pointer",
+  border: "1px solid #2f6f5e",
+  background: "#2f6f5e",
+  color: "#ffffff",
+};
+
+const ghostBtnStyle: React.CSSProperties = {
+  padding: "8px 14px",
+  borderRadius: 10,
+  fontSize: 13,
+  fontWeight: 500,
+  cursor: "pointer",
+  border: "1px solid #ded8cc",
+  background: "#ffffff",
+  color: "#2c3531",
+};
+
 export function TranslationPanel() {
-  const [sub, setSub] = useState<"audit" | "dict" | "sandbox" | "ai">("audit");
+  const [sub, setSub] = useState<"audit" | "chapters" | "dict" | "sandbox" | "ai">("audit");
   const [audit, setAudit] = useState<AuditData | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+
+  // Chapter content audit state (R2)
+  const [selectedStoryId, setSelectedStoryId] = useState(0);
+  const [storyAudit, setStoryAudit] = useState<StoryAuditData | null>(null);
+  const [findStr, setFindStr] = useState("");
+  const [replaceStr, setReplaceStr] = useState("");
 
   // Dict state
   const [scopeStory, setScopeStory] = useState(0);
@@ -106,7 +162,9 @@ export function TranslationPanel() {
         { id: sid, query: q },
       );
       setDictItems(res.items || []);
-      setStories(res.stories || []);
+      const list = res.stories || [];
+      setStories(list);
+      setSelectedStoryId((prev) => (prev === 0 && list.length > 0 ? list[0].id : prev));
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -123,6 +181,52 @@ export function TranslationPanel() {
       return () => clearTimeout(t);
     }
   }, [sub, scopeStory, dictQuery, loadDict]);
+
+  async function handleAuditStory(sid = selectedStoryId) {
+    if (!sid) return;
+    setBusy("audit-story");
+    setError("");
+    setNotice("");
+    try {
+      const data = await request<StoryAuditData>("translation/audit-story", { id: sid });
+      setStoryAudit(data);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleFixStoryChapters(withReplace: boolean) {
+    if (!selectedStoryId) return;
+    if (withReplace && !findStr.trim()) {
+      setError("Nhập cụm từ cần tìm trước khi thay thế.");
+      return;
+    }
+    setBusy(withReplace ? "replace-story" : "fix-story");
+    setError("");
+    setNotice("");
+    try {
+      const res = await request<{ fixed: number; bundles: number; message: string }>(
+        "translation/fix-story-chapters",
+        {
+          id: selectedStoryId,
+          originalTitle: withReplace ? findStr : "",
+          title: withReplace ? replaceStr : "",
+        },
+      );
+      setNotice(res.message);
+      if (withReplace) {
+        setFindStr("");
+        setReplaceStr("");
+      }
+      await handleAuditStory(selectedStoryId);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy("");
+    }
+  }
 
   async function handleSaveDict(e?: React.FormEvent) {
     e?.preventDefault();
@@ -223,8 +327,8 @@ export function TranslationPanel() {
     }
   }
 
-  function quickAddToken(token: string, suggested: string) {
-    setScopeStory(0);
+  function quickAddToken(token: string, suggested: string, sid = 0) {
+    setScopeStory(sid);
     setSrcInput(token);
     setDstInput(suggested);
     setSub("dict");
@@ -242,13 +346,13 @@ export function TranslationPanel() {
           <span className="ht-kicker">CHẤT LƯỢNG DỊCH THUẬT · VIETPHRASE + LUẬT NHÂN</span>
           <h1>Trung tâm Dịch thuật</h1>
           <p>
-            Phát hiện lỗi sót chữ Hán, cú pháp {"{a:b}"}, quản lý từ điển hot-reload (chung &amp; theo từng truyện) và dịch lại hàng loạt.
+            Quét &amp; sửa lỗi sót chữ Hán, cú pháp {"{a:b}"} cho cả tiêu đề kho nguồn lẫn nội dung chương trên R2, quản lý từ điển hot-reload.
           </p>
         </div>
-        <div className="ht-head-actions">
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button
             type="button"
-            className="ht-btn ht-btn-primary"
+            style={primaryBtnStyle}
             disabled={!!busy}
             onClick={() => void handleRetranslateCatalog("issues")}
           >
@@ -258,7 +362,7 @@ export function TranslationPanel() {
           </button>
           <button
             type="button"
-            className="ht-btn ht-btn-ghost"
+            style={ghostBtnStyle}
             disabled={loading}
             onClick={() => void loadAudit()}
           >
@@ -267,35 +371,30 @@ export function TranslationPanel() {
         </div>
       </div>
 
-      {/* Sub-navigation pills */}
-      <div
-        style={{
-          display: "flex",
-          gap: 8,
-          flexWrap: "wrap",
-          marginBottom: 16,
-        }}
-      >
+      {/* Sub-navigation tabs */}
+      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 16 }}>
         {(
           [
-            ["audit", `Kiểm tra lỗi (${format(totalIssues)})`],
+            ["audit", `Tiêu đề & Mô tả (${format(totalIssues)})`],
+            ["chapters", "Nội dung chương (R2)"],
             [
               "dict",
               `Từ điển & Tên riêng (${format((audit?.overrides_global ?? 0) + (audit?.overrides_story ?? 0))})`,
             ],
-            ["sandbox", "Thử nghiệm dịch (Sandbox)"],
+            ["sandbox", "Thử nghiệm dịch"],
             ["ai", "Biên tập AI · Sắp ra mắt"],
           ] as const
         ).map(([id, label]) => (
           <button
             key={id}
             type="button"
-            className={
-              sub === id ? "ht-btn ht-btn-primary" : "ht-btn ht-btn-ghost"
-            }
+            style={tabBtnStyle(sub === id)}
             onClick={() => {
               setSub(id);
               if (id === "sandbox" && !testRes) void runSandbox();
+              if (id === "chapters" && !storyAudit && selectedStoryId > 0) {
+                void handleAuditStory(selectedStoryId);
+              }
             }}
           >
             {label}
@@ -303,21 +402,23 @@ export function TranslationPanel() {
         ))}
       </div>
 
-      {(error || notice) && (
-        <div
-          className={`ht-alert ${error ? "ht-alert-error" : "ht-alert-info"}`}
-          style={{ marginBottom: 16 }}
-        >
-          {error || notice}
+      {error && (
+        <div className="ht-alert is-error" style={{ marginBottom: 14 }}>
+          {error}
+        </div>
+      )}
+      {notice && (
+        <div className="ht-alert is-success" style={{ marginBottom: 14 }}>
+          {notice}
         </div>
       )}
 
-      {/* TAB 1: AUDIT */}
+      {/* TAB 1: CATALOG & TITLE AUDIT */}
       {sub === "audit" && (
         <>
-          <div className="ht-stats" style={{ marginBottom: 16 }}>
-            <div className="ht-stat">
-              <span>Sót chữ Hán</span>
+          <div className="ht-kpi-grid" style={{ marginBottom: 16 }}>
+            <div className="ht-kpi">
+              <span>Sót chữ Hán (kho nguồn)</span>
               <strong style={{ color: (audit?.cjk_catalog ?? 0) > 0 ? "#b45309" : "#15803d" }}>
                 {format(audit?.cjk_catalog ?? 0)}
               </strong>
@@ -325,20 +426,20 @@ export function TranslationPanel() {
                 Thư viện: {format(audit?.cjk_stories ?? 0)} / {format(audit?.total_stories ?? 0)} truyện
               </small>
             </div>
-            <div className="ht-stat">
+            <div className="ht-kpi">
               <span>Lỗi cú pháp {"{a:b}"}</span>
               <strong style={{ color: (audit?.brace_catalog ?? 0) > 0 ? "#b91c1c" : "#15803d" }}>
                 {format(audit?.brace_catalog ?? 0)}
               </strong>
               <small>Thư viện: {format(audit?.brace_stories ?? 0)} truyện</small>
             </div>
-            <div className="ht-stat">
+            <div className="ht-kpi">
               <span>Dính số với chữ</span>
               <strong>{format(audit?.spacing_catalog ?? 0)}</strong>
-              <small>Vd: 3long, 648phát</small>
+              <small>Vd: 100Phân, 3long, 648phát</small>
             </div>
-            <div className="ht-stat">
-              <span>Từ điển lõi đang nạp</span>
+            <div className="ht-kpi">
+              <span>Bộ từ điển lõi đang nạp</span>
               <strong>{format(audit?.dict_stats?.phien_am ?? 0)}</strong>
               <small>
                 Hán–Việt · {format(audit?.dict_stats?.luat_nhan ?? 0)} Luật Nhân ·{" "}
@@ -347,39 +448,28 @@ export function TranslationPanel() {
             </div>
           </div>
 
-          <div className="ht-card" style={{ marginBottom: 16 }}>
-            <div
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 12,
-                marginBottom: 12,
-                flexWrap: "wrap",
-              }}
-            >
+          <section className="ht-card ht-sys-card" style={{ marginBottom: 16 }}>
+            <div className="ht-sys-head" style={{ marginBottom: 12 }}>
               <div>
-                <h2 style={{ margin: 0, fontSize: 16 }}>
-                  Mẫu tiêu đề phát hiện lỗi (So sánh Trước → Sau khi vá)
-                </h2>
-                <p style={{ margin: "4px 0 0", fontSize: 13, color: "#6b7280" }}>
-                  Bấm nút <strong>✨ Dịch lại toàn bộ mục lỗi</strong> ở trên để áp dụng bản dịch sạch cho toàn bộ kho nguồn &amp; thư viện.
+                <h2>Mẫu tiêu đề phát hiện lỗi (So sánh Trước → Sau khi vá)</h2>
+                <p>
+                  Bấm <b>✨ Dịch lại toàn bộ mục lỗi</b> ở góc trên để sửa toàn bộ {format(totalIssues)} mục trong kho nguồn &amp; đồng bộ thư viện.
                 </p>
               </div>
               <button
                 type="button"
-                className="ht-btn ht-btn-ghost"
+                style={ghostBtnStyle}
                 disabled={!!busy}
                 onClick={() => void handleRetranslateCatalog("all")}
               >
                 {busy === "retranslate-all"
                   ? "Đang dịch lại toàn kho…"
-                  : "↻ Dịch lại toàn bộ kho (77k+)"}
+                  : "↻ Dịch lại toàn bộ kho"}
               </button>
             </div>
 
             {!audit || audit.samples.length === 0 ? (
-              <p style={{ color: "#15803d", fontWeight: 500, margin: "8px 0" }}>
+              <p style={{ color: "#15803d", fontWeight: 600, margin: "8px 0" }}>
                 ✓ Tuyệt vời! Không phát hiện tiêu đề nào còn sót chữ Hán, lỗi {"{a:b}"} hay dính chữ.
               </p>
             ) : (
@@ -429,16 +519,18 @@ export function TranslationPanel() {
                 </table>
               </div>
             )}
-          </div>
+          </section>
 
           {audit && audit.top_missing.length > 0 && (
-            <div className="ht-card">
-              <h2 style={{ margin: "0 0 8px", fontSize: 16 }}>
-                Top cụm chữ Hán bị sót nhiều nhất trong kho
-              </h2>
-              <p style={{ margin: "0 0 12px", fontSize: 13, color: "#6b7280" }}>
-                Thêm 1 lần vào từ điển tùy biến rồi bấm <strong>Dịch lại toàn bộ mục lỗi</strong> là sạch hàng loạt truyện.
-              </p>
+            <section className="ht-card ht-sys-card">
+              <div className="ht-sys-head" style={{ marginBottom: 12 }}>
+                <div>
+                  <h2>Top cụm chữ Hán bị sót nhiều nhất</h2>
+                  <p>
+                    Thêm 1 lần vào từ điển tùy biến rồi bấm <b>Dịch lại toàn bộ mục lỗi</b> là sạch hàng loạt truyện.
+                  </p>
+                </div>
+              </div>
               <div className="ht-table-wrap">
                 <table className="ht-table">
                   <thead>
@@ -453,18 +545,14 @@ export function TranslationPanel() {
                   <tbody>
                     {audit.top_missing.map((m) => (
                       <tr key={m.token}>
-                        <td style={{ fontSize: 15, fontWeight: 600 }}>
-                          {m.token}
-                        </td>
+                        <td style={{ fontSize: 15, fontWeight: 600 }}>{m.token}</td>
                         <td>{format(m.count)}</td>
-                        <td style={{ color: "#15803d" }}>{m.suggested}</td>
-                        <td style={{ fontSize: 13, color: "#4b5563" }}>
-                          {m.sample}
-                        </td>
+                        <td style={{ color: "#15803d", fontWeight: 500 }}>{m.suggested}</td>
+                        <td style={{ fontSize: 13, color: "#4b5563" }}>{m.sample}</td>
                         <td>
                           <button
                             type="button"
-                            className="ht-btn ht-btn-ghost"
+                            style={ghostBtnStyle}
                             onClick={() => quickAddToken(m.token, m.suggested)}
                           >
                             + Thêm nghĩa
@@ -475,26 +563,225 @@ export function TranslationPanel() {
                   </tbody>
                 </table>
               </div>
-            </div>
+            </section>
           )}
         </>
       )}
 
-      {/* TAB 2: DICTIONARY OVERRIDES */}
+      {/* TAB 2: CHAPTER CONTENT AUDIT & R2 FIXER */}
+      {sub === "chapters" && (
+        <>
+          <section className="ht-card ht-sys-card" style={{ marginBottom: 16 }}>
+            <div className="ht-sys-head" style={{ marginBottom: 14 }}>
+              <div>
+                <h2>Quét &amp; Sửa lỗi nội dung chương trực tiếp trên R2</h2>
+                <p>
+                  Đọc thẳng các gói 100 chương từ Cloudflare R2 để phát hiện chữ Hán sót, lỗi {"{a:b}"}, dính chữ và sửa sạch chỉ trong 1–2 giây.
+                </p>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
+              <select
+                className="ht-select"
+                style={{ minWidth: 320, padding: "8px 12px", borderRadius: 10, border: "1px solid #ded8cc" }}
+                value={selectedStoryId}
+                onChange={(e) => {
+                  const sid = Number(e.target.value);
+                  setSelectedStoryId(sid);
+                  if (sid > 0) void handleAuditStory(sid);
+                }}
+              >
+                {stories.length === 0 && <option value={0}>Chưa có truyện nào trong thư viện</option>}
+                {stories.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    #{s.id} · {s.title}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                style={ghostBtnStyle}
+                disabled={busy === "audit-story" || !selectedStoryId}
+                onClick={() => void handleAuditStory(selectedStoryId)}
+              >
+                {busy === "audit-story" ? "Đang quét R2…" : "🔍 Quét lỗi nội dung"}
+              </button>
+
+              <button
+                type="button"
+                style={primaryBtnStyle}
+                disabled={!!busy || !selectedStoryId}
+                onClick={() => void handleFixStoryChapters(false)}
+              >
+                {busy === "fix-story"
+                  ? "Đang sửa & ghi R2…"
+                  : "✨ Tự động sửa sạch lỗi trên R2"}
+              </button>
+            </div>
+
+            {/* Bulk Find & Replace on story chapters */}
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 12,
+                background: "#f7f5f0",
+                border: "1px solid #e6e0d4",
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr auto",
+                gap: 10,
+                alignItems: "center",
+              }}
+            >
+              <input
+                className="ht-input"
+                style={{ padding: "8px 12px", borderRadius: 10, border: "1px solid #ded8cc", background: "#fff" }}
+                placeholder="Tìm cụm tiếng Việt dịch chưa hay (vd: Thiên cơ cái dù, Lá sửa)"
+                value={findStr}
+                onChange={(e) => setFindStr(e.target.value)}
+              />
+              <input
+                className="ht-input"
+                style={{ padding: "8px 12px", borderRadius: 10, border: "1px solid #ded8cc", background: "#fff" }}
+                placeholder="Thay bằng cụm chuẩn (vd: Thiên Cơ Tán, Diệp Tu)"
+                value={replaceStr}
+                onChange={(e) => setReplaceStr(e.target.value)}
+              />
+              <button
+                type="button"
+                style={primaryBtnStyle}
+                disabled={!!busy || !selectedStoryId || !findStr.trim()}
+                onClick={() => void handleFixStoryChapters(true)}
+              >
+                {busy === "replace-story" ? "Đang thay thế…" : "↻ Thay thế toàn truyện (R2)"}
+              </button>
+            </div>
+          </section>
+
+          {storyAudit && (
+            <>
+              <div className="ht-kpi-grid" style={{ marginBottom: 16 }}>
+                <div className="ht-kpi">
+                  <span>Tổng số chương</span>
+                  <strong>{format(storyAudit.total_chapters)}</strong>
+                  <small>{storyAudit.story_title}</small>
+                </div>
+                <div className="ht-kpi">
+                  <span>Chương sót chữ Hán</span>
+                  <strong style={{ color: storyAudit.cjk_chapters > 0 ? "#b45309" : "#15803d" }}>
+                    {format(storyAudit.cjk_chapters)}
+                  </strong>
+                  <small>Có thể dịch nốt bằng 1 click</small>
+                </div>
+                <div className="ht-kpi">
+                  <span>Chương lỗi {"{a:b}"}</span>
+                  <strong style={{ color: storyAudit.brace_chapters > 0 ? "#b91c1c" : "#15803d" }}>
+                    {format(storyAudit.brace_chapters)}
+                  </strong>
+                  <small>Vd: {"{vì:là}"}, {"{làm:lúc}"}</small>
+                </div>
+                <div className="ht-kpi">
+                  <span>Chương dính số–chữ</span>
+                  <strong>{format(storyAudit.spacing_chapters)}</strong>
+                  <small>Tự động tách khoảng trắng chuẩn</small>
+                </div>
+              </div>
+
+              {storyAudit.top_missing.length > 0 && (
+                <section className="ht-card ht-sys-card" style={{ marginBottom: 16 }}>
+                  <div className="ht-sys-head" style={{ marginBottom: 10 }}>
+                    <div>
+                      <h2>Chữ Hán sót nhiều nhất trong nội dung truyện</h2>
+                      <p>Thêm vào Glossary riêng của truyện này rồi bấm <b>Tự động sửa sạch lỗi trên R2</b>.</p>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {storyAudit.top_missing.map((m) => (
+                      <button
+                        key={m.token}
+                        type="button"
+                        style={ghostBtnStyle}
+                        onClick={() => quickAddToken(m.token, m.suggested, storyAudit.story_id)}
+                      >
+                        <b>{m.token}</b> ({format(m.count)}) → {m.suggested}
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              <section className="ht-card ht-sys-card">
+                <div className="ht-sys-head" style={{ marginBottom: 12 }}>
+                  <div>
+                    <h2>Danh sách chương phát hiện lỗi (tối đa 30 mẫu)</h2>
+                    <p>Bấm vào số chương để mở trực tiếp trang đọc kiểm tra.</p>
+                  </div>
+                </div>
+                {storyAudit.samples.length === 0 ? (
+                  <p style={{ color: "#15803d", fontWeight: 600 }}>
+                    ✓ Toàn bộ {format(storyAudit.total_chapters)} chương của truyện này đều sạch lỗi!
+                  </p>
+                ) : (
+                  <div className="ht-table-wrap">
+                    <table className="ht-table">
+                      <thead>
+                        <tr>
+                          <th>Chương</th>
+                          <th>Tên chương &amp; Trích đoạn lỗi</th>
+                          <th>Loại lỗi</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {storyAudit.samples.map((ch) => (
+                          <tr key={ch.sequence}>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              <a
+                                href={`/truyen/${storyAudit.story_id}/chuong/${ch.sequence}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                style={{ fontWeight: 600, color: "#2f6f5e" }}
+                              >
+                                Ch. {ch.sequence} ↗
+                              </a>
+                            </td>
+                            <td>
+                              <div style={{ fontWeight: 500 }}>{ch.title}</div>
+                              <div style={{ fontSize: 12.5, color: "#6b7280", marginTop: 2 }}>
+                                {ch.snippet}
+                              </div>
+                            </td>
+                            <td style={{ whiteSpace: "nowrap" }}>
+                              {ch.issues.map((iss) => (
+                                <span
+                                  key={iss}
+                                  className="ht-badge"
+                                  style={{ marginRight: 4, background: "#fef2f2", color: "#b91c1c" }}
+                                >
+                                  {iss}
+                                </span>
+                              ))}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+        </>
+      )}
+
+      {/* TAB 3: DICTIONARY OVERRIDES */}
       {sub === "dict" && (
-        <div className="ht-card">
-          <div
-            style={{
-              display: "flex",
-              gap: 12,
-              flexWrap: "wrap",
-              alignItems: "center",
-              marginBottom: 16,
-            }}
-          >
+        <section className="ht-card ht-sys-card">
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
             <label style={{ fontSize: 13, fontWeight: 600 }}>Phạm vi:</label>
             <select
               className="ht-select"
+              style={{ padding: "8px 12px", borderRadius: 10, border: "1px solid #ded8cc" }}
               value={scopeStory}
               onChange={(e) => setScopeStory(Number(e.target.value))}
             >
@@ -508,7 +795,7 @@ export function TranslationPanel() {
             {scopeStory > 0 && (
               <button
                 type="button"
-                className="ht-btn ht-btn-ghost"
+                style={ghostBtnStyle}
                 disabled={busy === "retranslate-story"}
                 onClick={() => void handleRetranslateStory(scopeStory)}
               >
@@ -523,37 +810,35 @@ export function TranslationPanel() {
             onSubmit={handleSaveDict}
             style={{
               display: "grid",
-              gridTemplateColumns: "1fr 1fr 140px auto",
+              gridTemplateColumns: "1fr 1fr 150px auto",
               gap: 10,
               marginBottom: 16,
               alignItems: "center",
             }}
           >
             <input
-              className="ht-input"
+              style={{ padding: "8px 12px", borderRadius: 10, border: "1px solid #ded8cc" }}
               placeholder="Tiếng Trung (vd: 宝可梦, 千机伞, 我靠)"
               value={srcInput}
               onChange={(e) => setSrcInput(e.target.value)}
             />
             <input
-              className="ht-input"
+              style={{ padding: "8px 12px", borderRadius: 10, border: "1px solid #ded8cc" }}
               placeholder="Nghĩa tiếng Việt (vd: Pokémon, Thiên Cơ Tán, Ta dựa vào)"
               value={dstInput}
               onChange={(e) => setDstInput(e.target.value)}
             />
             <select
-              className="ht-select"
+              style={{ padding: "8px 12px", borderRadius: 10, border: "1px solid #ded8cc" }}
               value={kindInput}
-              onChange={(e) =>
-                setKindInput(e.target.value === "phrase" ? "phrase" : "name")
-              }
+              onChange={(e) => setKindInput(e.target.value === "phrase" ? "phrase" : "name")}
             >
               <option value="name">Tên riêng (Names)</option>
               <option value="phrase">Cụm từ (Phrase)</option>
             </select>
             <button
               type="submit"
-              className="ht-btn ht-btn-primary"
+              style={primaryBtnStyle}
               disabled={busy === "save-dict" || !srcInput.trim() || !dstInput.trim()}
             >
               {busy === "save-dict" ? "Đang lưu…" : "+ Lưu & Áp dụng ngay"}
@@ -562,8 +847,7 @@ export function TranslationPanel() {
 
           <div style={{ marginBottom: 12 }}>
             <input
-              className="ht-input"
-              style={{ maxWidth: 340 }}
+              style={{ maxWidth: 340, width: "100%", padding: "8px 12px", borderRadius: 10, border: "1px solid #ded8cc" }}
               placeholder="Lọc trong từ điển tùy biến…"
               value={dictQuery}
               onChange={(e) => setDictQuery(e.target.value)}
@@ -571,7 +855,7 @@ export function TranslationPanel() {
           </div>
 
           {dictItems.length === 0 ? (
-            <p style={{ color: "#6b7280", fontSize: 13 }}>
+            <p className="ht-muted">
               Chưa có mục từ điển tùy biến nào trong phạm vi này. Thêm ở ô bên trên — có hiệu lực tức thì không cần khởi động lại máy chủ.
             </p>
           ) : (
@@ -589,9 +873,7 @@ export function TranslationPanel() {
                   {dictItems.map((it) => (
                     <tr key={it.id}>
                       <td style={{ fontWeight: 600 }}>{it.source_text}</td>
-                      <td style={{ color: "#15803d", fontWeight: 500 }}>
-                        {it.target_text}
-                      </td>
+                      <td style={{ color: "#15803d", fontWeight: 500 }}>{it.target_text}</td>
                       <td>
                         <span className="ht-badge">
                           {it.kind === "phrase" ? "Cụm từ" : "Tên riêng"}
@@ -600,8 +882,7 @@ export function TranslationPanel() {
                       <td style={{ whiteSpace: "nowrap" }}>
                         <button
                           type="button"
-                          className="ht-btn ht-btn-ghost"
-                          style={{ marginRight: 6 }}
+                          style={{ ...ghostBtnStyle, marginRight: 6 }}
                           onClick={() => {
                             setSrcInput(it.source_text);
                             setDstInput(it.target_text);
@@ -612,7 +893,7 @@ export function TranslationPanel() {
                         </button>
                         <button
                           type="button"
-                          className="ht-btn ht-btn-ghost"
+                          style={ghostBtnStyle}
                           disabled={busy === `del-${it.id}`}
                           onClick={() => void handleDeleteDict(it.id)}
                         >
@@ -625,19 +906,18 @@ export function TranslationPanel() {
               </table>
             </div>
           )}
-        </div>
+        </section>
       )}
 
-      {/* TAB 3: SANDBOX */}
+      {/* TAB 4: SANDBOX */}
       {sub === "sandbox" && (
-        <div className="ht-card">
+        <section className="ht-card ht-sys-card">
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
             {SAMPLES.map((s) => (
               <button
                 key={s}
                 type="button"
-                className="ht-btn ht-btn-ghost"
-                style={{ fontSize: 12 }}
+                style={{ ...ghostBtnStyle, fontSize: 12, padding: "6px 10px" }}
                 onClick={() => {
                   setTestText(s);
                   void runSandbox(s, testStory);
@@ -648,28 +928,28 @@ export function TranslationPanel() {
             ))}
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: 16,
-            }}
-          >
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
             <div>
               <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
                 Văn bản gốc tiếng Trung
               </label>
               <textarea
-                className="ht-input"
                 rows={7}
-                style={{ width: "100%", fontFamily: "inherit" }}
+                style={{
+                  width: "100%",
+                  padding: 12,
+                  borderRadius: 10,
+                  border: "1px solid #ded8cc",
+                  fontFamily: "inherit",
+                  fontSize: 14,
+                }}
                 value={testText}
                 onChange={(e) => setTestText(e.target.value)}
                 placeholder="Dán tiêu đề hoặc đoạn văn tiếng Trung để kiểm tra bản dịch…"
               />
               <div style={{ display: "flex", gap: 10, marginTop: 10, alignItems: "center" }}>
                 <select
-                  className="ht-select"
+                  style={{ padding: "8px 12px", borderRadius: 10, border: "1px solid #ded8cc" }}
                   value={testStory}
                   onChange={(e) => setTestStory(Number(e.target.value))}
                 >
@@ -682,7 +962,7 @@ export function TranslationPanel() {
                 </select>
                 <button
                   type="button"
-                  className="ht-btn ht-btn-primary"
+                  style={primaryBtnStyle}
                   disabled={busy === "test"}
                   onClick={() => void runSandbox()}
                 >
@@ -697,11 +977,11 @@ export function TranslationPanel() {
               </label>
               <div
                 style={{
-                  minHeight: 158,
+                  minHeight: 164,
                   padding: 14,
                   borderRadius: 10,
-                  background: "#f8faf9",
-                  border: "1px solid #e2e8e5",
+                  background: "#f7f5f0",
+                  border: "1px solid #e6e0d4",
                   whiteSpace: "pre-wrap",
                   lineHeight: 1.65,
                 }}
@@ -711,10 +991,7 @@ export function TranslationPanel() {
               {testRes && (
                 <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
                   {testRes.issues.length === 0 ? (
-                    <span
-                      className="ht-badge"
-                      style={{ background: "#dcfce7", color: "#15803d" }}
-                    >
+                    <span className="ht-badge" style={{ background: "#dcfce7", color: "#15803d" }}>
                       ✓ Sạch lỗi (không sót chữ Hán, không rác cú pháp)
                     </span>
                   ) : (
@@ -737,28 +1014,17 @@ export function TranslationPanel() {
               )}
             </div>
           </div>
-        </div>
+        </section>
       )}
 
-      {/* TAB 4: AI POLISH ROADMAP (PLACEHOLDER) */}
+      {/* TAB 5: AI POLISH ROADMAP (PLACEHOLDER) */}
       {sub === "ai" && (
-        <div className="ht-card">
-          <div
-            style={{
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              marginBottom: 12,
-              flexWrap: "wrap",
-              gap: 8,
-            }}
-          >
+        <section className="ht-card ht-sys-card">
+          <div className="ht-sys-head" style={{ marginBottom: 14 }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: 17 }}>
-                Tầng 2 · Biên tập mượt bằng AI (LLM Polish)
-              </h2>
-              <p style={{ margin: "4px 0 0", fontSize: 13, color: "#6b7280" }}>
-                Kết hợp văn bản gốc + bản VietPhrase + Glossary tên riêng của truyện để biên tập văn phong tiểu thuyết Việt mượt mà (đặc biệt tối ưu cho Truyện Audio).
+              <h2>Tầng 2 · Biên tập mượt bằng AI (LLM Polish)</h2>
+              <p>
+                Kết hợp văn bản gốc + bản VietPhrase + Glossary tên riêng của truyện để biên tập văn phong tiểu thuyết Việt mượt mà (tối ưu cho Truyện Audio).
               </p>
             </div>
             <span
@@ -774,28 +1040,19 @@ export function TranslationPanel() {
             </span>
           </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
-              gap: 12,
-              opacity: 0.65,
-              pointerEvents: "none",
-              marginTop: 16,
-            }}
-          >
-            <div className="ht-stat">
+          <div className="ht-kpi-grid" style={{ opacity: 0.65, pointerEvents: "none" }}>
+            <div className="ht-kpi">
               <span>Nhà cung cấp AI</span>
-              <strong>Gemini Flash / DeepSeek</strong>
-              <small>Chưa kích hoạt · sẽ hỗ trợ API key tùy chọn</small>
+              <strong>Gemini / DeepSeek</strong>
+              <small>Chưa kích hoạt · hỗ trợ API key tùy chọn</small>
             </div>
-            <div className="ht-stat">
+            <div className="ht-kpi">
               <span>Phạm vi áp dụng</span>
-              <strong>Theo yêu cầu (On-demand)</strong>
+              <strong>Theo yêu cầu</strong>
               <small>Ưu tiên tiêu đề, mô tả &amp; truyện Audio nổi bật</small>
             </div>
-            <div className="ht-stat">
-              <span>Giữ nhất quán tên riêng</span>
+            <div className="ht-kpi">
+              <span>Nhất quán tên riêng</span>
               <strong>Tự động nạp Glossary</strong>
               <small>Đọc từ điển riêng của truyện để không lệch tên</small>
             </div>
@@ -806,16 +1063,16 @@ export function TranslationPanel() {
               marginTop: 16,
               padding: 14,
               borderRadius: 10,
-              background: "#f8faf9",
+              background: "#f7f5f0",
               border: "1px dashed #cbd5e1",
               fontSize: 13,
               color: "#475569",
             }}
           >
-            <strong>Lộ trình Tầng 2 (chưa bật để tiết kiệm thời gian &amp; chi phí):</strong>{" "}
-            Khi sẵn sàng, chỉ cần nhập API Key tại đây để bật nút <em>“Biên tập mượt bằng AI”</em> cho từng bộ truyện hoặc từng chương nghe audio mà không cần đổi cấu trúc cơ sở dữ liệu.
+            <strong>Lộ trình Tầng 2 (tạm hoãn để tối ưu thời gian &amp; chi phí):</strong>{" "}
+            Khi sẵn sàng, chỉ cần nhập API Key tại đây để bật nút <em>“Biên tập mượt bằng AI”</em> cho từng bộ truyện hoặc chương audio.
           </div>
-        </div>
+        </section>
       )}
     </div>
   );
