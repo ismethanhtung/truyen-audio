@@ -148,8 +148,6 @@ func split(text string) ([]part, error) {
 		lines = nil
 		if body != "" {
 			parts = append(parts, part{title, body})
-		} else if title != "Mở đầu" {
-			return validation("Chương thiếu nội dung: " + title)
 		}
 		return nil
 	}

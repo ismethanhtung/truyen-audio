@@ -162,43 +162,63 @@ export function CatalogPanel({
               <option value="100">100 hàng</option>
             </select>
           </div>
-          <div className="c2-status-bar">
-            <p id="c2Message" className="c2-message" role="status">
-              {result
-                ? format(result.total) +
-                  " truyện · " +
-                  format(result.synopses?.saved || 0) +
-                  " giới thiệu"
-                : "Đang đọc danh mục…"}
-            </p>
-            {(error || (job?.stage && job.stage !== "Sẵn sàng")) && (
-              <div
-                className={
-                  "c2-alert" +
-                  (error || job?.state === "paused" || job?.failed
-                    ? " is-error"
-                    : job?.busy
-                      ? " is-running"
-                      : "")
-                }
-                role="alert"
-              >
-                <span>
-                  {error ||
-                    (job?.title ? job.title + " · " : "") + (job?.stage || "")}
-                </span>
-                {job?.state === "paused" && (
-                  <button
-                    type="button"
-                    className="c2-alert-btn"
-                    onClick={() => void command("resume", {})}
+          {(() => {
+            const latestFail = job?.items?.find((x) => x.outcome === "failed");
+            const latestSaved = job?.items?.find(
+              (x) => x.outcome === "saved" || x.outcome === "review",
+            );
+            const hasErr =
+              !!error || job?.state === "paused" || (!!latestFail && !job?.busy && (job?.failed || 0) > 0);
+            const alertText = error
+              ? error
+              : job?.busy
+                ? (job.title ? job.title + " · " : "") + (job.stage || "Đang nhập…")
+                : hasErr && latestFail
+                  ? `Lỗi nhập ${latestFail.source_id}: ${latestFail.note || job?.stage || "Không rõ nguyên nhân"}`
+                  : hasErr
+                    ? job?.stage || "Đã xảy ra lỗi"
+                    : latestSaved && job?.state === "finished"
+                      ? `Đã nhập xong: ${latestSaved.title} (${format(latestSaved.chapters)} chương)`
+                      : job?.stage && job.stage !== "Sẵn sàng"
+                        ? job.stage
+                        : "";
+            return (
+              <div className="c2-status-bar">
+                <p id="c2Message" className="c2-message" role="status">
+                  {result
+                    ? format(result.total) +
+                      " truyện · " +
+                      format(result.synopses?.saved || 0) +
+                      " giới thiệu"
+                    : "Đang đọc danh mục…"}
+                </p>
+                {alertText && (
+                  <div
+                    className={
+                      "c2-alert" +
+                      (hasErr
+                        ? " is-error"
+                        : job?.busy
+                          ? " is-running"
+                          : "")
+                    }
+                    role="alert"
                   >
-                    Thử lại
-                  </button>
+                    <span>{alertText}</span>
+                    {job?.state === "paused" && (
+                      <button
+                        type="button"
+                        className="c2-alert-btn"
+                        onClick={() => void command("resume", {})}
+                      >
+                        Thử lại
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-          </div>
+            );
+          })()}
           <div
             className="c2-scroller"
             tabIndex={0}
