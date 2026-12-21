@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 )
 
@@ -308,6 +310,32 @@ func insertBook(ctx context.Context, db *sql.DB, in *input, list []part, origin 
 	}
 	t := now()
 	exec("UPDATE stories SET original_title=?,original_author=?,genre=?,description=?,language=?,status=?,tags=?,cover_hash=?,created_at=?,updated_at=? WHERE id=?", clean(in.OriginalTitle, 300), clean(in.OriginalAuthor, 200), clean(in.Genre, 100), clean(in.Description, 15000), clean(in.Language, 24), clean(in.Status, 40), clean(in.Tags, 500), img, t, t, id)
+	// If Cloudflare R2 is configured, upload compressed chapter bodies to R2 concurrently
+	// and store NULL in MySQL chapters.body to keep the database lightweight.
+	if r2 != nil && e == nil && len(list) > 0 {
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, 8)
+		errCh := make(chan error, len(list))
+		for i, p := range list {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(seq int, body string) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				if err := r2.PutChapter(ctx, id, seq, body); err != nil {
+					errCh <- err
+				}
+			}(i+1, p.body)
+		}
+		wg.Wait()
+		close(errCh)
+		for err := range errCh {
+			if err != nil {
+				e = err
+				break
+			}
+		}
+	}
 	const batchSize = 400
 	for start := 0; start < len(list) && e == nil; start += batchSize {
 		end := min(len(list), start+batchSize)
@@ -323,8 +351,12 @@ func insertBook(ctx context.Context, db *sql.DB, in *input, list []part, origin 
 			encoder := json.NewEncoder(&b)
 			encoder.SetEscapeHTML(false)
 			encoder.Encode([]string{p.title, p.body})
+			var dbBody any = p.body
+			if r2 != nil {
+				dbBody = nil
+			}
 			placeholders = append(placeholders, "(?,?,?,?,?,'Toàn văn','ok',?,?,?)")
-			args = append(args, fmt.Sprintf("s%dc%d", id, i+1), id, i+1, p.title, p.body, digest(bytes.TrimSpace(b.Bytes())), num, utf8.RuneCountInString(p.body))
+			args = append(args, fmt.Sprintf("s%dc%d", id, i+1), id, i+1, p.title, dbBody, digest(bytes.TrimSpace(b.Bytes())), num, utf8.RuneCountInString(p.body))
 		}
 		exec("INSERT INTO chapters(id,story_id,seq,title,body,kind,quality,source_hash,source_number,chars) VALUES"+strings.Join(placeholders, ","), args...)
 	}
@@ -338,6 +370,18 @@ func insertBook(ctx context.Context, db *sql.DB, in *input, list []part, origin 
 }
 
 func deleteBook(ctx context.Context, db *sql.DB, id int) error {
+	var seqs []int
+	if r2 != nil {
+		if rs, err := db.QueryContext(ctx, "SELECT seq FROM chapters WHERE story_id=?", id); err == nil {
+			for rs.Next() {
+				var s int
+				if rs.Scan(&s) == nil {
+					seqs = append(seqs, s)
+				}
+			}
+			rs.Close()
+		}
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -362,7 +406,19 @@ func deleteBook(ctx context.Context, db *sql.DB, id int) error {
 		UNION SELECT asset FROM chapter_audio
 		UNION SELECT content_hash FROM source_catalog WHERE content_hash IS NOT NULL
 	)`)
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if r2 != nil && len(seqs) > 0 {
+		go func(storyID int64, list []int) {
+			bg, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			for _, s := range list {
+				_ = r2.DeleteChapter(bg, storyID, s)
+			}
+		}(int64(id), seqs)
+	}
+	return nil
 }
 
 func deleteUser(ctx context.Context, db *sql.DB, id int) error {

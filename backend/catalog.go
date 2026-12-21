@@ -138,8 +138,19 @@ func book(ctx context.Context, db *sql.DB, path string, vietnamese bool) (any, e
 		chapter := list[0]
 		if chapter["quality"] != "ok" {
 			chapter["body"] = ""
-		} else if vietnamese && (hasHan(chapter["title"]) || hasHan(chapter["body"])) {
-			return translate(ctx, db, chapter)
+		} else {
+			if str(chapter["body"]) == "" && r2 != nil {
+				sid, _ := strconv.ParseInt(match[1], 10, 64)
+				sq, _ := strconv.Atoi(match[2])
+				if body, rerr := r2.GetChapter(ctx, sid, sq); rerr == nil {
+					chapter["body"] = body
+				} else if rerr != sql.ErrNoRows {
+					return nil, rerr
+				}
+			}
+			if vietnamese && (hasHan(chapter["title"]) || hasHan(chapter["body"])) {
+				return translate(ctx, db, chapter)
+			}
 		}
 		return chapter, nil
 	}

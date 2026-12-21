@@ -78,9 +78,14 @@ func database() (*sql.DB, error) {
 
 func run() error {
 	health := flag.Bool("health", false, "probe local API")
-	syncMode := flag.String("sync", "", "catalog, legacy, synopsis or backfill")
+	syncMode := flag.String("sync", "", "catalog, legacy, synopsis, covers or backfill")
+	migrateR2 := flag.Bool("migrate-r2", false, "move existing MySQL chapter bodies to Cloudflare R2")
 	dev := flag.Bool("dev", false, "use the remote API on loopback")
 	flag.Parse()
+	r2 = initR2FromEnv()
+	if r2 != nil {
+		log.Printf("Cloudflare R2 enabled (bucket=%s)", r2.bucket)
+	}
 	if *health {
 		res, err := (&http.Client{Timeout: 4 * time.Second}).Get("http://127.0.0.1:" + env("PORT", "3080") + "/api/health")
 		if err != nil {
@@ -119,6 +124,9 @@ func run() error {
 		}
 		defer db.Close()
 		app.DB = db
+		if *migrateR2 {
+			return migrateChaptersToR2(ctx, db, r2)
+		}
 		if *syncMode != "" {
 			if *syncMode == "backfill" {
 				modes := []string{"legacy", "synopsis", "covers"}

@@ -591,6 +591,10 @@
 .c2-table .col-date { width: 88px; }
 .c2-table .col-action { width: 152px; text-align: right; }
 
+.c2-thumb {
+  overflow: hidden;
+}
+
 .c2-thumb img,
 .c2-thumb-empty {
   display: block;

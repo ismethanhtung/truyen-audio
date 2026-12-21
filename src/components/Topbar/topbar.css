@@ -78,3 +78,12 @@
   .thongtha-topbar[data-page=auth] .tt-auth-nav a:last-child{display:none}
   .thongtha-topbar[data-page=auth] .tt-brand{font-size:15px}
 }
+
+/* Crop bottom 15% WWW.TXT02.COM watermark on legacy txt80.cc cover images */
+img[src*="txt80.cc"] {
+  object-fit: cover;
+  object-position: top center;
+  clip-path: inset(0 0 14% 0);
+  transform: scale(1.17);
+  transform-origin: top center;
+}
