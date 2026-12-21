@@ -291,6 +291,7 @@ func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, e
 		return fail(e)
 	}
 	var list []part
+	var reasons []string
 	for _, a := range mirrors.Find("a[href]").EachIter() {
 		raw := safeURL(a.AttrOr("href", ""), "txt")
 		if !strings.HasSuffix(strings.ToLower(strings.Split(raw, "?")[0]), ".txt") {
@@ -300,11 +301,21 @@ func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, e
 		if err == upstreamError(429) || err == upstreamError(403) {
 			return fail(err)
 		}
-		if err != nil || len(data)*100 < meta.expected*65 {
+		if err != nil {
+			reasons = append(reasons, err.Error())
+			continue
+		}
+		if len(data)*100 < meta.expected*65 {
+			reasons = append(reasons, fmt.Sprintf("tệp nhỏ (%d/%d B)", len(data), meta.expected))
 			continue
 		}
 		text, enc, err := decode(data, "auto")
-		if err != nil || utf8.RuneCountInString(text) < 100 || regexp.MustCompile(`(?i)<html|<!doctype|<script|^\s*[\[{]\s*"`).MatchString(text[:min(1024, len(text))]) {
+		if err != nil {
+			reasons = append(reasons, "decode: "+err.Error())
+			continue
+		}
+		if utf8.RuneCountInString(text) < 100 || regexp.MustCompile(`(?i)<html|<!doctype|<script|^\s*[\[{]\s*"`).MatchString(text[:min(1024, len(text))]) {
+			reasons = append(reasons, "nội dung không phải TXT")
 			continue
 		}
 		list, err = split(text)
@@ -316,7 +327,11 @@ func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, e
 		break
 	}
 	if len(list) == 0 {
-		return fail(validation("Không lấy được TXT hợp lệ."))
+		msg := "Không lấy được TXT hợp lệ."
+		if len(reasons) > 0 {
+			msg += " (" + strings.Join(reasons, "; ") + ")"
+		}
+		return fail(validation(msg))
 	}
 	warnings := []string{}
 	if desc == "" {
