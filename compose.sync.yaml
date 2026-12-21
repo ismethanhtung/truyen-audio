@@ -3,6 +3,7 @@ services:
     image: truyen-audio-app:latest
     pull_policy: never
     command: ["/app/api", "-sync", "backfill"]
+    cpus: 0.25
     mem_limit: 256m
     stop_grace_period: 40s
     environment:

@@ -1,20 +1,19 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-docker compose config --quiet
-docker compose up -d --wait db
-docker build -t truyen-audio-app:candidate .
-docker compose run --rm --no-deps backup manual
-previous=$(docker image inspect --format '{{.Id}}' truyen-audio-app:latest 2>/dev/null || true)
-if [[ -n "$previous" ]]; then
-  docker tag "$previous" truyen-audio-app:previous
-fi
-docker tag truyen-audio-app:candidate truyen-audio-app:latest
-if ! docker compose up -d --no-deps --no-build --wait --wait-timeout 90 app; then
-  if [[ -n "$previous" ]]; then
-    docker tag "$previous" truyen-audio-app:latest
-    docker compose up -d --no-deps --no-build --wait --wait-timeout 90 app
-  fi
-  exit 1
-fi
-docker compose up -d --no-deps backup
+
+EC2_HOST="${EC2_HOST:-ec2-user@52.77.72.207}"
+EC2_KEY="${EC2_KEY:-/Users/thanhtung/Downloads/key-pair/tung-ec2.pem}"
+EC2_ARCH="${EC2_ARCH:-amd64}"
+EC2_DIR="${EC2_DIR:-~/truyen-audio}"
+
+echo "==> Cross-compiling Go backend on Mac (linux/$EC2_ARCH)..."
+(cd backend && CGO_ENABLED=0 GOOS=linux GOARCH="$EC2_ARCH" go build -trimpath -ldflags="-s -w" -o ../api .)
+
+echo "==> Uploading binary + compose config to EC2..."
+rsync -az -e "ssh -i $EC2_KEY" api Dockerfile .dockerignore compose.yaml compose.sync.yaml "$EC2_HOST:$EC2_DIR/"
+
+echo "==> Building tiny runtime image (<1s) and restarting app on EC2..."
+ssh -i "$EC2_KEY" "$EC2_HOST" "cd $EC2_DIR && docker build -t truyen-audio-app:latest . && docker compose up -d --no-deps --no-build --wait --wait-timeout 60 app"
+
+echo "==> Done! EC2 API is live."
