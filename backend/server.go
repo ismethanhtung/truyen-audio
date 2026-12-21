@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -76,6 +77,8 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch path {
 	case "/api/me", "/api/login", "/api/logout", "/api/register", "/api/google", "/api/shelf":
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.Header().Set("CDN-Cache-Control", "no-store")
 		s.account(w, r)
 		return
 	}
@@ -98,24 +101,32 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case path == "/api/stories":
+		setEdgeCache(w, 60, 300, 600)
 		result, err = stories(ctx, s.DB)
 	case path == "/api/books":
+		setEdgeCache(w, 60, 300, 600)
 		result, err = rows(ctx, s.DB, booksQuery)
-	case bookPath.MatchString(path), chapterPath.MatchString(path):
+	case chapterPath.MatchString(path):
+		setEdgeCache(w, 300, 3600, 86400)
+		result, err = book(ctx, s.DB, path, vi)
+	case bookPath.MatchString(path):
+		setEdgeCache(w, 60, 300, 600)
 		result, err = book(ctx, s.DB, path, vi)
 	case path == "/api/library", sourcePath.MatchString(path):
-		w.Header().Set("Cache-Control", "public, max-age=30, s-maxage=60")
+		setEdgeCache(w, 30, 120, 300)
 		if path == "/api/library" {
 			result, err = library(ctx, s.DB, r.URL.Query())
 		} else {
 			result, err = sourceBook(ctx, s.DB, strings.TrimPrefix(path, "/api/library/"))
 		}
 	case audioPath.MatchString(path):
+		setEdgeCache(w, 86400, 604800, 86400)
 		err = audio(ctx, s.DB, w, r, audioPath.FindStringSubmatch(path)[1])
 		if err == nil {
 			return
 		}
 	case coverPath.MatchString(path):
+		setEdgeCache(w, 86400, 604800, 86400)
 		err = cover(ctx, s.DB, w, coverPath.FindStringSubmatch(path)[1])
 		if err == nil {
 			return
@@ -143,6 +154,11 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	jsonResponse(w, 200, result)
+}
+
+func setEdgeCache(w http.ResponseWriter, browserSec, edgeSec, swrSec int) {
+	w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d, s-maxage=%d, stale-while-revalidate=%d", browserSec, edgeSec, swrSec))
+	w.Header().Set("CDN-Cache-Control", fmt.Sprintf("public, max-age=%d, stale-while-revalidate=%d", edgeSec, swrSec))
 }
 
 func jsonResponse(w http.ResponseWriter, status int, value any) {
