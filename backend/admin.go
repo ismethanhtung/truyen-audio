@@ -223,7 +223,8 @@ type validation string
 func (v validation) Error() string { return string(v) }
 func capitalize(s string) string   { return cases.Title(language.Vietnamese, cases.NoLower).String(s) }
 
-var heading = regexp.MustCompile(`(?i)^(?:(?:chương|chapter)\s+(\d+|[ivxlcdm]+)(?:$|[\s.:–—-])|第([零〇一二三四五六七八九十百千万两\d]+)[章节回])`)
+var heading = regexp.MustCompile(`(?i)^(?:(?:chương|chapter)\s+(\d+|[ivxlcdm]+)(?:$|[\s.:–—-])|第\s*([零〇一二三四五六七八九十百千万两\d]+)\s*[章节回])`)
+var falseHeading = regexp.MustCompile(`^第\s*[零〇一二三四五六七八九十百千万两\d]+\s*回合|[。”」]$`)
 var symbols = regexp.MustCompile(`[^\pL\pN]`)
 var placeholder = regexp.MustCompile(`编辑正在处理中|^[-_—*\s]+$`)
 
@@ -243,7 +244,7 @@ func split(text string) ([]part, error) {
 	}
 	for line := range strings.SplitSeq(strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
-		if utf8.RuneCountInString(trimmed) < 240 && heading.MatchString(trimmed) {
+		if utf8.RuneCountInString(trimmed) < 120 && heading.MatchString(trimmed) && !falseHeading.MatchString(trimmed) {
 			if title != "Mở đầu" && strings.TrimSpace(strings.Join(lines, "")) == "" {
 				normalized := func(s string) string { return symbols.ReplaceAllString(heading.ReplaceAllString(s, ""), "") }
 				a, b := normalized(title), normalized(trimmed)
