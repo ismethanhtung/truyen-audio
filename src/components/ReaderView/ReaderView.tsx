@@ -1,4 +1,5 @@
 import { TranslationAudit } from "./TranslationAudit";
+import { WordInspector } from "./WordInspector";
 import { base, chapterLabel } from "../../lib/api";
 import { useReader } from "./useReader";
 import type { PageProps } from "../../App";
@@ -9,6 +10,9 @@ export function ReaderView({ attributes, active }: PageProps) {
     seq,
     go,
     vi,
+    inspect,
+    setInspect,
+    reloadChapter,
     dark,
     theme,
     size,
@@ -75,16 +79,31 @@ export function ReaderView({ attributes, active }: PageProps) {
                 <div className="sub" id="sub">
                   {book?.title} · {book?.author}
                 </div>
-                <button
-                  id="convertBtn"
-                  className="translation-toggle"
-                  type="button"
-                  aria-pressed={vi}
-                  onClick={() => go(seq, !vi)}
-                  disabled={!chapter}
-                >
-                  <span>VietPhrase</span>
-                </button>
+                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                  <button
+                    id="convertBtn"
+                    className="translation-toggle"
+                    type="button"
+                    aria-pressed={vi}
+                    onClick={() => go(seq, !vi)}
+                    disabled={!chapter}
+                  >
+                    <span>VietPhrase</span>
+                  </button>
+                  {vi && (
+                    <button
+                      id="inspectBtn"
+                      className="translation-toggle"
+                      type="button"
+                      aria-pressed={inspect}
+                      onClick={() => setInspect(!inspect)}
+                      disabled={!chapter}
+                      title="Bật chế độ bấm vào từ để xem gốc Hán, Hán–Việt, đa nghĩa và sửa Name"
+                    >
+                      <span>{inspect ? "Tra từ: Bật" : "Tra từ"}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
             <audio
@@ -107,7 +126,14 @@ export function ReaderView({ attributes, active }: PageProps) {
               aria-busy={!chapter}
             >
               {chapter &&
-                (chapter.body ? (
+                (inspect && chapter.tokens && chapter.tokens.length > 0 ? (
+                  <WordInspector
+                    storyId={story}
+                    tokens={chapter.tokens}
+                    onSaved={reloadChapter}
+                    report={report}
+                  />
+                ) : chapter.body ? (
                   chapter.body
                     .split(/\n+/)
                     .filter((p) => p.trim())

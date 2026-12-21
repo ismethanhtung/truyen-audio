@@ -126,7 +126,7 @@ func cover(ctx context.Context, db *sql.DB, w http.ResponseWriter, id string) er
 	return nil
 }
 
-func book(ctx context.Context, db *sql.DB, path string, vietnamese bool) (any, error) {
+func book(ctx context.Context, db *sql.DB, path string, vietnamese, withTokens bool) (any, error) {
 	if match := chapterPath.FindStringSubmatch(path); match != nil {
 		list, err := rows(ctx, db, `SELECT id AS page,seq AS id,title,body,active_audio AS audio,quality,source_hash
  FROM chapters WHERE story_id=? AND seq=? AND published=1`, match[1], match[2])
@@ -149,8 +149,15 @@ func book(ctx context.Context, db *sql.DB, path string, vietnamese bool) (any, e
 					return nil, rerr
 				}
 			}
-			if vietnamese && (hasHan(chapter["title"]) || hasHan(chapter["body"])) {
-				return translate(ctx, db, sid, chapter)
+			rawBody := str(chapter["body"])
+			if vietnamese && (hasHan(chapter["title"]) || hasHan(rawBody)) {
+				res, err := translate(ctx, db, sid, chapter)
+				if err == nil && withTokens && hasHan(rawBody) {
+					if obj, ok := res.(object); ok {
+						obj["tokens"] = tokenizeWithStory(rawBody, sid)
+					}
+				}
+				return res, err
 			}
 			if vietnamese {
 				if t := str(chapter["title"]); strings.Contains(t, "{") {

@@ -8,6 +8,7 @@ export type Chapter = {
   quality?: string;
   source_number?: string;
   engine?: string;
+  tokens?: [string, string][][];
 };
 export type Book = {
   id: number | string;

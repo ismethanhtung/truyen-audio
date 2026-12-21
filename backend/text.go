@@ -103,6 +103,7 @@ type flatDict struct {
 	data      []byte
 	entries   []dictEntry
 	blacklist []string
+	hanviet   map[rune]string
 }
 
 func (d *flatDict) Len() int {
@@ -112,7 +113,7 @@ func (d *flatDict) Len() int {
 	return len(d.entries)
 }
 
-func (d *flatDict) Lookup(key string) (string, bool) {
+func (d *flatDict) lookupRaw(key string) (string, bool) {
 	if d == nil || len(d.entries) == 0 {
 		return "", false
 	}
@@ -132,6 +133,42 @@ func (d *flatDict) Lookup(key string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func (d *flatDict) Lookup(key string) (string, bool) {
+	raw, ok := d.lookupRaw(key)
+	if !ok {
+		return "", false
+	}
+	if i := strings.IndexByte(raw, '/'); i >= 0 {
+		return raw[:i], true
+	}
+	return raw, true
+}
+
+func (d *flatDict) LookupAll(key string) []string {
+	raw, ok := d.lookupRaw(key)
+	if !ok || raw == "" {
+		return nil
+	}
+	return strings.Split(raw, "/")
+}
+
+func (d *flatDict) HanViet(zh string) (string, string) {
+	if d == nil || len(d.hanviet) == 0 {
+		return "", ""
+	}
+	var parts []string
+	for _, r := range zh {
+		if v, ok := d.hanviet[r]; ok && v != "" {
+			parts = append(parts, v)
+		}
+	}
+	lower := strings.Join(parts, " ")
+	if lower == "" {
+		return "", ""
+	}
+	return lower, capitalize(lower)
 }
 
 var dictionary = sync.OnceValues(func() (*flatDict, error) {
@@ -180,7 +217,23 @@ var dictionary = sync.OnceValues(func() (*flatDict, error) {
 			bl = append(bl, t)
 		}
 	}
-	return &flatDict{data: raw, entries: entries, blacklist: bl}, nil
+	hv := make(map[rune]string, 17000)
+	if hRaw, hErr := os.ReadFile(dictRoot + "/HanViet.txt"); hErr == nil {
+		for _, line := range strings.Split(strings.ReplaceAll(string(hRaw), "\r\n", "\n"), "\n") {
+			k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+			if !ok || k == "" || v == "" {
+				continue
+			}
+			rs := []rune(strings.TrimSpace(k))
+			if len(rs) == 1 {
+				if idx := strings.IndexAny(v, "/|"); idx > 0 {
+					v = v[:idx]
+				}
+				hv[rs[0]] = strings.TrimSpace(v)
+			}
+		}
+	}
+	return &flatDict{data: raw, entries: entries, blacklist: bl, hanviet: hv}, nil
 })
 
 var (
@@ -402,4 +455,184 @@ func translate(ctx context.Context, db *sql.DB, storyID int, c object) (any, err
 	c["engine"] = engine
 	c["version"] = version
 	return c, err
+}
+
+func capFirstRune(s string) string {
+	rs := []rune(s)
+	for i, r := range rs {
+		if unicode.IsLetter(r) {
+			rs[i] = unicode.ToUpper(r)
+			return string(rs)
+		}
+	}
+	return s
+}
+
+// tokenizeWithStory returns aligned [vi, zh] token pairs per paragraph for interactive word lookup.
+func tokenizeWithStory(text string, storyID int) [][][2]string {
+	dict, e := dictionary()
+	if e != nil {
+		return nil
+	}
+	for _, b := range dict.blacklist {
+		if strings.Contains(text, b) {
+			text = strings.ReplaceAll(text, b, "")
+		}
+	}
+	dictOverridesMu.RLock()
+	gOv := globalOverrides
+	var sOv map[string]string
+	if storyID > 0 {
+		sOv = storyOverrides[storyID]
+	}
+	dictOverridesMu.RUnlock()
+
+	rawParas := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
+	var paragraphs [][][2]string
+	for _, p := range rawParas {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		runes := []rune(p)
+		var toks [][2]string
+		upper := true
+		for i := 0; i < len(runes); {
+			c := runes[i]
+			if v, ok := punctuation[c]; ok {
+				toks = append(toks, [2]string{strings.TrimSpace(v), ""})
+				if strings.ContainsRune(".!?…“‘", []rune(strings.TrimSpace(v))[0]) {
+					upper = true
+				}
+				i++
+				continue
+			}
+			if c >= 0x3400 || unicode.IsDigit(c) {
+				matched := false
+				maxJ := min(i+16, len(runes))
+				if len(sOv) > 0 {
+					for j := maxJ; j > i; j-- {
+						src := string(runes[i:j])
+						if v, ok := sOv[src]; ok {
+							if upper {
+								v = capFirstRune(v)
+								upper = false
+							}
+							toks = append(toks, [2]string{v, src})
+							i = j
+							matched = true
+							break
+						}
+					}
+				}
+				if matched {
+					continue
+				}
+				if len(gOv) > 0 {
+					for j := maxJ; j > i; j-- {
+						src := string(runes[i:j])
+						if v, ok := gOv[src]; ok {
+							if upper {
+								v = capFirstRune(v)
+								upper = false
+							}
+							toks = append(toks, [2]string{v, src})
+							i = j
+							matched = true
+							break
+						}
+					}
+				}
+				if matched {
+					continue
+				}
+				minJ := i
+				if unicode.IsDigit(c) {
+					minJ = i + 1
+				}
+				for j := maxJ; j > minJ; j-- {
+					src := string(runes[i:j])
+					if v, ok := dict.Lookup(src); ok {
+						if v != "" {
+							if upper {
+								v = capFirstRune(v)
+								upper = false
+							}
+							toks = append(toks, [2]string{v, src})
+						}
+						i = j
+						matched = true
+						break
+					}
+				}
+				if matched {
+					continue
+				}
+			}
+			// Consume contiguous non-Han ASCII/punctuation chunk
+			start := i
+			i++
+			for i < len(runes) && runes[i] < 0x3400 && punctuation[runes[i]] == "" {
+				i++
+			}
+			chunk := strings.TrimSpace(string(runes[start:i]))
+			if chunk != "" {
+				if upper {
+					chunk = capFirstRune(chunk)
+					upper = false
+				}
+				if strings.ContainsAny(chunk, ".!?…") {
+					upper = true
+				}
+				toks = append(toks, [2]string{chunk, ""})
+			}
+		}
+		if len(toks) > 0 {
+			paragraphs = append(paragraphs, toks)
+		}
+	}
+	return paragraphs
+}
+
+func lookupWord(zh string, storyID int) object {
+	zh = strings.TrimSpace(zh)
+	if zh == "" {
+		return object{"zh": "", "hv": "", "HV": "", "meanings": []string{}, "override": ""}
+	}
+	dict, _ := dictionary()
+	hv, hvTitle := dict.HanViet(zh)
+	meanings := dict.LookupAll(zh)
+	if meanings == nil {
+		meanings = []string{}
+	}
+	// Also include live converted phrase if multi-word combination has no single exact entry
+	if len(meanings) == 0 {
+		if conv := strings.TrimSpace(convertWithStory(zh, storyID)); conv != "" {
+			meanings = []string{conv}
+		}
+	}
+	dictOverridesMu.RLock()
+	ov := ""
+	ovScope := ""
+	if storyID > 0 && storyOverrides[storyID] != nil {
+		if v, ok := storyOverrides[storyID][zh]; ok {
+			ov = v
+			ovScope = "story"
+		}
+	}
+	if ov == "" {
+		if v, ok := globalOverrides[zh]; ok {
+			ov = v
+			ovScope = "global"
+		}
+	}
+	dictOverridesMu.RUnlock()
+	return object{
+		"zh":             zh,
+		"hv":             hv,
+		"HV":             hvTitle,
+		"meanings":       meanings,
+		"override":       ov,
+		"override_scope": ovScope,
+	}
 }

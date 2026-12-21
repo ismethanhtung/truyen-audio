@@ -87,6 +87,7 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vi := r.URL.Query().Get("lang") == "vi"
+	withTokens := r.URL.Query().Get("tokens") == "1"
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	var err error
@@ -106,12 +107,22 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/api/books":
 		setEdgeCache(w, 60, 300, 600)
 		result, err = rows(ctx, s.DB, booksQuery)
+	case path == "/api/dict/lookup":
+		w.Header().Set("Cache-Control", "no-store")
+		q := strings.TrimSpace(r.URL.Query().Get("q"))
+		var sid int
+		fmt.Sscanf(r.URL.Query().Get("story"), "%d", &sid)
+		result = lookupWord(q, sid)
 	case chapterPath.MatchString(path):
-		setEdgeCache(w, 300, 3600, 86400)
-		result, err = book(ctx, s.DB, path, vi)
+		if withTokens {
+			w.Header().Set("Cache-Control", "no-store")
+		} else {
+			setEdgeCache(w, 300, 3600, 86400)
+		}
+		result, err = book(ctx, s.DB, path, vi, withTokens)
 	case bookPath.MatchString(path):
 		setEdgeCache(w, 60, 300, 600)
-		result, err = book(ctx, s.DB, path, vi)
+		result, err = book(ctx, s.DB, path, vi, false)
 	case path == "/api/library", sourcePath.MatchString(path):
 		setEdgeCache(w, 30, 120, 300)
 		if path == "/api/library" {

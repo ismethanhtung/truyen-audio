@@ -13,7 +13,9 @@ import {
 export function useReader() {
   const [story, setStory] = useState(0),
     [seq, select] = useState(0),
-    [vi, setVi] = useState(true);
+    [vi, setVi] = useState(true),
+    [inspect, setInspect] = useState(false),
+    [rev, bumpRev] = useState(0);
   const [dark, theme] = useState(false),
     [size, resize] = useState(16),
     [message, report] = useState("");
@@ -25,7 +27,14 @@ export function useReader() {
   const path = story ? base + "/api/books/" + story : "";
   const { data: book } = useData<Book>(path);
   const { data: chapter, error: loadError } = useData<Chapter>(
-    path && seq ? path + "/" + seq + (vi ? "?lang=vi" : "") : "",
+    path && seq
+      ? path +
+          "/" +
+          seq +
+          (vi
+            ? "?lang=vi" + (inspect ? "&tokens=1&v=" + rev : "")
+            : "")
+      : "",
   );
   const chapters = book?.chapters || [];
   const index = chapters.findIndex((c) => c.id === seq);
@@ -144,6 +153,9 @@ export function useReader() {
     seq,
     go,
     vi,
+    inspect,
+    setInspect,
+    reloadChapter: () => bumpRev((n) => n + 1),
     dark,
     theme,
     size,
