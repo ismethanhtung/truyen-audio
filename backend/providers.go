@@ -545,45 +545,81 @@ func fetchTaduBook(ctx context.Context, b sourceLink) (input, []part, *sourceInf
 	if bookID == "" {
 		return fail(validation("Mã truyện Tadu không hợp lệ."))
 	}
-	doc, err := fetchExternalDoc(ctx, "https://www.tadu.com/book/"+bookID)
-	if err != nil {
-		return fail(err)
+	var doc *goquery.Document
+	var rawTitle, rawAuthor, desc, coverURL string
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			if wait(ctx, time.Duration(attempt)*800*time.Millisecond) != nil {
+				return fail(ctx.Err())
+			}
+		}
+		var err error
+		doc, err = fetchExternalDoc(ctx, "https://www.tadu.com/book/"+bookID)
+		if err != nil {
+			if attempt == 2 {
+				return fail(err)
+			}
+			continue
+		}
+		rawTitle = strings.TrimSpace(doc.Find("a.bkNm").First().Text())
+		if rawTitle == "" {
+			rawTitle = strings.TrimSpace(doc.Find("a.bkNm").First().AttrOr("data-name", ""))
+		}
+		if rawTitle == "" {
+			if t := strings.TrimSpace(doc.Find("title").First().Text()); t != "" {
+				rawTitle = strings.TrimSpace(strings.Split(t, "_")[0])
+			}
+		}
+		rawAuthor = strings.TrimSpace(doc.Find(".author").First().Text())
+		rawAuthor = strings.TrimSpace(strings.TrimSuffix(strings.ReplaceAll(rawAuthor, "\u00a0", " "), "著"))
+		desc = strings.TrimSpace(doc.Find("p.intro").First().Text())
+		coverURL = strings.TrimSpace(doc.Find("meta[property='og:image']").First().AttrOr("content", ""))
+		if rawTitle != "" {
+			break
+		}
 	}
-	rawTitle := strings.TrimSpace(doc.Find("a.bkNm").First().Text())
-	rawAuthor := strings.TrimSpace(doc.Find(".author").First().Text())
-	rawAuthor = strings.TrimSpace(strings.TrimSuffix(strings.ReplaceAll(rawAuthor, "\u00a0", " "), "著"))
-	desc := strings.TrimSpace(doc.Find("p.intro").First().Text())
-	coverURL := strings.TrimSpace(doc.Find("meta[property='og:image']").First().AttrOr("content", ""))
 	if rawTitle == "" {
-		return fail(validation("Tadu: không đọc được tên truyện."))
+		return fail(validation("Tadu: tạm bị giới hạn tải trang truyện, vui lòng thử lại sau vài giây."))
 	}
 
-	catDoc, err := fetchExternalDoc(ctx, "https://www.tadu.com/book/catalogue/"+bookID)
-	if err != nil {
-		return fail(fmt.Errorf("Tadu mục lục: %w", err))
-	}
 	type chItem struct {
 		idx   int
 		title string
 		ref   string
 	}
 	var items []chItem
-	seen := map[string]bool{}
-	catDoc.Find("a[href*='/book/" + bookID + "/']").Each(func(_ int, a *goquery.Selection) {
-		href := strings.TrimSpace(a.AttrOr("href", ""))
-		if href == "" || seen[href] {
-			return
+	reTaduCh := regexp.MustCompile(`^/book/` + regexp.QuoteMeta(bookID) + `/\d+/?$`)
+	for attempt := 0; attempt < 3; attempt++ {
+		if attempt > 0 {
+			if wait(ctx, time.Duration(attempt)*800*time.Millisecond) != nil {
+				return fail(ctx.Err())
+			}
 		}
-		if !regexp.MustCompile(`^/book/` + regexp.QuoteMeta(bookID) + `/\d+/?$`).MatchString(href) {
-			return
+		catDoc, err := fetchExternalDoc(ctx, "https://www.tadu.com/book/catalogue/"+bookID)
+		if err != nil {
+			if attempt == 2 {
+				return fail(fmt.Errorf("Tadu mục lục: %w", err))
+			}
+			continue
 		}
-		seen[href] = true
-		t := strings.TrimSpace(a.Text())
-		if t == "" {
-			t = fmt.Sprintf("第%d章", len(items)+1)
+		items = items[:0]
+		seen := map[string]bool{}
+		catDoc.Find("a[href*='/book/" + bookID + "/']").Each(func(_ int, a *goquery.Selection) {
+			href := strings.TrimSpace(a.AttrOr("href", ""))
+			if href == "" || seen[href] || !reTaduCh.MatchString(href) {
+				return
+			}
+			seen[href] = true
+			t := strings.TrimSpace(a.Text())
+			if t == "" {
+				t = fmt.Sprintf("第%d章", len(items)+1)
+			}
+			items = append(items, chItem{idx: len(items) + 1, title: t, ref: "https://www.tadu.com" + href})
+		})
+		if len(items) > 0 {
+			break
 		}
-		items = append(items, chItem{idx: len(items) + 1, title: t, ref: "https://www.tadu.com" + href})
-	})
+	}
 	if len(items) == 0 {
 		return fail(validation("Tadu: không tìm thấy danh sách chương."))
 	}
