@@ -80,8 +80,12 @@ export const cover = (b: Book) =>
     : b.id === 2
       ? "/kiem.png"
       : "");
+export const isPrologue = (c: Pick<Chapter, "title">) =>
+  /^(mở đầu|lời mở đầu|lời nói đầu|văn án|tiết tử|tự chương|tự|dẫn tử|序章|序言|序幕|序|楔子|引子|简介|前言)/iu.test(
+    c.title.trim(),
+  );
 export const chapterLabel = (c: Chapter) =>
-  /^(chương\s*\d|第.+章)/iu.test(c.title)
+  isPrologue(c) || /^(chương\s*\d|chapter\s*\d|第.+[章节回])/iu.test(c.title.trim())
     ? c.title
     : "Chương " + format(c.id) + " · " + c.title;
 export async function json<T>(url: string, options?: RequestInit): Promise<T> {

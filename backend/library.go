@@ -279,6 +279,6 @@ func stored(ctx context.Context, db *sql.DB, in input) (object, error) {
 	}
 	progress, _ := first(ctx, db, "SELECT * FROM sync_jobs WHERE job_key='catalog'")
 	syn, _ := first(ctx, db, `SELECT sync.state,sync.note,totals.checked,totals.saved FROM sync_jobs sync CROSS JOIN (SELECT COUNT(CASE WHEN synopsis_state!='pending' THEN 1 END) checked,COUNT(CASE WHEN synopsis_state='saved' THEN 1 END) saved FROM source_catalog) totals WHERE sync.job_key='synopsis'`)
-	items, e := rows(ctx, db, `SELECT c.*,c.story_id AS story FROM source_catalog c`+clause+" ORDER BY c.source_number DESC,c.source_id DESC LIMIT ? OFFSET ?", append(args, limit, (page-1)*limit)...)
+	items, e := rows(ctx, db, `SELECT c.*,c.story_id AS story,(SELECT COUNT(*) FROM chapters ch WHERE ch.story_id=c.story_id AND ch.published=1) AS chapters FROM source_catalog c`+clause+" ORDER BY c.source_number DESC,c.source_id DESC LIMIT ? OFFSET ?", append(args, limit, (page-1)*limit)...)
 	return object{"progress": progress, "counts": counts, "synopses": syn, "total": n, "page": page, "pages": pages, "limit": limit, "sections": sections, "items": items}, e
 }

@@ -14,6 +14,7 @@ type Row = {
   file_size: string;
   source_date: string;
   story?: number;
+  chapters?: number;
 };
 
 type Result = {
@@ -356,8 +357,9 @@ export function CatalogPanel({
                             href={"/truyen/" + b.story}
                             target="_blank"
                             rel="noreferrer"
+                            title="Mở trang truyện"
                           >
-                            Đã lưu
+                            {b.chapters ? format(b.chapters) + " chương" : "Đã lưu"}
                           </a>
                           <button
                             type="button"

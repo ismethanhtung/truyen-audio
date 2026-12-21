@@ -1,10 +1,12 @@
 import { useState, useEffect } from "react";
 import {
   type Book,
+  type Chapter,
   base,
   cover,
   genre,
   chapterLabel,
+  isPrologue,
   norm,
   useData,
   format,
@@ -65,9 +67,12 @@ export function BookView({ attributes, active }: PageProps) {
   if (number && !matches.length)
     matches = chapters.filter((c) => c.id === Number(query));
   if (reverse) matches = [...matches].reverse();
+  const hasPrologue = chapters.length > 0 && isPrologue(chapters[0]);
+  const displayNum = (c: Chapter) =>
+    hasPrologue ? Math.max(1, c.id - 1) : c.id;
   const groups = Array.from(
-    { length: Math.ceil(matches.length / 96) },
-    (_, i) => matches.slice(i * 96, i * 96 + 96),
+    { length: Math.ceil(matches.length / 100) },
+    (_, i) => matches.slice(i * 100, i * 100 + 100),
   );
   return (
     <>
@@ -235,8 +240,12 @@ export function BookView({ attributes, active }: PageProps) {
                             open={i === 0}
                           >
                             <summary>
-                              Chương {format(group[0].id)} –{" "}
-                              {format(group.at(-1)!.id)} · {group.length} chương
+                              {isPrologue(group[0])
+                                ? group.length > 1
+                                  ? `Mở đầu & Chương ${format(displayNum(group[1]))} – ${format(displayNum(group.at(-1)!))}`
+                                  : group[0].title
+                                : `Chương ${format(displayNum(group[0]))} – ${format(displayNum(group.at(-1)!))}`}{" "}
+                              · {group.length} chương
                             </summary>
                             <ul className="chapters">
                               {group.map((c) => (
