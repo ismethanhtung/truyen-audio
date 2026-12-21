@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS source_catalog (
   status VARCHAR(80) NOT NULL,
   source_status VARCHAR(80) NOT NULL,
   cover_url VARCHAR(1200) NOT NULL,
+  cover_state ENUM('legacy', 'clean', 'checked') NOT NULL DEFAULT 'legacy',
   source_url VARCHAR(300) NOT NULL,
   source_date VARCHAR(10) NOT NULL,
   file_size VARCHAR(32) NOT NULL,

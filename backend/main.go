@@ -121,15 +121,18 @@ func run() error {
 		app.DB = db
 		if *syncMode != "" {
 			if *syncMode == "backfill" {
-				completed := make(chan error, 2)
-				for _, m := range []string{"legacy", "synopsis"} {
+				modes := []string{"legacy", "synopsis", "covers"}
+				completed := make(chan error, len(modes))
+				for _, m := range modes {
 					go func(m string) { completed <- Sync(ctx, db, m) }(m)
 				}
-				first := <-completed
-				if first != nil {
-					stop()
+				var errs []error
+				for range modes {
+					if e := <-completed; e != nil {
+						errs = append(errs, e)
+					}
 				}
-				return errors.Join(first, <-completed)
+				return errors.Join(errs...)
 			}
 			return Sync(ctx, db, *syncMode)
 		}

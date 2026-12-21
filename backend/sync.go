@@ -3,8 +3,11 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"golang.org/x/text/unicode/norm"
+	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -18,7 +21,7 @@ func wait(ctx context.Context, d time.Duration) error {
 	}
 }
 func Sync(ctx context.Context, db *sql.DB, mode string) error {
-	lock := map[string]string{"catalog": "metadata", "legacy": "legacy", "synopsis": "synopses"}[mode]
+	lock := map[string]string{"catalog": "metadata", "legacy": "legacy", "synopsis": "synopses", "covers": "covers"}[mode]
 	if lock == "" {
 		return errors.New("unknown sync mode")
 	}
@@ -35,6 +38,9 @@ func Sync(ctx context.Context, db *sql.DB, mode string) error {
 	defer conn.ExecContext(context.Background(), "SELECT RELEASE_LOCK(?)", key)
 	if mode == "synopsis" {
 		return syncDescriptions(ctx, db)
+	}
+	if mode == "covers" {
+		return syncCovers(ctx, db)
 	}
 	genres := []string{"xuanhuan", "wuxia", "wangyou", "kehuan", "dushi", "yanqing", "junshi", "danmei", "wenxue", "qita"}
 	if mode == "catalog" {
@@ -214,6 +220,107 @@ func syncDescriptions(ctx context.Context, db *sql.DB) (err error) {
 			}
 			if _, err = db.ExecContext(ctx, "UPDATE source_catalog SET description=?,synopsis_state=?,synopsis_checked_at=? WHERE source_id=?", desc, state, now(), b.Key); err != nil {
 				return err
+			}
+		}
+	}
+}
+
+type shuqiItem struct {
+	Title  string `json:"title"`
+	Author string `json:"author"`
+	Cover  string `json:"cover"`
+}
+
+type shuqiResp struct {
+	Status  int         `json:"status"`
+	Aladdin *shuqiItem  `json:"aladdin"`
+	Data    []shuqiItem `json:"data"`
+}
+
+func lookupShuqiCover(ctx context.Context, client *http.Client, title, author string) (string, error) {
+	u := "https://read.xiaoshuo1-sm.com/novel/i.php?do=is_serchpay&page=1&size=5&filterMigu=1&p=3&shuqi_h5=&q=" + url.QueryEscape(title)
+	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; ThongTha/2.0)")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", nil
+	}
+	var payload shuqiResp
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return "", nil
+	}
+	normalize := func(v string) string {
+		return strings.ToLower(strings.Join(strings.Fields(norm.NFKC.String(v)), ""))
+	}
+	wantTitle, wantAuthor := normalize(title), normalize(author)
+	candidates := make([]shuqiItem, 0, len(payload.Data)+1)
+	if payload.Aladdin != nil {
+		candidates = append(candidates, *payload.Aladdin)
+	}
+	candidates = append(candidates, payload.Data...)
+	for _, c := range candidates {
+		if normalize(c.Title) == wantTitle && normalize(c.Author) == wantAuthor {
+			if clean := safeURL(c.Cover, "cover"); clean != "" && strings.Contains(clean, "img-tailor.11222.cn") {
+				return clean, nil
+			}
+		}
+	}
+	return "", nil
+}
+
+func syncCovers(ctx context.Context, db *sql.DB) (err error) {
+	_, err = db.ExecContext(ctx, "INSERT IGNORE INTO sync_jobs(job_key,state,updated_at) VALUES('covers','ready',0)")
+	if err != nil {
+		return err
+	}
+	mark := func(state, note string) error {
+		_, e := db.Exec("UPDATE sync_jobs SET state=?,note=?,updated_at=? WHERE job_key='covers'", state, note, now())
+		return e
+	}
+	defer func() {
+		if err != nil {
+			mark("paused", "Đã dừng, giữ tiến độ ảnh sạch.")
+		}
+	}()
+	if err = mark("running", "Đang đối chiếu ảnh bìa sạch từ Shuqi..."); err != nil {
+		return err
+	}
+	client := &http.Client{Transport: sourceTransport, Timeout: 15 * time.Second}
+	for {
+		pending, e := rows(ctx, db, `SELECT source_id, original_title, original_author FROM source_catalog WHERE cover_state='legacy' ORDER BY source_number DESC, source_id DESC LIMIT 60`)
+		if e != nil {
+			return e
+		}
+		if len(pending) == 0 {
+			return mark("finished", "Đã đối chiếu ảnh bìa sạch cho toàn bộ danh mục.")
+		}
+		for _, row := range pending {
+			if err = wait(ctx, 350*time.Millisecond); err != nil {
+				return err
+			}
+			id := str(row["source_id"])
+			title := strings.TrimSpace(str(row["original_title"]))
+			author := strings.TrimSpace(str(row["original_author"]))
+			cleanCover := ""
+			if title != "" && author != "" {
+				cleanCover, _ = lookupShuqiCover(ctx, client, title, author)
+			}
+			if cleanCover != "" {
+				if _, err = db.ExecContext(ctx, "UPDATE source_catalog SET cover_url=?, cover_state='clean', updated_at=? WHERE source_id=?", cleanCover, now(), id); err != nil {
+					return err
+				}
+				_, _ = db.ExecContext(ctx, "UPDATE sync_jobs SET inserted=inserted+1, updated_at=? WHERE job_key='covers'", now())
+			} else {
+				if _, err = db.ExecContext(ctx, "UPDATE source_catalog SET cover_state='checked' WHERE source_id=?", id); err != nil {
+					return err
+				}
 			}
 		}
 	}

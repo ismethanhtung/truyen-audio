@@ -355,7 +355,7 @@ export function CatalogPanel({
                       )}
                     </td>
                     <td className="c2-thumb">
-                      {/^https:\/\/(img|www)\.txt80\.cc\//.test(b.cover_url) ? (
+                      {/^https:\/\/(img\.txt80\.cc|www\.txt80\.cc|img-tailor\.11222\.cn)\//.test(b.cover_url) ? (
                         <img
                           src={b.cover_url}
                           loading="lazy"

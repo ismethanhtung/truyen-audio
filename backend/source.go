@@ -7,6 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/PuerkitoBio/goquery"
+	"image"
+	"image/draw"
+	"image/jpeg"
+	_ "image/png"
 	"io"
 	"net/http"
 	"net/url"
@@ -39,7 +43,7 @@ func (o sourceInfo) args(id int64, hash string, n int) []any {
 	return []any{o.Key, o.URL, o.date, id, hash, o.description, o.expected, n, o.note}
 }
 
-var hosts = map[string]string{"html": " www.txt80.cc txt80.cc ", "cover": " img.txt80.cc www.txt80.cc ", "txt": " d.txt80.la d.txt80.com d.txt80.cc d.txt02.com d.txt02.cc www.txt80.cc "}
+var hosts = map[string]string{"html": " www.txt80.cc txt80.cc ", "cover": " img.txt80.cc www.txt80.cc img-tailor.11222.cn ", "txt": " d.txt80.la d.txt80.com d.txt80.cc d.txt02.com d.txt02.cc www.txt80.cc "}
 
 func safeURL(raw, kind string) string {
 	if strings.TrimSpace(raw) == "" {
@@ -342,11 +346,37 @@ func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, e
 			return fail(cr.err)
 		}
 		if cr.err == nil && imageOK(cr.data) {
-			in.Cover = cr.data
+			if strings.Contains(coverURL, "txt80.cc") {
+				in.Cover = cropBottomWatermark(cr.data)
+			} else {
+				in.Cover = cr.data
+			}
 		} else {
 			warnings = append(warnings, "Không tải được bìa")
 		}
 	}
 	meta.note = strings.Join(warnings, " · ")
 	return in, list, meta, nil
+}
+
+// cropBottomWatermark removes the bottom ~14% watermark strip ("WWW.TXT02.COM")
+// from legacy txt80 fallback covers when a clean official cover is not available.
+func cropBottomWatermark(raw []byte) []byte {
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return raw
+	}
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w < 60 || h < 80 {
+		return raw
+	}
+	cropH := h - (h * 14 / 100)
+	dst := image.NewRGBA(image.Rect(0, 0, w, cropH))
+	draw.Draw(dst, dst.Bounds(), img, b.Min, draw.Src)
+	var out bytes.Buffer
+	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: 88}); err != nil {
+		return raw
+	}
+	return out.Bytes()
 }
