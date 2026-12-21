@@ -362,6 +362,10 @@ func convertWithStory(text string, storyID int) string {
 var numbered = regexp.MustCompile(`^第(\d+)章\s*(.*)$`)
 
 func titleVI(title string) string {
+	return titleVIWithStory(title, 0)
+}
+
+func titleVIWithStory(title string, storyID int) string {
 	prefix := ""
 	if m := numbered.FindStringSubmatch(title); m != nil {
 		prefix = "Chương " + m[1]
@@ -374,22 +378,24 @@ func titleVI(title string) string {
 	if v := special[title]; v != "" {
 		return prefix + v
 	}
-	return prefix + convert(title)
+	return prefix + convertWithStory(title, storyID)
 }
 
-func translate(ctx context.Context, db *sql.DB, c object) (any, error) {
+func translate(ctx context.Context, db *sql.DB, storyID int, c object) (any, error) {
+	// Respect human-edited or AI-polished translations if present in DB;
+	// otherwise translate live from raw Chinese (~1ms) so dictionary updates take effect immediately.
 	var title, body, engine, version string
-	err := db.QueryRowContext(ctx, `SELECT title,body,engine,version FROM translations WHERE chapter_id=? AND source_hash=? AND engine IN ('edited','ai','vietphrase') ORDER BY FIELD(engine,'edited','ai','vietphrase'),created_at DESC,version DESC LIMIT 1`, c["page"], c["source_hash"]).Scan(&title, &body, &engine, &version)
+	err := db.QueryRowContext(ctx, `SELECT title,body,engine,version FROM translations WHERE chapter_id=? AND source_hash=? AND engine IN ('edited','ai') ORDER BY FIELD(engine,'edited','ai'),created_at DESC,version DESC LIMIT 1`, c["page"], c["source_hash"]).Scan(&title, &body, &engine, &version)
 	if err == sql.ErrNoRows {
 		dict, e := dictionary()
 		if e != nil {
 			return nil, e
 		}
-		title = titleVI(str(c["title"]))
-		body = convert(str(c["body"]))
+		title = titleVIWithStory(str(c["title"]), storyID)
+		body = convertWithStory(str(c["body"]), storyID)
 		engine = "vietphrase"
-		version = fmt.Sprintf("go-2-%d", dict.Len())
-		_, err = db.ExecContext(ctx, "INSERT IGNORE INTO translations VALUES(?,?,?,?,?,?,?)", c["page"], c["source_hash"], engine, version, title, body, now())
+		version = fmt.Sprintf("live-%d", dict.Len())
+		err = nil
 	}
 	c["title"] = title
 	c["body"] = body

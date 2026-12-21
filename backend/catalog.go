@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"unicode"
 )
 
@@ -139,17 +140,25 @@ func book(ctx context.Context, db *sql.DB, path string, vietnamese bool) (any, e
 		if chapter["quality"] != "ok" {
 			chapter["body"] = ""
 		} else {
+			sid, _ := strconv.Atoi(match[1])
 			if str(chapter["body"]) == "" && r2 != nil {
-				sid, _ := strconv.ParseInt(match[1], 10, 64)
 				sq, _ := strconv.Atoi(match[2])
-				if body, rerr := r2.GetChapter(ctx, sid, sq); rerr == nil {
+				if body, rerr := r2.GetChapter(ctx, int64(sid), sq); rerr == nil {
 					chapter["body"] = body
 				} else if rerr != sql.ErrNoRows {
 					return nil, rerr
 				}
 			}
 			if vietnamese && (hasHan(chapter["title"]) || hasHan(chapter["body"])) {
-				return translate(ctx, db, chapter)
+				return translate(ctx, db, sid, chapter)
+			}
+			if vietnamese {
+				if t := str(chapter["title"]); strings.Contains(t, "{") {
+					chapter["title"] = reBraceChoice.ReplaceAllString(t, "$1")
+				}
+				if b := str(chapter["body"]); strings.Contains(b, "{") {
+					chapter["body"] = reBraceChoice.ReplaceAllString(b, "$1")
+				}
 			}
 		}
 		return chapter, nil
@@ -162,6 +171,17 @@ func book(ctx context.Context, db *sql.DB, path string, vietnamese bool) (any, e
 	if len(list) == 0 {
 		return nil, sql.ErrNoRows
 	}
+	sid, _ := strconv.Atoi(id)
+	// Translate description live from raw Chinese original_description if available
+	var origDesc string
+	if db.QueryRowContext(ctx, "SELECT COALESCE(original_description,'') FROM source_catalog WHERE story_id=? AND original_description IS NOT NULL AND original_description != '' LIMIT 1", sid).Scan(&origDesc) == nil && origDesc != "" {
+		list[0]["description"] = convertWithStory(cut(origDesc, 10000), sid)
+	} else if desc := str(list[0]["description"]); hasHan(desc) {
+		list[0]["description"] = convertWithStory(desc, sid)
+	} else if strings.Contains(desc, "{") {
+		list[0]["description"] = reBraceChoice.ReplaceAllString(desc, "$1")
+	}
+
 	chapters, err := rows(ctx, db, `SELECT seq AS id,title,active_audio AS audio,quality,source_number
  FROM chapters WHERE story_id=? AND published=1 ORDER BY seq`, id)
 	if err != nil {
@@ -169,7 +189,9 @@ func book(ctx context.Context, db *sql.DB, path string, vietnamese bool) (any, e
 	}
 	for _, chapter := range chapters {
 		if hasHan(chapter["title"]) {
-			chapter["title"] = titleVI(str(chapter["title"]))
+			chapter["title"] = titleVIWithStory(str(chapter["title"]), sid)
+		} else if t := str(chapter["title"]); strings.Contains(t, "{") {
+			chapter["title"] = reBraceChoice.ReplaceAllString(t, "$1")
 		}
 	}
 	list[0]["chapters"] = chapters
