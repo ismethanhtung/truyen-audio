@@ -74,9 +74,12 @@ func decode(b []byte, enc string) (string, string, error) {
 			return "", enc, err
 		}
 	}
-	text := strings.TrimPrefix(string(b), "\ufeff")
-	if !utf8.ValidString(text) || strings.ContainsAny(text, "\x00�") || strings.TrimSpace(text) == "" {
+	text := strings.ReplaceAll(strings.TrimPrefix(string(b), "\ufeff"), "\x00", "")
+	if !utf8.ValidString(text) || strings.TrimSpace(text) == "" {
 		return text, enc, errors.New("Tệp trống hoặc sai bảng mã")
+	}
+	if bad := strings.Count(text, "\ufffd"); bad > 0 && bad*100 > utf8.RuneCountInString(text) {
+		return text, enc, errors.New("Tệp có quá nhiều ký tự lỗi bảng mã")
 	}
 	return text, enc, nil
 }

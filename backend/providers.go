@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -421,4 +423,367 @@ func fetchNewByProvider(ctx context.Context, db *sql.DB, providerID string) (obj
 	default:
 		return nil, validation("Nguồn này hiện đang bị chặn bot hoặc chưa hỗ trợ quét trực tiếp.")
 	}
+}
+
+// fetchTXT520Book downloads a full TXT novel directly from www.txt520.com.
+func fetchTXT520Book(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, error) {
+	var in input
+	fail := func(e error) (input, []part, *sourceInfo, error) { return in, nil, nil, e }
+	doc, err := fetchExternalDoc(ctx, b.URL)
+	if err != nil {
+		return fail(err)
+	}
+	rawTitle := strings.TrimSpace(reParenCount.ReplaceAllString(doc.Find(".nav_name h1").First().Text(), ""))
+	rawAuthor := strings.TrimSpace(doc.Find(".nav_autor").First().Text())
+	rawAuthor = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(rawAuthor, "作者："), "作者:"))
+	desc := strings.TrimSpace(doc.Find(".nav_desc, .desc, .intro").First().Text())
+	downHref := strings.TrimSpace(doc.Find("a[href*='/e/DownSys/page/']").First().AttrOr("href", ""))
+	if rawTitle == "" || downHref == "" {
+		return fail(validation("TXT520: không tìm thấy liên kết tải TXT."))
+	}
+	if strings.HasPrefix(downHref, "/") {
+		downHref = "https://www.txt520.com" + downHref
+	}
+	downDoc, err := fetchExternalDoc(ctx, downHref)
+	if err != nil {
+		return fail(err)
+	}
+	rawDown := strings.TrimSpace(downDoc.Find("#downurl").First().AttrOr("href", ""))
+	if rawDown == "" {
+		return fail(validation("TXT520: trang tải không có liên kết TXT."))
+	}
+	baseU, _ := url.Parse(downHref)
+	resolved, err := baseU.Parse(rawDown)
+	if err != nil {
+		return fail(err)
+	}
+	client := &http.Client{Transport: sourceTransport, Timeout: 90 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, "GET", resolved.String(), nil)
+	if err != nil {
+		return fail(err)
+	}
+	req.Header.Set("Referer", downHref)
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36")
+	resp, err := client.Do(req)
+	if err != nil {
+		return fail(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fail(fmt.Errorf("TXT520 tải TXT trả HTTP %d", resp.StatusCode))
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, 56<<20))
+	if err != nil {
+		return fail(err)
+	}
+	text, enc, err := decode(data, "auto")
+	if err != nil {
+		return fail(err)
+	}
+	list, err := split(text)
+	if err != nil {
+		return fail(err)
+	}
+	if len(list) == 0 {
+		return fail(validation("TXT520: không tách được chương hợp lệ."))
+	}
+	in.OriginalTitle = rawTitle
+	in.OriginalAuthor = rawAuthor
+	in.Title = capitalize(convert(rawTitle))
+	in.Author = convert(rawAuthor)
+	if in.Author == "" {
+		in.Author = "Đang cập nhật"
+	}
+	in.Genre = sections[b.Section]
+	in.Description = convert(cut(desc, 10000))
+	in.Status = "Hoàn thành"
+	in.Language = "zh"
+	in.Filename = b.Key + ".txt"
+	in.Source = data
+	in.Encoding = enc
+	meta := &sourceInfo{sourceLink: b, description: desc, expected: len(data)}
+	return in, list, meta, nil
+}
+
+// Background full-catalog crawlers per provider (metadata only, zero TXT downloads).
+var providerCrawls = struct {
+	sync.Mutex
+	cancels map[string]context.CancelFunc
+}{cancels: map[string]context.CancelFunc{}}
+
+func startProviderCrawl(db *sql.DB, providerID string) (object, error) {
+	switch providerID {
+	case "txt520", "zxcs", "tadu", "ptwxz":
+	default:
+		return nil, validation("Nguồn này không hỗ trợ quét toàn bộ kho từ bảng điều khiển.")
+	}
+	providerCrawls.Lock()
+	if _, running := providerCrawls.cancels[providerID]; running {
+		providerCrawls.Unlock()
+		return object{"state": "running", "message": "Nguồn " + providerID + " đang chạy quét toàn bộ kho."}, nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	providerCrawls.cancels[providerID] = cancel
+	providerCrawls.Unlock()
+
+	jobKey := "crawl:" + providerID
+	_, _ = db.Exec("INSERT INTO sync_jobs(job_key,state,note,updated_at) VALUES(?,'running','Đang bắt đầu quét toàn bộ kho...',?) ON DUPLICATE KEY UPDATE state='running',note='Đang tiếp tục quét toàn bộ kho...',updated_at=VALUES(updated_at)", jobKey, now())
+
+	go func() {
+		defer func() {
+			providerCrawls.Lock()
+			delete(providerCrawls.cancels, providerID)
+			providerCrawls.Unlock()
+		}()
+		runFullProviderCrawl(ctx, db, providerID, jobKey)
+	}()
+
+	return object{"state": "running", "message": "Đã bật quét toàn bộ kho metadata cho " + providerID + " (chạy nền trên EC2, chưa tải TXT)."}, nil
+}
+
+func stopProviderCrawl(db *sql.DB, providerID string) (object, error) {
+	providerCrawls.Lock()
+	cancel, ok := providerCrawls.cancels[providerID]
+	if ok {
+		cancel()
+		delete(providerCrawls.cancels, providerID)
+	}
+	providerCrawls.Unlock()
+	jobKey := "crawl:" + providerID
+	_, _ = db.Exec("UPDATE sync_jobs SET state='paused', note='Đã tạm dừng theo yêu cầu.', updated_at=? WHERE job_key=?", now(), jobKey)
+	return object{"state": "paused", "message": "Đã dừng quét kho " + providerID + "."}, nil
+}
+
+func runFullProviderCrawl(ctx context.Context, db *sql.DB, providerID, jobKey string) {
+	totalPages := 0
+	var totalAdded int64
+	mark := func(state, note string) {
+		_, _ = db.Exec("UPDATE sync_jobs SET state=?, next_page=?, inserted=?, note=?, updated_at=? WHERE job_key=?",
+			state, totalPages, totalAdded, cut(note, 290), now(), jobKey)
+	}
+	defer func() {
+		if ctx.Err() != nil {
+			mark("paused", fmt.Sprintf("Đã dừng tại trang %d (+%d truyện mới).", totalPages, totalAdded))
+		}
+	}()
+
+	switch providerID {
+	case "txt520":
+		cats := []struct{ path, sec string }{
+			{"ds", "dushi"}, {"xuanhuan", "xuanhuan"}, {"xiuzhen", "wuxia"}, {"wuxia", "wuxia"},
+			{"yq", "yanqing"}, {"yanqing", "yanqing"}, {"wangyou", "wangyou"}, {"junshi", "junshi"},
+			{"lishi", "junshi"}, {"kehuan", "kehuan"}, {"chuanyue", "qita"}, {"danmei", "danmei"},
+		}
+		for _, c := range cats {
+			emptyPages := 0
+			for p := 1; p <= 500; p++ {
+				if ctx.Err() != nil {
+					return
+				}
+				u := "https://www.txt520.com/" + c.path + "/"
+				if p > 1 {
+					u = fmt.Sprintf("https://www.txt520.com/%s/index_%d.html", c.path, p)
+				}
+				doc, err := fetchExternalDoc(ctx, u)
+				if err != nil {
+					break
+				}
+				var entries []catalogEntry
+				doc.Find("a.title").Each(func(_ int, a *goquery.Selection) {
+					href, _ := a.Attr("href")
+					idNum := parseNum(href)
+					rawTitle := strings.TrimSpace(reParenCount.ReplaceAllString(a.Find("b").Text(), ""))
+					if idNum <= 0 || rawTitle == "" {
+						return
+					}
+					parent := a.Parent()
+					writer := strings.TrimSpace(parent.Find(".bookWriter span").First().Text())
+					writer = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(writer, "作者:"), "作者："))
+					entries = append(entries, catalogEntry{
+						SourceID: fmt.Sprintf("t520_%d", idNum), Provider: "txt520", Number: idNum, Section: c.sec,
+						OriginalTitle: rawTitle, OriginalAuthor: writer, Status: "Hoàn thành", SourceStatus: "完本",
+						SourceURL: "https://www.txt520.com" + href, SourceDate: strings.TrimSpace(parent.Find(".pubdate").Text()),
+						FileSize: strings.TrimSpace(parent.Find(".size").Text()), Description: strings.TrimSpace(parent.Find("p.desc").Text()),
+					})
+				})
+				if len(entries) == 0 {
+					emptyPages++
+					if emptyPages >= 2 {
+						break
+					}
+					continue
+				}
+				emptyPages = 0
+				added, _, _ := upsertCatalogEntries(ctx, db, entries)
+				totalPages++
+				totalAdded += added
+				mark("running", fmt.Sprintf("TXT520 [%s] trang %d · +%d truyện mới", c.path, p, totalAdded))
+				if wait(ctx, 350*time.Millisecond) != nil {
+					return
+				}
+			}
+		}
+
+	case "zxcs":
+		cats := []struct{ path, sec string }{
+			{"dushi", "dushi"}, {"xuanhuan", "xuanhuan"}, {"xianxia", "wuxia"},
+			{"kehuan", "kehuan"}, {"lishi", "junshi"}, {"youxi", "wangyou"}, {"erciyuan", "danmei"},
+		}
+		for _, c := range cats {
+			for p := 1; p <= 200; p++ {
+				if ctx.Err() != nil {
+					return
+				}
+				u := "https://www.zxcs.click/" + c.path + "/"
+				if p > 1 {
+					u = fmt.Sprintf("https://www.zxcs.click/%s/index_%d.html", c.path, p)
+				}
+				doc, err := fetchExternalDoc(ctx, u)
+				if err != nil {
+					break
+				}
+				seen := map[int64]bool{}
+				var entries []catalogEntry
+				doc.Find("a[href$='.html'][title]").Each(func(_ int, a *goquery.Selection) {
+					href, _ := a.Attr("href")
+					if !strings.Contains(href, "/"+c.path+"/") {
+						return
+					}
+					idNum := parseNum(href)
+					rawTitle := strings.TrimSpace(a.AttrOr("title", ""))
+					if idNum <= 0 || rawTitle == "" || seen[idNum] {
+						return
+					}
+					seen[idNum] = true
+					img := a.Find("img").First()
+					if img.Length() == 0 {
+						img = a.Parent().Find("img").First()
+					}
+					coverSrc := strings.TrimSpace(img.AttrOr("src", ""))
+					if strings.HasPrefix(coverSrc, "/") && !strings.Contains(coverSrc, "placeholder") {
+						coverSrc = "https://www.zxcs.click" + coverSrc
+					} else if !strings.HasPrefix(coverSrc, "http") {
+						coverSrc = ""
+					}
+					fullURL := href
+					if strings.HasPrefix(fullURL, "/") {
+						fullURL = "https://www.zxcs.click" + fullURL
+					}
+					entries = append(entries, catalogEntry{
+						SourceID: fmt.Sprintf("zxcs_%d", idNum), Provider: "zxcs", Number: idNum, Section: c.sec,
+						OriginalTitle: rawTitle, Status: "Hoàn thành", SourceStatus: "精校版",
+						CoverURL: coverSrc, CoverClean: coverSrc != "", SourceURL: fullURL,
+					})
+				})
+				if len(entries) == 0 {
+					break
+				}
+				added, _, _ := upsertCatalogEntries(ctx, db, entries)
+				totalPages++
+				totalAdded += added
+				mark("running", fmt.Sprintf("ZXCS [%s] trang %d · +%d truyện mới", c.path, p, totalAdded))
+				if wait(ctx, 350*time.Millisecond) != nil {
+					return
+				}
+			}
+		}
+
+	case "tadu":
+		for p := 1; p <= 500; p++ {
+			if ctx.Err() != nil {
+				return
+			}
+			u := fmt.Sprintf("https://www.tadu.com/store/98-a-0-5-a-20-p-%d-98", p)
+			doc, err := fetchExternalDoc(ctx, u)
+			if err != nil {
+				break
+			}
+			var entries []catalogEntry
+			doc.Find("a.bookNm").Each(func(_ int, a *goquery.Selection) {
+				href, _ := a.Attr("href")
+				idNum := parseNum(href)
+				rawTitle := strings.TrimSpace(a.Text())
+				if idNum <= 0 || rawTitle == "" {
+					return
+				}
+				card := a.Closest("li")
+				coverSrc := strings.TrimSpace(card.Find("img").AttrOr("data-src", ""))
+				if coverSrc == "" {
+					coverSrc = strings.TrimSpace(card.Find("img").AttrOr("src", ""))
+				}
+				if strings.Contains(coverSrc, "coverBg") {
+					coverSrc = ""
+				}
+				entries = append(entries, catalogEntry{
+					SourceID: fmt.Sprintf("tadu_%d", idNum), Provider: "tadu", Number: idNum, Section: "xuanhuan",
+					OriginalTitle: rawTitle, OriginalAuthor: strings.TrimSpace(card.Find("a.authorNm").Text()),
+					Status: "Hoàn thành", SourceStatus: "正版免费", CoverURL: coverSrc, CoverClean: coverSrc != "",
+					SourceURL: "https://www.tadu.com" + href, Description: strings.TrimSpace(card.Find("a.bookIntro").Text()),
+				})
+			})
+			if len(entries) == 0 {
+				break
+			}
+			added, _, _ := upsertCatalogEntries(ctx, db, entries)
+			totalPages++
+			totalAdded += added
+			mark("running", fmt.Sprintf("Tadu trang %d · +%d truyện mới", p, totalAdded))
+			if wait(ctx, 350*time.Millisecond) != nil {
+				return
+			}
+		}
+
+	case "ptwxz":
+		for cat := 1; cat <= 9; cat++ {
+			sec := map[int]string{1: "xuanhuan", 2: "wuxia", 3: "dushi", 4: "junshi", 5: "wangyou", 6: "kehuan", 7: "yanqing", 8: "danmei", 9: "qita"}[cat]
+			for p := 1; p <= 100; p++ {
+				if ctx.Err() != nil {
+					return
+				}
+				u := fmt.Sprintf("https://www.ptwxz.com/booksort%d/0/%d.html", cat, p)
+				doc, err := fetchExternalDoc(ctx, u)
+				if err != nil {
+					break
+				}
+				var entries []catalogEntry
+				doc.Find("tr").Each(func(_ int, tr *goquery.Selection) {
+					tds := tr.Find("td")
+					if tds.Length() < 4 {
+						return
+					}
+					a := tds.Eq(0).Find("a").First()
+					href, _ := a.Attr("href")
+					idNum := parseNum(href)
+					rawTitle := strings.TrimSpace(a.Text())
+					if idNum <= 0 || rawTitle == "" {
+						return
+					}
+					status := "Đang ra"
+					if strings.Contains(tds.Eq(5).Text(), "完") {
+						status = "Hoàn thành"
+					}
+					fullURL := href
+					if strings.HasPrefix(fullURL, "/") {
+						fullURL = "https://www.ptwxz.com" + fullURL
+					}
+					entries = append(entries, catalogEntry{
+						SourceID: fmt.Sprintf("ptw_%d", idNum), Provider: "ptwxz", Number: idNum, Section: sec,
+						OriginalTitle: rawTitle, OriginalAuthor: strings.TrimSpace(tds.Eq(2).Text()),
+						Status: status, SourceStatus: status, SourceURL: fullURL,
+					})
+				})
+				if len(entries) == 0 {
+					break
+				}
+				added, _, _ := upsertCatalogEntries(ctx, db, entries)
+				totalPages++
+				totalAdded += added
+				mark("running", fmt.Sprintf("PTWXZ mục %d trang %d · +%d truyện mới", cat, p, totalAdded))
+				if wait(ctx, 350*time.Millisecond) != nil {
+					return
+				}
+			}
+		}
+	}
+	mark("finished", fmt.Sprintf("Hoàn tất quét %d trang (+%d truyện mới).", totalPages, totalAdded))
 }

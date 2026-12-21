@@ -60,9 +60,24 @@ func safeURL(raw, kind string) string {
 }
 
 var sourcePattern = regexp.MustCompile(`^/([a-z]+)/(?:\d{4}/\d{2}/)?(txt\d{1,10})\.html?$`)
+var txt520Pattern = regexp.MustCompile(`^/([a-z]+)/(\d+)\.html?$`)
 
 func link(raw string) (sourceLink, bool) {
-	u, e := url.Parse(safeURL(raw, "html"))
+	trimmed := strings.TrimSpace(raw)
+	if u, e := url.Parse(trimmed); e == nil && (u.Host == "www.txt520.com" || u.Host == "txt520.com") {
+		if m := txt520Pattern.FindStringSubmatch(u.Path); m != nil {
+			sec := map[string]string{
+				"ds": "dushi", "xuanhuan": "xuanhuan", "xiuzhen": "wuxia", "wuxia": "wuxia",
+				"yanqing": "yanqing", "yq": "yanqing", "wangyou": "wangyou", "junshi": "junshi",
+				"lishi": "junshi", "kehuan": "kehuan", "danmei": "danmei",
+			}[m[1]]
+			if sec == "" {
+				sec = "qita"
+			}
+			return sourceLink{Key: "t520_" + m[2], URL: "https://www.txt520.com" + u.Path, Section: sec}, true
+		}
+	}
+	u, e := url.Parse(safeURL(trimmed, "html"))
 	if e != nil {
 		return sourceLink{}, false
 	}
@@ -247,6 +262,9 @@ func details(doc *goquery.Document) (string, map[string]string, string) {
 	return strings.TrimSpace(doc.Find("h2").First().Text()), fields, strings.TrimSpace(desc)
 }
 func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, error) {
+	if strings.HasPrefix(b.Key, "t520_") {
+		return fetchTXT520Book(ctx, b)
+	}
 	var in input
 	fail := func(e error) (input, []part, *sourceInfo, error) { return in, nil, nil, e }
 	doc, e := document(ctx, b.URL, sourceHost+"/", true)

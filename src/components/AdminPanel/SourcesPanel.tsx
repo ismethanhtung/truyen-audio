@@ -17,31 +17,45 @@ type SourceItem = {
   catalog_job?: { state: string; source_pages: number; note: string };
   synopsis_job?: { state: string; note: string };
   covers_job?: { state: string; inserted: number; note: string };
+  crawl_job?: { state: string; next_page: number; inserted: number; note: string };
 };
 
-export function SourcesPanel({ onNavigate }: { onNavigate: (tab: string) => void }) {
+export function SourcesPanel({
+  onNavigate,
+}: {
+  onNavigate: (tab: string) => void;
+}) {
   const [sources, setSources] = useState<SourceItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busyKey, setBusyKey] = useState("");
 
-  const load = () => {
-    setLoading(true);
+  const load = (silent = false) => {
+    if (!silent) setLoading(true);
     setError("");
     request<SourceItem[]>("sources")
       .then(setSources)
       .catch((e) => setError(errorMessage(e)))
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   };
 
   useEffect(() => {
     load();
   }, []);
 
+  const anyRunning = sources.some((s) => s.crawl_job?.state === "running");
+  useEffect(() => {
+    if (!anyRunning) return;
+    const t = window.setInterval(() => load(true), 3000);
+    return () => clearInterval(t);
+  }, [anyRunning]);
+
   async function runSourceAction(
     sourceId: string,
-    action: "fetch-new" | "update-chapters",
+    action: "fetch-new" | "update-chapters" | "crawl/start" | "crawl/stop",
   ) {
     const key = sourceId + ":" + action;
     setBusyKey(key);
@@ -52,7 +66,7 @@ export function SourcesPanel({ onNavigate }: { onNavigate: (tab: string) => void
         section: sourceId,
       });
       setNotice(res.message);
-      load();
+      load(true);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -67,11 +81,11 @@ export function SourcesPanel({ onNavigate }: { onNavigate: (tab: string) => void
           <span className="ht-kicker">QUẢN LÝ TRUYỆN · ĐA NGUỒN</span>
           <h1>Quản lý nguồn truyện</h1>
           <p>
-            Quét metadata từ nhiều nguồn mở (TXT80, TXT520, ZXCS, Tadu, PTWXZ) —
-            tạm chỉ lưu metadata + bìa + mô tả, chưa tải TXT hàng loạt.
+            Bật <b>Quét toàn bộ kho</b> để tự động lấy toàn bộ metadata + bìa +
+            mô tả chạy nền trên EC2 (không tải TXT).
           </p>
         </div>
-        <button type="button" onClick={load} disabled={loading}>
+        <button type="button" onClick={() => load()} disabled={loading}>
           Làm mới
         </button>
       </div>
@@ -98,6 +112,7 @@ export function SourcesPanel({ onNavigate }: { onNavigate: (tab: string) => void
               src.catalog_count > 0
                 ? Math.round((src.synopses_count / src.catalog_count) * 100)
                 : 0;
+            const crawling = src.crawl_job?.state === "running";
             return (
               <section
                 key={src.id}
@@ -122,9 +137,23 @@ export function SourcesPanel({ onNavigate }: { onNavigate: (tab: string) => void
                       "ht-status-dot " + (src.enabled ? "is-ok" : "is-off")
                     }
                   >
-                    {src.enabled ? "Sẵn sàng" : "Chặn bot"}
+                    {crawling
+                      ? "Đang quét kho…"
+                      : src.enabled
+                        ? "Sẵn sàng"
+                        : "Chặn bot"}
                   </span>
                 </div>
+
+                {src.crawl_job?.note && (
+                  <div
+                    className={
+                      "ht-alert " + (crawling ? "is-running" : "is-success")
+                    }
+                  >
+                    <span>{src.crawl_job.note}</span>
+                  </div>
+                )}
 
                 {src.enabled && (
                   <>
@@ -138,7 +167,9 @@ export function SourcesPanel({ onNavigate }: { onNavigate: (tab: string) => void
                         <small>
                           {src.catalog_job?.source_pages
                             ? format(src.catalog_job.source_pages) + " trang"
-                            : "Trong source_catalog"}
+                            : src.crawl_job?.next_page
+                              ? "Đã quét " + format(src.crawl_job.next_page) + " trang"
+                              : "Trong source_catalog"}
                         </small>
                       </div>
                       <div
@@ -155,7 +186,9 @@ export function SourcesPanel({ onNavigate }: { onNavigate: (tab: string) => void
                         <small>
                           {synPct}%
                           {src.synopsis_job?.state
-                            ? " · " + (labels[src.synopsis_job.state] || src.synopsis_job.state)
+                            ? " · " +
+                              (labels[src.synopsis_job.state] ||
+                                src.synopsis_job.state)
                             : ""}
                         </small>
                       </div>
@@ -167,15 +200,39 @@ export function SourcesPanel({ onNavigate }: { onNavigate: (tab: string) => void
                     </div>
 
                     <div className="ht-sys-actions">
+                      {src.id !== "txt80" &&
+                        (crawling ? (
+                          <button
+                            type="button"
+                            className="ht-btn-danger"
+                            disabled={busyKey !== ""}
+                            onClick={() =>
+                              void runSourceAction(src.id, "crawl/stop")
+                            }
+                          >
+                            ⏸ Dừng quét kho
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="primary"
+                            disabled={busyKey !== ""}
+                            onClick={() =>
+                              void runSourceAction(src.id, "crawl/start")
+                            }
+                          >
+                            ▶ Quét toàn bộ kho (tự động)
+                          </button>
+                        ))}
                       <button
                         type="button"
-                        className="primary"
+                        className={src.id === "txt80" ? "primary" : ""}
                         disabled={busyKey !== ""}
                         onClick={() => void runSourceAction(src.id, "fetch-new")}
                       >
                         {busyKey === src.id + ":fetch-new"
-                          ? "Đang quét metadata…"
-                          : "＋ Quét truyện mới (metadata)"}
+                          ? "Đang quét nhanh…"
+                          : "＋ Quét nhanh trang mới"}
                       </button>
                       {src.id === "txt80" && (
                         <button

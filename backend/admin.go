@@ -135,6 +135,12 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	case "sources/update-chapters":
 		res, e := updateOngoingBooks(ctx, db)
 		result, err = res, e
+	case "sources/crawl/start":
+		res, e := startProviderCrawl(db, in.Section)
+		result, err = res, e
+	case "sources/crawl/stop":
+		res, e := stopProviderCrawl(db, in.Section)
+		result, err = res, e
 	case "users":
 		var uTerms []string
 		var uArgs []any
@@ -750,6 +756,17 @@ func listSources(ctx context.Context, db *sql.DB) ([]object, error) {
 			item["catalog_job"] = catJob
 			item["synopsis_job"] = synJob
 			item["covers_job"] = covJob
+		} else if p.Enabled {
+			cj, _ := first(ctx, db, "SELECT state, next_page, inserted, note FROM sync_jobs WHERE job_key=?", "crawl:"+p.ID)
+			providerCrawls.Lock()
+			_, liveRunning := providerCrawls.cancels[p.ID]
+			providerCrawls.Unlock()
+			if cj != nil {
+				if !liveRunning && str(cj["state"]) == "running" {
+					cj["state"] = "paused"
+				}
+				item["crawl_job"] = cj
+			}
 		}
 		out = append(out, item)
 	}
