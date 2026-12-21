@@ -57,6 +57,8 @@ services:
     ports:
       - "127.0.0.1:3080:3080"
       - "0.0.0.0:1455:3080"
+    volumes:
+      - ./api:/app/api:ro
     healthcheck:
       test: ["CMD", "/app/api", "-health"]
       interval: 10s

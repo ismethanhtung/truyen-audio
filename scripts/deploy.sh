@@ -4,16 +4,16 @@ cd "$(dirname "$0")/.."
 
 EC2_HOST="${EC2_HOST:-ec2-user@52.77.72.207}"
 EC2_KEY="${EC2_KEY:-/Users/thanhtung/Downloads/key-pair/tung-ec2.pem}"
-EC2_ARCH="${EC2_ARCH:-amd64}"
+EC2_ARCH="${EC2_ARCH:-arm64}"
 EC2_DIR="${EC2_DIR:-~/truyen-audio}"
 
 echo "==> Cross-compiling Go backend on Mac (linux/$EC2_ARCH)..."
 (cd backend && CGO_ENABLED=0 GOOS=linux GOARCH="$EC2_ARCH" go build -trimpath -ldflags="-s -w" -o ../api .)
 
-echo "==> Uploading binary + compose config to EC2..."
-rsync -az -e "ssh -i $EC2_KEY" api Dockerfile .dockerignore compose.yaml compose.sync.yaml "$EC2_HOST:$EC2_DIR/"
+echo "==> Uploading prebuilt binary to EC2..."
+rsync -az -e "ssh -i $EC2_KEY" api compose.yaml compose.sync.yaml "$EC2_HOST:$EC2_DIR/"
 
-echo "==> Building tiny runtime image (<1s) and restarting app on EC2..."
-ssh -i "$EC2_KEY" "$EC2_HOST" "cd $EC2_DIR && docker build -t truyen-audio-app:latest . && docker compose up -d --no-deps --no-build --wait --wait-timeout 60 app"
+echo "==> Restarting app container on EC2 (zero docker build)..."
+ssh -i "$EC2_KEY" "$EC2_HOST" "cd $EC2_DIR && docker compose up -d --no-deps --no-build --force-recreate --wait --wait-timeout 60 app"
 
 echo "==> Done! EC2 API is live."
