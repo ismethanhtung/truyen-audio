@@ -12,7 +12,7 @@ echo "==> Cross-compiling Go backend on Mac (linux/$EC2_ARCH)..."
 
 echo "==> Uploading prebuilt binary & dictionaries to EC2..."
 rsync -az -e "ssh -i $EC2_KEY" api compose.yaml compose.sync.yaml "$EC2_HOST:$EC2_DIR/"
-rsync -az -e "ssh -i $EC2_KEY" dict/ "$EC2_HOST:$EC2_DIR/dict/"
+rsync -az --delete -e "ssh -i $EC2_KEY" dict/ "$EC2_HOST:$EC2_DIR/dict/"
 
 echo "==> Restarting app container on EC2 (zero docker build)..."
 ssh -i "$EC2_KEY" "$EC2_HOST" "cd $EC2_DIR && docker compose up -d --no-deps --no-build --force-recreate --wait --wait-timeout 60 app"

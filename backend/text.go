@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"database/sql"
@@ -11,10 +10,10 @@ import (
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/traditionalchinese"
 	utf "golang.org/x/text/encoding/unicode"
-	"golang.org/x/text/transform"
 	"golang.org/x/text/unicode/norm"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"unicode"
@@ -24,6 +23,7 @@ import (
 func str(v any) string             { s, _ := v.(string); return s }
 func cut(s string, n int) string   { r := []rune(s); return string(r[:min(n, len(r))]) }
 func clean(s string, n int) string { return cut(norm.NFC.String(strings.TrimSpace(s)), n) }
+
 func decode(b []byte, enc string) (string, string, error) {
 	if enc == "" || enc == "auto" {
 		switch {
@@ -42,7 +42,7 @@ func decode(b []byte, enc string) (string, string, error) {
 				for _, c := range text {
 					if strings.ContainsRune("的了一是在不有我他这這个個为為人来來说說你她上也就到第章天地中下大小之书書道年时時", c) {
 						score++
-					} else if c == '�' || (c >= 0xe000 && c <= 0xf8ff) {
+					} else if c == '\ufffd' || (c >= 0xe000 && c <= 0xf8ff) {
 						score -= 5
 					}
 				}
@@ -86,154 +86,108 @@ func decode(b []byte, enc string) (string, string, error) {
 
 var dictRoot = "dict"
 
-type luatNhanRule struct {
-	prefix []rune
-	suffix []rune
-	target string
-}
-
 var (
 	reBraceChoice = regexp.MustCompile(`\{([^{}:]+):[^{}]*\}`)
 	reBraceWrap   = regexp.MustCompile(`\{([^{}]+)\}`)
 )
 
-func cleanDictValue(v string) string {
-	v = strings.TrimSpace(v)
-	if i := strings.IndexAny(v, "/|"); i > 0 {
-		v = v[:i]
-	}
-	v = reBraceChoice.ReplaceAllString(v, "$1")
-	v = reBraceWrap.ReplaceAllString(v, "$1")
-	v = strings.ReplaceAll(v, "☼", "")
-	return strings.TrimSpace(v)
+// dictEntry stores byte offsets into a single contiguous buffer (12 bytes/entry, zero GC pointers).
+type dictEntry struct {
+	kOff uint32
+	vOff uint32
+	kLen uint16
+	vLen uint16
 }
 
-var (
-	dictCountsMu sync.Mutex
-	dictCounts   = map[string]int{}
-)
+type flatDict struct {
+	data      []byte
+	entries   []dictEntry
+	blacklist []string
+}
 
-var luatNhanRules = sync.OnceValue(func() []luatNhanRule {
-	file, e := os.Open(dictRoot + "/LuatNhan.txt")
-	if e != nil {
-		return nil
+func (d *flatDict) Len() int {
+	if d == nil {
+		return 0
 	}
-	defer file.Close()
-	reader := bufio.NewReader(file)
-	head, _ := reader.Peek(2)
-	if bytes.Equal(head, []byte{255, 254}) {
-		reader = bufio.NewReader(transform.NewReader(reader, utf.UTF16(utf.LittleEndian, utf.UseBOM).NewDecoder()))
-	}
-	var rules []luatNhanRule
-	scanner := bufio.NewScanner(reader)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		k, v, ok := strings.Cut(line, "=")
-		if !ok || !strings.Contains(k, "{0}") || !strings.Contains(v, "{0}") {
-			continue
-		}
-		pre, suf, ok := strings.Cut(strings.TrimSpace(k), "{0}")
-		if !ok || (pre == "" && suf == "") {
-			continue
-		}
-		tv := strings.TrimSpace(v)
-		if i := strings.IndexAny(tv, "/|"); i > 0 {
-			tv = strings.TrimSpace(tv[:i])
-		}
-		if tv == "" || !strings.Contains(tv, "{0}") {
-			continue
-		}
-		rules = append(rules, luatNhanRule{prefix: []rune(pre), suffix: []rune(suf), target: tv})
-	}
-	dictCountsMu.Lock()
-	dictCounts["luat_nhan"] = len(rules)
-	dictCountsMu.Unlock()
-	return rules
-})
+	return len(d.entries)
+}
 
-var dictionary = sync.OnceValues(func() (map[string]string, error) {
-	words := make(map[string]string, 800000)
-	for _, name := range []string{"ChinesePhienAmWords", "VietPhrase", "Names"} {
-		file, e := os.Open(dictRoot + "/" + name + ".txt")
-		if e != nil {
-			return nil, e
+func (d *flatDict) Lookup(key string) (string, bool) {
+	if d == nil || len(d.entries) == 0 {
+		return "", false
+	}
+	kb := []byte(key)
+	n := len(d.entries)
+	idx := sort.Search(n, func(i int) bool {
+		e := d.entries[i]
+		return bytes.Compare(d.data[e.kOff:e.kOff+uint32(e.kLen)], kb) >= 0
+	})
+	if idx < n {
+		e := d.entries[idx]
+		if bytes.Equal(d.data[e.kOff:e.kOff+uint32(e.kLen)], kb) {
+			if e.vLen == 0 {
+				return "", true
+			}
+			return string(d.data[e.vOff : e.vOff+uint32(e.vLen)]), true
 		}
-		defer file.Close()
-		reader := bufio.NewReader(file)
-		head, _ := reader.Peek(2)
-		if bytes.Equal(head, []byte{255, 254}) {
-			reader = bufio.NewReader(transform.NewReader(reader, utf.UTF16(utf.LittleEndian, utf.UseBOM).NewDecoder()))
+	}
+	return "", false
+}
+
+var dictionary = sync.OnceValues(func() (*flatDict, error) {
+	raw, err := os.ReadFile(dictRoot + "/bundle.tsv")
+	if err != nil {
+		return nil, err
+	}
+	lineCount := bytes.Count(raw, []byte{'\n'}) + 1
+	entries := make([]dictEntry, 0, lineCount)
+	pos := 0
+	for pos < len(raw) {
+		nl := bytes.IndexByte(raw[pos:], '\n')
+		var lineEnd int
+		if nl < 0 {
+			lineEnd = len(raw)
+		} else {
+			lineEnd = pos + nl
 		}
-		count := 0
-		scanner := bufio.NewScanner(reader)
-		for scanner.Scan() {
-			k, v, ok := strings.Cut(strings.TrimSpace(scanner.Text()), "=")
-			if !ok || k == "" || strings.HasPrefix(k, "#") {
+		end := lineEnd
+		if end > pos && raw[end-1] == '\r' {
+			end--
+		}
+		if tab := bytes.IndexByte(raw[pos:end], '\t'); tab > 0 {
+			kLen := tab
+			vStart := pos + tab + 1
+			vLen := end - vStart
+			if kLen <= 65535 && vLen <= 65535 {
+				entries = append(entries, dictEntry{
+					kOff: uint32(pos),
+					vOff: uint32(vStart),
+					kLen: uint16(kLen),
+					vLen: uint16(vLen),
+				})
+			}
+		}
+		pos = lineEnd + 1
+	}
+
+	var bl []string
+	if bRaw, bErr := os.ReadFile(dictRoot + "/Blacklist.txt"); bErr == nil {
+		for _, line := range strings.Split(strings.ReplaceAll(string(bRaw), "\r\n", "\n"), "\n") {
+			t := strings.TrimSpace(line)
+			if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "BLACKLIST") {
 				continue
 			}
-			k = strings.TrimSpace(k)
-			cv := cleanDictValue(v)
-			if k == "" || cv == "" {
-				continue
-			}
-			words[k] = cv
-			count++
+			bl = append(bl, t)
 		}
-		if e := scanner.Err(); e != nil {
-			return nil, e
-		}
-		dictCountsMu.Lock()
-		dictCounts[name] = count
-		dictCountsMu.Unlock()
 	}
-	_ = luatNhanRules()
-	return words, nil
+	return &flatDict{data: raw, entries: entries, blacklist: bl}, nil
 })
 
 var (
 	dictOverridesMu sync.RWMutex
 	globalOverrides = map[string]string{}
 	storyOverrides  = map[int]map[string]string{}
-	ruleFlags       = map[string]bool{
-		"luat_nhan":   true,
-		"smart_le":    true,
-		"smart_de":    true,
-		"fix_spacing": true,
-	}
 )
-
-var defaultSeedOverrides = [][3]string{
-	{"宝可梦", "Pokémon", "name"},
-	{"火影", "Hỏa Ảnh", "name"},
-	{"火影忍者", "Naruto", "name"},
-	{"斗罗", "Đấu La", "name"},
-	{"斗罗大陆", "Đấu La Đại Lục", "name"},
-	{"全职高手", "Toàn Chức Cao Thủ", "name"},
-	{"叶修", "Diệp Tu", "name"},
-	{"千机伞", "Thiên Cơ Tán", "name"},
-	{"君莫笑", "Quân Mạc Tiếu", "name"},
-	{"原神", "Genshin Impact", "name"},
-	{"海贼王", "One Piece", "name"},
-	{"柯南", "Conan", "name"},
-	{"奥特曼", "Ultraman", "name"},
-	{"假面骑士", "Kamen Rider", "name"},
-	{"漫威", "Marvel", "name"},
-	{"小李飞刀", "Tiểu Lý Phi Đao", "name"},
-	{"恩静", "Ân Tĩnh", "name"},
-	{"仙剑", "Tiên Kiếm", "name"},
-	{"地下交通站", "Trạm Giao Thông Ngầm", "name"},
-	{"我靠", "Ta dựa vào", "phrase"},
-	{"摆烂", "nằm ườn", "phrase"},
-	{"氪金", "nạp tiền", "phrase"},
-	{"打脸", "vả mặt", "phrase"},
-	{"返现", "hoàn tiền", "phrase"},
-	{"签到", "điểm danh", "phrase"},
-	{"开局", "bắt đầu", "phrase"},
-	{"系统", "Hệ Thống", "name"},
-}
 
 func loadDictOverrides(ctx context.Context, db *sql.DB) {
 	if db == nil {
@@ -250,45 +204,19 @@ func loadDictOverrides(ctx context.Context, db *sql.DB) {
 		UNIQUE KEY idx_dict_story_src (story_id, source_text),
 		KEY idx_dict_story (story_id)
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`)
-	// Safely add enabled column on existing tables (ignore duplicate column error)
 	_, _ = db.ExecContext(ctx, "ALTER TABLE dict_overrides ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1 AFTER kind")
 
-	// Seed default custom entries once if table has 0 user rows so nothing is hidden
-	var existingCount int
-	if db.QueryRowContext(ctx, "SELECT COUNT(*) FROM dict_overrides WHERE story_id >= 0").Scan(&existingCount) == nil && existingCount == 0 {
-		ts := now()
-		for _, item := range defaultSeedOverrides {
-			_, _ = db.ExecContext(ctx,
-				"INSERT IGNORE INTO dict_overrides(story_id, source_text, target_text, kind, enabled, updated_at) VALUES(0,?,?,?,1,?)",
-				item[0], item[1], item[2], ts,
-			)
-		}
-	}
-
-	rows, err := db.QueryContext(ctx, "SELECT story_id, source_text, target_text, enabled FROM dict_overrides")
+	rows, err := db.QueryContext(ctx, "SELECT story_id, source_text, target_text, enabled FROM dict_overrides WHERE story_id >= 0")
 	if err != nil {
 		return
 	}
 	defer rows.Close()
 	g := map[string]string{}
 	s := map[int]map[string]string{}
-	flags := map[string]bool{
-		"luat_nhan":   true,
-		"smart_le":    true,
-		"smart_de":    true,
-		"fix_spacing": true,
-	}
 	for rows.Next() {
 		var sid, enabled int
 		var src, dst string
-		if rows.Scan(&sid, &src, &dst, &enabled) == nil && src != "" {
-			if sid == -1 && strings.HasPrefix(src, "rule:") {
-				flags[strings.TrimPrefix(src, "rule:")] = enabled != 0
-				continue
-			}
-			if enabled == 0 || dst == "" {
-				continue
-			}
+		if rows.Scan(&sid, &src, &dst, &enabled) == nil && enabled != 0 && src != "" && dst != "" {
 			if sid == 0 {
 				g[src] = dst
 			} else if sid > 0 {
@@ -302,7 +230,6 @@ func loadDictOverrides(ctx context.Context, db *sql.DB) {
 	dictOverridesMu.Lock()
 	globalOverrides = g
 	storyOverrides = s
-	ruleFlags = flags
 	dictOverridesMu.Unlock()
 }
 
@@ -314,45 +241,31 @@ var lines = regexp.MustCompile(` *\r?\n *`)
 var reDigitLetter = regexp.MustCompile(`(\d)([A-Za-zÀ-ỹ])`)
 var reLetterDigit = regexp.MustCompile(`([À-ỹ])(\d)`)
 
-func matchRunesAt(runes []rune, pos int, pat []rune) bool {
-	if len(pat) == 0 || pos+len(pat) > len(runes) {
-		return false
-	}
-	for k, r := range pat {
-		if runes[pos+k] != r {
-			return false
-		}
-	}
-	return true
-}
-
 func convert(text string) string {
 	return convertWithStory(text, 0)
 }
 
 func convertWithStory(text string, storyID int) string {
-	return convertDepth(text, storyID, 0)
-}
-
-func convertDepth(text string, storyID, depth int) string {
 	if !hasHan(text) && !strings.ContainsAny(text, "：，。“”{") {
 		return text
 	}
-	words, e := dictionary()
+	dict, e := dictionary()
 	if e != nil {
 		return text
 	}
-	rules := luatNhanRules()
+	// Apply Blacklist.txt removals before matching
+	for _, b := range dict.blacklist {
+		if strings.Contains(text, b) {
+			text = strings.ReplaceAll(text, b, "")
+		}
+	}
+
 	dictOverridesMu.RLock()
 	gOv := globalOverrides
 	var sOv map[string]string
 	if storyID > 0 {
 		sOv = storyOverrides[storyID]
 	}
-	useLuatNhan := ruleFlags["luat_nhan"]
-	useSmartLe := ruleFlags["smart_le"]
-	useSmartDe := ruleFlags["smart_de"]
-	useFixSpacing := ruleFlags["fix_spacing"]
 	dictOverridesMu.RUnlock()
 
 	runes := []rune(text)
@@ -364,10 +277,11 @@ func convertDepth(text string, storyID, depth int) string {
 			i++
 			continue
 		}
-		if c >= 0x3400 {
-			// 1. Check per-story & global hot-reload overrides first (highest priority)
+		if c >= 0x3400 || unicode.IsDigit(c) {
 			matched := false
 			maxJ := min(i+16, len(runes))
+
+			// 1. Per-story & global custom overrides (highest priority)
 			if len(sOv) > 0 {
 				for j := maxJ; j > i; j-- {
 					if v, ok := sOv[string(runes[i:j])]; ok {
@@ -397,59 +311,18 @@ func convertDepth(text string, storyID, depth int) string {
 				continue
 			}
 
-			// 2. Check LuatNhan pattern inversion rules (prefix + {0} + suffix)
-			if depth == 0 && useLuatNhan && len(rules) > 0 {
-				for _, r := range rules {
-					if len(r.prefix) > 0 && len(r.suffix) > 0 && matchRunesAt(runes, i, r.prefix) {
-						startX := i + len(r.prefix)
-						for xLen := 1; xLen <= 8 && startX+xLen+len(r.suffix) <= len(runes); xLen++ {
-							if runes[startX+xLen-1] < 0x3400 {
-								break
-							}
-							if matchRunesAt(runes, startX+xLen, r.suffix) {
-								inner := strings.TrimSpace(convertDepth(string(runes[startX:startX+xLen]), storyID, 1))
-								out.WriteString(strings.Replace(r.target, "{0}", inner, 1))
-								out.WriteByte(' ')
-								i = startX + xLen + len(r.suffix)
-								matched = true
-								break
-							}
-						}
-						if matched {
-							break
-						}
-					}
-				}
+			// 2. Merged vietphrase.zxc.io.vn dictionary (Names > Pronouns > Chapter > Number > VP1-3 > HanViet)
+			// For digits, only match multi-rune entries (e.g. "1000万") so plain numbers stay untouched.
+			minJ := i
+			if unicode.IsDigit(c) {
+				minJ = i + 1
 			}
-			if matched {
-				continue
-			}
-
-			// 3. Base dictionary (Names + VietPhrase + ChinesePhienAmWords)
-			for j := maxJ; j > i; j-- {
-				// Smart context rules for 了 and 的 when falling back to single char
-				if j == i+1 && ((c == '了' && useSmartLe) || (c == '的' && useSmartDe)) {
-					atClauseEnd := i+1 >= len(runes) || runes[i+1] < 0x3400 || punctuation[runes[i+1]] != ""
-					if c == '了' {
-						if atClauseEnd {
-							out.WriteString("rồi ")
-						}
-						i++
-						matched = true
-						break
+			for j := maxJ; j > minJ; j-- {
+				if v, ok := dict.Lookup(string(runes[i:j])); ok {
+					if v != "" {
+						out.WriteString(v)
+						out.WriteByte(' ')
 					}
-					if c == '的' {
-						if !atClauseEnd {
-							out.WriteString("của ")
-						}
-						i++
-						matched = true
-						break
-					}
-				}
-				if v, ok := words[string(runes[i:j])]; ok {
-					out.WriteString(v)
-					out.WriteByte(' ')
 					i = j
 					matched = true
 					break
@@ -459,7 +332,6 @@ func convertDepth(text string, storyID, depth int) string {
 				continue
 			}
 		} else if i > 0 && runes[i-1] >= 0x3400 && (unicode.IsLetter(c) || unicode.IsDigit(c)) {
-			// Ensure clean space between translated Chinese and following ASCII/digits
 			out.WriteByte(' ')
 		}
 		out.WriteRune(c)
@@ -471,10 +343,8 @@ func convertDepth(text string, storyID, depth int) string {
 	result := lines.ReplaceAllString(spaces.ReplaceAllString(out.String(), " "), "\n")
 	result = reBraceChoice.ReplaceAllString(result, "$1")
 	result = before.ReplaceAllString(after.ReplaceAllString(result, "$1"), "$1")
-	if useFixSpacing {
-		result = reDigitLetter.ReplaceAllString(result, "$1 $2")
-		result = reLetterDigit.ReplaceAllString(result, "$1 $2")
-	}
+	result = reDigitLetter.ReplaceAllString(result, "$1 $2")
+	result = reLetterDigit.ReplaceAllString(result, "$1 $2")
 	upper := true
 	return strings.Map(func(r rune) rune {
 		if strings.ContainsRune("\n.!?…“‘", r) {
@@ -506,18 +376,19 @@ func titleVI(title string) string {
 	}
 	return prefix + convert(title)
 }
+
 func translate(ctx context.Context, db *sql.DB, c object) (any, error) {
 	var title, body, engine, version string
 	err := db.QueryRowContext(ctx, `SELECT title,body,engine,version FROM translations WHERE chapter_id=? AND source_hash=? AND engine IN ('edited','ai','vietphrase') ORDER BY FIELD(engine,'edited','ai','vietphrase'),created_at DESC,version DESC LIMIT 1`, c["page"], c["source_hash"]).Scan(&title, &body, &engine, &version)
 	if err == sql.ErrNoRows {
-		words, e := dictionary()
+		dict, e := dictionary()
 		if e != nil {
 			return nil, e
 		}
 		title = titleVI(str(c["title"]))
 		body = convert(str(c["body"]))
 		engine = "vietphrase"
-		version = fmt.Sprintf("go-1-%d", len(words))
+		version = fmt.Sprintf("go-2-%d", dict.Len())
 		_, err = db.ExecContext(ctx, "INSERT IGNORE INTO translations VALUES(?,?,?,?,?,?,?)", c["page"], c["source_hash"], engine, version, title, body, now())
 	}
 	c["title"] = title

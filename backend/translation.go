@@ -32,15 +32,15 @@ func detectIssues(s string) []string {
 
 func auditTranslation(ctx context.Context, db *sql.DB) (object, error) {
 	// Ensure base dictionary is loaded so stats are populated
-	_, _ = dictionary()
-	dictCountsMu.Lock()
-	stats := object{
-		"phien_am":   dictCounts["ChinesePhienAmWords"],
-		"vietphrase": dictCounts["VietPhrase"],
-		"names":      dictCounts["Names"],
-		"luat_nhan":  dictCounts["luat_nhan"],
+	dict, _ := dictionary()
+	blCount := 0
+	if dict != nil {
+		blCount = len(dict.blacklist)
 	}
-	dictCountsMu.Unlock()
+	stats := object{
+		"total_entries": dict.Len(),
+		"blacklist":     blCount,
+	}
 
 	var ovGlobal, ovStory int
 	_ = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM dict_overrides WHERE story_id=0").Scan(&ovGlobal)
@@ -177,18 +177,9 @@ func listDictOverrides(ctx context.Context, db *sql.DB, storyID int, query strin
 		return nil, err
 	}
 	stories, _ := rows(ctx, db, "SELECT id, title, COALESCE(original_title,'') AS original_title FROM stories ORDER BY id DESC LIMIT 200")
-	dictOverridesMu.RLock()
-	rules := object{
-		"luat_nhan":   ruleFlags["luat_nhan"],
-		"smart_le":    ruleFlags["smart_le"],
-		"smart_de":    ruleFlags["smart_de"],
-		"fix_spacing": ruleFlags["fix_spacing"],
-	}
-	dictOverridesMu.RUnlock()
 	return object{
 		"items":   items,
 		"stories": stories,
-		"rules":   rules,
 	}, nil
 }
 
@@ -240,34 +231,15 @@ func deleteDictOverride(ctx context.Context, db *sql.DB, id int) (object, error)
 	return object{"deleted": id}, nil
 }
 
-func toggleDictOrRule(ctx context.Context, db *sql.DB, id int, ruleKey string, enabled bool) (object, error) {
+func toggleDictOrRule(ctx context.Context, db *sql.DB, id int, _ string, enabled bool) (object, error) {
 	val := 0
 	if enabled {
 		val = 1
 	}
-	ts := now()
-	if strings.TrimSpace(ruleKey) != "" {
-		k := "rule:" + strings.TrimSpace(ruleKey)
-		_, err := db.ExecContext(ctx,
-			`INSERT INTO dict_overrides(story_id, source_text, target_text, kind, enabled, updated_at)
-			 VALUES(-1, ?, 'rule', 'rule', ?, ?)
-			 ON DUPLICATE KEY UPDATE enabled=VALUES(enabled), updated_at=VALUES(updated_at)`,
-			k, val, ts,
-		)
-		if err != nil {
-			return nil, err
-		}
-		loadDictOverrides(ctx, db)
-		stateTxt := "Đã tắt"
-		if enabled {
-			stateTxt = "Đã bật"
-		}
-		return object{"ok": true, "message": fmt.Sprintf("%s quy tắc %s (áp dụng ngay).", stateTxt, ruleKey)}, nil
-	}
 	if id <= 0 {
 		return nil, validation("ID mục từ điển không hợp lệ.")
 	}
-	if _, err := db.ExecContext(ctx, "UPDATE dict_overrides SET enabled=?, updated_at=? WHERE id=?", val, ts, id); err != nil {
+	if _, err := db.ExecContext(ctx, "UPDATE dict_overrides SET enabled=?, updated_at=? WHERE id=?", val, now(), id); err != nil {
 		return nil, err
 	}
 	loadDictOverrides(ctx, db)
