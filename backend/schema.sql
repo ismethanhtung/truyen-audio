@@ -136,6 +136,9 @@ CREATE TABLE IF NOT EXISTS source_catalog (
   KEY by_section (section, source_number, source_id),
   KEY by_story (story_id),
   KEY by_synopsis (synopsis_state, source_number),
+  KEY idx_catalog_pending_num (story_id, source_number DESC, source_id DESC),
+  KEY idx_catalog_pending_sec (story_id, section, source_number DESC, source_id DESC),
+  KEY idx_catalog_pending_title (story_id, title(100)),
   FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
