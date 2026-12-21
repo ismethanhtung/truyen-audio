@@ -139,7 +139,10 @@ var luatNhanRules = sync.OnceValue(func() []luatNhanRule {
 		if !ok || (pre == "" && suf == "") {
 			continue
 		}
-		tv := cleanDictValue(v)
+		tv := strings.TrimSpace(v)
+		if i := strings.IndexAny(tv, "/|"); i > 0 {
+			tv = strings.TrimSpace(tv[:i])
+		}
 		if tv == "" || !strings.Contains(tv, "{0}") {
 			continue
 		}
