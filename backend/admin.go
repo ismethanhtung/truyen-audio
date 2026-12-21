@@ -234,7 +234,7 @@ func (v validation) Error() string { return string(v) }
 func capitalize(s string) string   { return cases.Title(language.Vietnamese, cases.NoLower).String(s) }
 
 var heading = regexp.MustCompile(`(?i)^(?:(?:chương|chapter)\s+(\d+|[ivxlcdm]+)(?:$|[\s.:–—-])|第\s*([零〇一二三四五六七八九十百千万两\d]+)\s*[章节回])`)
-var falseHeading = regexp.MustCompile(`^第\s*[零〇一二三四五六七八九十百千万两\d]+\s*回合|[。”」]$`)
+var falseHeading = regexp.MustCompile(`(?i)^第\s*[零〇一二三四五六七八九十百千万两\d]+\s*回合|[。”」]$|免费阅读|最新章节|无弹窗|https?://|ttp:|www\.`)
 var symbols = regexp.MustCompile(`[^\pL\pN]`)
 var placeholder = regexp.MustCompile(`编辑正在处理中|^[-_—*\s]+$`)
 
