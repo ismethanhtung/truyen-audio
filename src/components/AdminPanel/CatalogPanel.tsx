@@ -162,16 +162,43 @@ export function CatalogPanel({
               <option value="100">100 hàng</option>
             </select>
           </div>
-          <p id="c2Message" className="c2-message" role="status">
-            {error ||
-              (result
+          <div className="c2-status-bar">
+            <p id="c2Message" className="c2-message" role="status">
+              {result
                 ? format(result.total) +
                   " truyện · " +
                   format(result.synopses?.saved || 0) +
-                  " giới thiệu · " +
-                  (job?.stage || "")
-                : "Đang đọc danh mục…")}
-          </p>
+                  " giới thiệu"
+                : "Đang đọc danh mục…"}
+            </p>
+            {(error || (job?.stage && job.stage !== "Sẵn sàng")) && (
+              <div
+                className={
+                  "c2-alert" +
+                  (error || job?.state === "paused" || job?.failed
+                    ? " is-error"
+                    : job?.busy
+                      ? " is-running"
+                      : "")
+                }
+                role="alert"
+              >
+                <span>
+                  {error ||
+                    (job?.title ? job.title + " · " : "") + (job?.stage || "")}
+                </span>
+                {job?.state === "paused" && (
+                  <button
+                    type="button"
+                    className="c2-alert-btn"
+                    onClick={() => void command("resume", {})}
+                  >
+                    Thử lại
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           <div
             className="c2-scroller"
             tabIndex={0}
@@ -231,20 +258,20 @@ export function CatalogPanel({
                         <a href={"/truyen/" + b.story}>Đã lưu</a>
                       ) : (
                         <button
+                          type="button"
+                          className="primary"
+                          disabled={job?.busy}
                           onClick={() => {
-                            if (
-                              confirm(
-                                "Bạn có quyền nhập và đăng “" + b.title + "”?",
-                              )
-                            )
-                              void command("start", {
-                                links: b.source_url,
-                                rights: true,
-                                priority: true,
-                              });
+                            void command("start", {
+                              links: b.source_url,
+                              rights: true,
+                              priority: true,
+                            });
                           }}
                         >
-                          Nhập truyện
+                          {job?.busy && job.title === b.source_id
+                            ? "Đang nhập…"
+                            : "Nhập truyện"}
                         </button>
                       )}
                     </td>

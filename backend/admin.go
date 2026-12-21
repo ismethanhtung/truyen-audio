@@ -265,19 +265,25 @@ func insertBook(ctx context.Context, db *sql.DB, in *input, list []part, origin 
 	}
 	t := now()
 	exec("UPDATE stories SET original_title=?,original_author=?,genre=?,description=?,language=?,status=?,tags=?,cover_hash=?,created_at=?,updated_at=? WHERE id=?", clean(in.OriginalTitle, 300), clean(in.OriginalAuthor, 200), clean(in.Genre, 100), clean(in.Description, 15000), clean(in.Language, 24), clean(in.Status, 40), clean(in.Tags, 500), img, t, t, id)
-	for i, p := range list {
-		if e != nil {
-			break
+	const batchSize = 200
+	for start := 0; start < len(list) && e == nil; start += batchSize {
+		end := min(len(list), start+batchSize)
+		placeholders := make([]string, 0, end-start)
+		args := make([]any, 0, (end-start)*8)
+		for i := start; i < end; i++ {
+			p := list[i]
+			var num any
+			if m := heading.FindStringSubmatch(p.title); m != nil {
+				num = m[1] + m[2]
+			}
+			var b bytes.Buffer
+			encoder := json.NewEncoder(&b)
+			encoder.SetEscapeHTML(false)
+			encoder.Encode([]string{p.title, p.body})
+			placeholders = append(placeholders, "(?,?,?,?,?,'Toàn văn','ok',?,?,?)")
+			args = append(args, fmt.Sprintf("s%dc%d", id, i+1), id, i+1, p.title, p.body, digest(bytes.TrimSpace(b.Bytes())), num, utf8.RuneCountInString(p.body))
 		}
-		var num any
-		if m := heading.FindStringSubmatch(p.title); m != nil {
-			num = m[1] + m[2]
-		}
-		var b bytes.Buffer
-		encoder := json.NewEncoder(&b)
-		encoder.SetEscapeHTML(false)
-		encoder.Encode([]string{p.title, p.body})
-		exec("INSERT INTO chapters(id,story_id,seq,title,body,kind,quality,source_hash,source_number,chars) VALUES(?,?,?,?,?,'Toàn văn','ok',?,?,?)", fmt.Sprintf("s%dc%d", id, i+1), id, i+1, p.title, p.body, digest(bytes.TrimSpace(b.Bytes())), num, utf8.RuneCountInString(p.body))
+		exec("INSERT INTO chapters(id,story_id,seq,title,body,kind,quality,source_hash,source_number,chars) VALUES"+strings.Join(placeholders, ","), args...)
 	}
 	if origin != nil {
 		exec(originSQL, origin.args(id, hash, len(in.Source))...)

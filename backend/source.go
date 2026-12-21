@@ -32,11 +32,11 @@ type sourceInfo struct {
 }
 
 const originSQL = `INSERT INTO source_catalog(source_id,source_number,section,title,original_title,author,original_author,status,source_status,cover_url,source_url,source_date,file_size,story_id,content_hash,original_description,expected_bytes,received_bytes,import_note,updated_at)
-VALUES(?,0,'qita','','','','','','','',?,'','',?,?,?,?,?,?,UNIX_TIMESTAMP()*1000)
-ON DUPLICATE KEY UPDATE source_url=VALUES(source_url),story_id=VALUES(story_id),content_hash=VALUES(content_hash),original_description=VALUES(original_description),source_date=VALUES(source_date),expected_bytes=VALUES(expected_bytes),received_bytes=VALUES(received_bytes),import_note=VALUES(import_note),updated_at=VALUES(updated_at)`
+VALUES(?,0,'qita','','','','','','','',?,?,'',?,?,?,?,?,?,UNIX_TIMESTAMP()*1000)
+ON DUPLICATE KEY UPDATE source_url=VALUES(source_url),story_id=VALUES(story_id),content_hash=VALUES(content_hash),original_description=VALUES(original_description),expected_bytes=VALUES(expected_bytes),received_bytes=VALUES(received_bytes),import_note=VALUES(import_note),updated_at=VALUES(updated_at)`
 
 func (o sourceInfo) args(id int64, hash string, n int) []any {
-	return []any{o.Key, o.URL, id, hash, o.description, o.date, o.expected, n, o.note}
+	return []any{o.Key, o.URL, o.date, id, hash, o.description, o.expected, n, o.note}
 }
 
 var hosts = map[string]string{"html": " www.txt80.cc txt80.cc ", "cover": " img.txt80.cc www.txt80.cc ", "txt": " d.txt80.la d.txt80.com d.txt80.cc d.txt02.com d.txt02.cc www.txt80.cc "}
@@ -89,7 +89,7 @@ func fetch(ctx context.Context, raw, kind, referer string, strict bool) ([]byte,
 		case <-time.After(d):
 		}
 	}
-	nextRequest = time.Now().Add(1400 * time.Millisecond)
+	nextRequest = time.Now().Add(400 * time.Millisecond)
 	client := http.Client{Timeout: 90 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		if len(via) > 3 || safeURL(r.URL.String(), kind) == "" || r.URL.Scheme != "https" || strict && (r.URL.Path != via[0].URL.Path || r.URL.RawQuery != "") {
 			return errors.New("Chuyển hướng không hợp lệ")

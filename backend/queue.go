@@ -199,7 +199,7 @@ func processSource(db *sql.DB, b sourceLink) (outcome, error) {
 	}
 	o.title = in.Title
 	hash := digest(in.Source)
-	e = db.QueryRowContext(ctx, "SELECT story FROM imports WHERE source_hash=? UNION SELECT id FROM stories WHERE title=? AND author=? LIMIT 1", hash, in.Title, in.Author).Scan(&o.story)
+	e = db.QueryRowContext(ctx, "SELECT story_id FROM source_catalog WHERE content_hash=? AND story_id IS NOT NULL UNION SELECT id FROM stories WHERE title=? AND author=? LIMIT 1", hash, in.Title, in.Author).Scan(&o.story)
 	if e == nil {
 		o.note = "Trùng nội dung hoặc tên và tác giả"
 		_, e = db.ExecContext(ctx, originSQL, meta.args(o.story, hash, len(in.Source))...)
@@ -238,8 +238,10 @@ func runJobs(db *sql.DB, j *job) {
 			_, e = db.Exec("REPLACE INTO import_items(run_id,source_id,url,title,story_id,outcome,chapters,received,note,updated) VALUES(?,?,?,?,?,?,?,?,?,?)", j.ID, b.Key, b.URL, o.title, o.story, o.status, o.chapters, o.size, o.note, now())
 		}
 		if e != nil {
+			msg := cut(e.Error(), 240)
+			_, _ = db.Exec("REPLACE INTO import_items(run_id,source_id,url,title,story_id,outcome,chapters,received,note,updated) VALUES(?,?,?,?,?,?,?,?,?,?)", j.ID, b.Key, b.URL, o.title, o.story, "failed", 0, 0, msg, now())
 			j.State = "paused"
-			j.Stage = "Kiểm tra nguồn, dung lượng và kết nối MySQL."
+			j.Stage = "Lỗi (" + b.Key + "): " + msg
 			j.save(db)
 			return
 		}
