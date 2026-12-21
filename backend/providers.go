@@ -236,20 +236,24 @@ func scanZXCS(ctx context.Context, db *sql.DB) (object, error) {
 			continue
 		}
 		pages++
-		doc.Find(".book-list-item").Each(func(_ int, item *goquery.Selection) {
-			a := item.Find("a[href]").First()
+		seen := map[int64]bool{}
+		doc.Find("a[href$='.html'][title]").Each(func(_ int, a *goquery.Selection) {
 			href, _ := a.Attr("href")
+			if !strings.Contains(href, "/"+c.path+"/") {
+				return
+			}
 			idNum := parseNum(href)
-			if idNum <= 0 {
+			if idNum <= 0 || seen[idNum] {
 				return
 			}
-			img := item.Find("img").First()
-			rawTitle := strings.TrimSpace(img.AttrOr("title", ""))
-			if rawTitle == "" {
-				rawTitle = strings.TrimSpace(item.Find("h3, h4, .book-title").First().Text())
-			}
+			rawTitle := strings.TrimSpace(a.AttrOr("title", ""))
 			if rawTitle == "" {
 				return
+			}
+			seen[idNum] = true
+			img := a.Find("img").First()
+			if img.Length() == 0 {
+				img = a.Parent().Find("img").First()
 			}
 			coverSrc := strings.TrimSpace(img.AttrOr("src", ""))
 			if strings.HasPrefix(coverSrc, "/") && !strings.Contains(coverSrc, "placeholder") {
