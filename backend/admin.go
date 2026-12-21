@@ -55,11 +55,7 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	db := s.DB
 	if r.Method == "GET" || r.Method == "HEAD" {
 		if action == "" {
-			file := "login"
-			if logged {
-				file = "studio"
-			}
-			http.ServeFile(w, r, ".generated/"+file+".html")
+			s.serveSPA(w, r)
 			return
 		}
 		if logged && action == "session" {

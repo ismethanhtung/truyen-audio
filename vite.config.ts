@@ -17,9 +17,23 @@ export default defineConfig({
         target: process.env.API_TARGET || "https://truyen-api.thanhtung.xyz",
         changeOrigin: true,
       },
-      "/thanhtung": {
+      "/thanhtung/": {
         target: process.env.API_TARGET || "https://truyen-api.thanhtung.xyz",
         changeOrigin: true,
+        cookieDomainRewrite: "",
+        headers: {
+          Origin: process.env.API_TARGET || "https://truyen-api.thanhtung.xyz",
+        },
+        configure(proxy) {
+          proxy.on("proxyRes", (proxyRes) => {
+            const cookies = proxyRes.headers["set-cookie"];
+            if (cookies) {
+              proxyRes.headers["set-cookie"] = cookies.map((c) =>
+                c.replace(/;\s*Secure/gi, ""),
+              );
+            }
+          });
+        },
       },
     },
   },
