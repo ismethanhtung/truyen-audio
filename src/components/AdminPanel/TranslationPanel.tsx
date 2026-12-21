@@ -72,6 +72,24 @@ type TestRes = {
   matched: { source: string; target: string; scope: string }[];
 };
 
+type HistoryBatch = {
+  batch_id: number;
+  total: number;
+  active: number;
+  created_at: number;
+};
+
+type HistoryItem = {
+  id: number;
+  batch_id: number;
+  item_key: string;
+  story_id: number;
+  old_title: string;
+  new_title: string;
+  reverted: number;
+  created_at: number;
+};
+
 const SAMPLES = [
   "斗罗，吾为魂兽共主",
   "我在斗罗召唤宝可梦",
@@ -115,12 +133,18 @@ const ghostBtnStyle: React.CSSProperties = {
 };
 
 export function TranslationPanel() {
-  const [sub, setSub] = useState<"audit" | "chapters" | "dict" | "sandbox" | "ai">("audit");
+  const [sub, setSub] = useState<"audit" | "chapters" | "dict" | "history" | "sandbox" | "ai">("audit");
   const [audit, setAudit] = useState<AuditData | null>(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState("");
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+
+  // Selective approval & History/Undo state
+  const [selectedKeys, setSelectedKeys] = useState<Record<string, boolean>>({});
+  const [histBatches, setHistBatches] = useState<HistoryBatch[]>([]);
+  const [histItems, setHistItems] = useState<HistoryItem[]>([]);
+  const [activeBatch, setActiveBatch] = useState<string>("");
 
   // Chapter content audit state (R2)
   const [selectedStoryId, setSelectedStoryId] = useState(0);
@@ -165,6 +189,19 @@ export function TranslationPanel() {
       const list = res.stories || [];
       setStories(list);
       setSelectedStoryId((prev) => (prev === 0 && list.length > 0 ? list[0].id : prev));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, []);
+
+  const loadHistory = useCallback(async (batchFilter = "") => {
+    try {
+      const res = await request<{ batches: HistoryBatch[]; items: HistoryItem[] }>(
+        "translation/history",
+        { filter: batchFilter },
+      );
+      setHistBatches(res.batches || []);
+      setHistItems(res.items || []);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -267,12 +304,11 @@ export function TranslationPanel() {
   }
 
   async function handleRetranslateCatalog(mode: "issues" | "all") {
-    if (
-      mode === "all" &&
-      !confirm(
-        "Dịch lại tiêu đề & mô tả cho toàn bộ kho nguồn theo từ điển mới? Có thể mất 10–25 giây.",
-      )
-    ) {
+    const msg =
+      mode === "all"
+        ? "Dịch lại tiêu đề & mô tả cho TOÀN BỘ kho nguồn theo từ điển mới? Hệ thống sẽ lưu lịch sử để anh có thể hoàn tác."
+        : `Áp dụng dịch lại cho ${format(totalIssues)} mục đang phát hiện lỗi? Hệ thống sẽ lưu lịch sử để anh xem lại và hoàn tác bất cứ lúc nào.`;
+    if (!confirm(msg)) {
       return;
     }
     setBusy(`retranslate-${mode}`);
@@ -284,12 +320,65 @@ export function TranslationPanel() {
         { filter: mode },
       );
       setNotice(res.message);
+      setSelectedKeys({});
       await loadAudit();
+      void loadHistory(activeBatch);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy("");
     }
+  }
+
+  async function handleRetranslateSelected() {
+    const keys = Object.keys(selectedKeys).filter((k) => selectedKeys[k]);
+    if (keys.length === 0) return;
+    setBusy("retranslate-selected");
+    setError("");
+    setNotice("");
+    try {
+      const res = await request<{ updated: number; message: string }>(
+        "translation/retranslate-selected",
+        { links: keys.join(",") },
+      );
+      setNotice(res.message);
+      setSelectedKeys({});
+      await loadAudit();
+      void loadHistory(activeBatch);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleUndo(rowId: number, batchId = "") {
+    if (
+      batchId &&
+      !confirm("Hoàn tác toàn bộ các mục trong đợt dịch này về bản trước đó?")
+    ) {
+      return;
+    }
+    setBusy(rowId ? `undo-${rowId}` : `undo-batch-${batchId}`);
+    setError("");
+    setNotice("");
+    try {
+      const res = await request<{ reverted: number; message: string }>(
+        "translation/undo",
+        { id: rowIDOrZero(rowId), filter: batchId },
+      );
+      setNotice(res.message);
+      await loadHistory(activeBatch);
+      void loadAudit();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function rowIDOrZero(n: number) {
+    return n > 0 ? n : 0;
   }
 
   async function handleRetranslateStory(sid: number) {
@@ -377,10 +466,8 @@ export function TranslationPanel() {
           [
             ["audit", `Tiêu đề & Mô tả (${format(totalIssues)})`],
             ["chapters", "Nội dung chương (R2)"],
-            [
-              "dict",
-              `Từ điển & Tên riêng (${format((audit?.overrides_global ?? 0) + (audit?.overrides_story ?? 0))})`,
-            ],
+            ["dict", `Từ điển & Tên riêng (${format((audit?.overrides_global ?? 0) + (audit?.overrides_story ?? 0))})`],
+            ["history", "Lịch sử & Hoàn tác"],
             ["sandbox", "Thử nghiệm dịch"],
             ["ai", "Biên tập AI · Sắp ra mắt"],
           ] as const
@@ -392,6 +479,7 @@ export function TranslationPanel() {
             onClick={() => {
               setSub(id);
               if (id === "sandbox" && !testRes) void runSandbox();
+              if (id === "history") void loadHistory(activeBatch);
               if (id === "chapters" && !storyAudit && selectedStoryId > 0) {
                 void handleAuditStory(selectedStoryId);
               }
@@ -456,16 +544,30 @@ export function TranslationPanel() {
                   Bấm <b>✨ Dịch lại toàn bộ mục lỗi</b> ở góc trên để sửa toàn bộ {format(totalIssues)} mục trong kho nguồn &amp; đồng bộ thư viện.
                 </p>
               </div>
-              <button
-                type="button"
-                style={ghostBtnStyle}
-                disabled={!!busy}
-                onClick={() => void handleRetranslateCatalog("all")}
-              >
-                {busy === "retranslate-all"
-                  ? "Đang dịch lại toàn kho…"
-                  : "↻ Dịch lại toàn bộ kho"}
-              </button>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                {Object.values(selectedKeys).filter(Boolean).length > 0 && (
+                  <button
+                    type="button"
+                    style={primaryBtnStyle}
+                    disabled={!!busy}
+                    onClick={() => void handleRetranslateSelected()}
+                  >
+                    {busy === "retranslate-selected"
+                      ? "Đang áp dụng…"
+                      : `✓ Áp dụng ${Object.values(selectedKeys).filter(Boolean).length} dòng đã chọn`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  style={ghostBtnStyle}
+                  disabled={!!busy}
+                  onClick={() => void handleRetranslateCatalog("all")}
+                >
+                  {busy === "retranslate-all"
+                    ? "Đang dịch lại toàn kho…"
+                    : "↻ Dịch lại toàn bộ kho"}
+                </button>
+              </div>
             </div>
 
             {!audit || audit.samples.length === 0 ? (
@@ -477,6 +579,22 @@ export function TranslationPanel() {
                 <table className="ht-table">
                   <thead>
                     <tr>
+                      <th style={{ width: 32 }}>
+                        <input
+                          type="checkbox"
+                          checked={
+                            audit.samples.length > 0 &&
+                            audit.samples.every((s) => selectedKeys[s.source_id])
+                          }
+                          onChange={(e) => {
+                            const next: Record<string, boolean> = {};
+                            if (e.target.checked) {
+                              for (const s of audit.samples) next[s.source_id] = true;
+                            }
+                            setSelectedKeys(next);
+                          }}
+                        />
+                      </th>
                       <th>Mã</th>
                       <th>Tiêu đề hiện tại (đang lỗi)</th>
                       <th>Xem trước sau khi dịch lại</th>
@@ -486,6 +604,18 @@ export function TranslationPanel() {
                   <tbody>
                     {audit.samples.map((s) => (
                       <tr key={s.source_id}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={!!selectedKeys[s.source_id]}
+                            onChange={(e) =>
+                              setSelectedKeys((prev) => ({
+                                ...prev,
+                                [s.source_id]: e.target.checked,
+                              }))
+                            }
+                          />
+                        </td>
                         <td style={{ whiteSpace: "nowrap", fontSize: 12 }}>
                           <code>{s.source_id}</code>
                         </td>
@@ -909,7 +1039,124 @@ export function TranslationPanel() {
         </section>
       )}
 
-      {/* TAB 4: SANDBOX */}
+      {/* TAB 4: HISTORY & UNDO */}
+      {sub === "history" && (
+        <>
+          <section className="ht-card ht-sys-card" style={{ marginBottom: 16 }}>
+            <div className="ht-sys-head" style={{ marginBottom: 12 }}>
+              <div>
+                <h2>Các đợt dịch lại gần đây (có thể hoàn tác)</h2>
+                <p>
+                  Mỗi lần áp dụng sửa dịch đều tự động lưu bản cũ trước khi ghi đè. Bấm chọn một đợt để xem chi tiết hoặc hoàn tác cả đợt.
+                </p>
+              </div>
+              <button
+                type="button"
+                style={ghostBtnStyle}
+                onClick={() => void loadHistory(activeBatch)}
+              >
+                ↻ Tải lại lịch sử
+              </button>
+            </div>
+
+            {histBatches.length === 0 ? (
+              <p className="ht-muted">
+                Chưa có đợt dịch lại nào được ghi nhận kể từ khi bật lịch sử. Các lần dịch lại từ bây giờ trở đi sẽ tự động xuất hiện tại đây để anh xem và hoàn tác.
+              </p>
+            ) : (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+                <button
+                  type="button"
+                  style={tabBtnStyle(activeBatch === "")}
+                  onClick={() => {
+                    setActiveBatch("");
+                    void loadHistory("");
+                  }}
+                >
+                  Tất cả các đợt
+                </button>
+                {histBatches.map((b) => {
+                  const idStr = String(b.batch_id);
+                  return (
+                    <div key={b.batch_id} style={{ display: "inline-flex", gap: 4, alignItems: "center" }}>
+                      <button
+                        type="button"
+                        style={tabBtnStyle(activeBatch === idStr)}
+                        onClick={() => {
+                          setActiveBatch(idStr);
+                          void loadHistory(idStr);
+                        }}
+                      >
+                        {new Date(b.created_at).toLocaleString("vi-VN")} ({format(b.active)}/{format(b.total)})
+                      </button>
+                      {b.active > 0 && (
+                        <button
+                          type="button"
+                          style={{ ...ghostBtnStyle, padding: "6px 10px", fontSize: 12 }}
+                          disabled={busy === `undo-batch-${idStr}`}
+                          onClick={() => void handleUndo(0, idStr)}
+                        >
+                          ↩ Hoàn tác đợt
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {histItems.length > 0 && (
+            <section className="ht-card ht-sys-card">
+              <div className="ht-sys-head" style={{ marginBottom: 12 }}>
+                <div>
+                  <h2>Chi tiết các mục đã thay đổi (100 dòng gần nhất)</h2>
+                  <p>So sánh bản cũ và bản mới, có thể hoàn tác riêng từng dòng anh chưa ưng ý.</p>
+                </div>
+              </div>
+              <div className="ht-table-wrap">
+                <table className="ht-table">
+                  <thead>
+                    <tr>
+                      <th>Mã</th>
+                      <th>Bản cũ (trước khi sửa)</th>
+                      <th>Bản mới (đã áp dụng)</th>
+                      <th>Hoàn tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {histItems.map((it) => (
+                      <tr key={it.id} style={{ opacity: it.reverted ? 0.55 : 1 }}>
+                        <td style={{ whiteSpace: "nowrap", fontSize: 12 }}>
+                          <code>{it.item_key}</code>
+                        </td>
+                        <td style={{ color: "#6b7280" }}>{it.old_title}</td>
+                        <td style={{ fontWeight: 500, color: "#15803d" }}>{it.new_title}</td>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          {it.reverted ? (
+                            <span className="ht-badge">Đã hoàn tác</span>
+                          ) : (
+                            <button
+                              type="button"
+                              style={{ ...ghostBtnStyle, padding: "5px 10px", fontSize: 12 }}
+                              disabled={busy === `undo-${it.id}`}
+                              onClick={() => void handleUndo(it.id)}
+                            >
+                              ↩ Hoàn tác
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+        </>
+      )}
+
+      {/* TAB 5: SANDBOX */}
       {sub === "sandbox" && (
         <section className="ht-card ht-sys-card">
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>

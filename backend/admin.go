@@ -167,6 +167,17 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	case "translation/fix-story-chapters":
 		res, e := fixStoryChapters(ctx, db, in.ID, in.OriginalTitle, in.Title)
 		result, err = res, e
+	case "translation/retranslate-selected":
+		res, e := retranslateSelected(ctx, db, in.Links)
+		result, err = res, e
+	case "translation/history":
+		var bID int64
+		fmt.Sscanf(in.Filter, "%d", &bID)
+		res, e := listTranslationHistory(ctx, db, bID)
+		result, err = res, e
+	case "translation/undo":
+		res, e := undoTranslation(ctx, db, in.ID, in.Filter)
+		result, err = res, e
 	case "users":
 		var uTerms []string
 		var uArgs []any

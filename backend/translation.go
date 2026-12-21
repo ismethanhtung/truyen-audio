@@ -256,7 +256,9 @@ func retranslateCatalog(ctx context.Context, db *sql.DB, mode string) (object, e
 	type fixItem struct {
 		srcID   string
 		storyID int64
+		oldT    string
 		newT    string
+		oldD    string
 		newD    string
 		hasDesc bool
 	}
@@ -285,7 +287,7 @@ func retranslateCatalog(ctx context.Context, db *sql.DB, mode string) (object, e
 			newD = convertWithStory(cut(origDesc, 1200), int(sid))
 		}
 		if newT != title || (needsDesc && newD != desc) {
-			fixes = append(fixes, fixItem{srcID: srcID, storyID: sid, newT: newT, newD: newD, hasDesc: needsDesc})
+			fixes = append(fixes, fixItem{srcID: srcID, storyID: sid, oldT: title, newT: newT, oldD: desc, newD: newD, hasDesc: needsDesc})
 		}
 	}
 	rows.Close()
@@ -294,6 +296,7 @@ func retranslateCatalog(ctx context.Context, db *sql.DB, mode string) (object, e
 		return object{"updated": 0, "message": "Không có tiêu đề hay mô tả nào cần dịch lại."}, nil
 	}
 
+	ensureHistoryTable(ctx, db)
 	ts := now()
 	updated := 0
 	const batchSize = 400
@@ -304,6 +307,10 @@ func retranslateCatalog(ctx context.Context, db *sql.DB, mode string) (object, e
 			return nil, err
 		}
 		for _, f := range fixes[start:end] {
+			_, _ = tx.ExecContext(ctx,
+				"INSERT INTO translation_history(batch_id, scope, item_key, story_id, old_title, new_title, old_desc, new_desc, reverted, created_at) VALUES(?,?,?,?,?,?,?,?,0,?)",
+				ts, "catalog", f.srcID, f.storyID, cut(f.oldT, 740), cut(f.newT, 740), f.oldD, f.newD, ts,
+			)
 			if f.hasDesc {
 				_, err = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, description=?, updated_at=? WHERE source_id=?", cut(f.newT, 740), f.newD, ts, f.srcID)
 			} else {
@@ -324,8 +331,9 @@ func retranslateCatalog(ctx context.Context, db *sql.DB, mode string) (object, e
 	}
 
 	return object{
-		"updated": updated,
-		"message": fmt.Sprintf("Đã dịch lại thành công %d truyện trong kho nguồn (và đồng bộ tiêu đề sang thư viện).", updated),
+		"updated":  updated,
+		"batch_id": ts,
+		"message":  fmt.Sprintf("Đã dịch lại %d truyện (đã lưu lịch sử đợt #%d — có thể hoàn tác bất cứ lúc nào).", updated, ts),
 	}, nil
 }
 
@@ -654,5 +662,164 @@ func fixStoryChapters(ctx context.Context, db *sql.DB, storyID int, findStr, rep
 		"fixed":   fixedChapters,
 		"bundles": dirtyBundleCount,
 		"message": fmt.Sprintf("Đã sửa sạch %d chương (cập nhật %d gói R2).", fixedChapters, dirtyBundleCount),
+	}, nil
+}
+
+func ensureHistoryTable(ctx context.Context, db *sql.DB) {
+	_, _ = db.ExecContext(ctx, `CREATE TABLE IF NOT EXISTS translation_history (
+		id INT AUTO_INCREMENT PRIMARY KEY,
+		batch_id BIGINT NOT NULL,
+		scope VARCHAR(24) NOT NULL DEFAULT 'catalog',
+		item_key VARCHAR(64) NOT NULL,
+		story_id BIGINT NOT NULL DEFAULT 0,
+		old_title VARCHAR(760) NOT NULL,
+		new_title VARCHAR(760) NOT NULL,
+		old_desc TEXT,
+		new_desc TEXT,
+		reverted TINYINT NOT NULL DEFAULT 0,
+		created_at BIGINT NOT NULL,
+		KEY idx_hist_batch (batch_id, id),
+		KEY idx_hist_created (created_at DESC)
+	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`)
+}
+
+func retranslateSelected(ctx context.Context, db *sql.DB, rawKeys string) (object, error) {
+	var keys []string
+	for _, k := range strings.Split(rawKeys, ",") {
+		k = strings.TrimSpace(k)
+		if k != "" {
+			keys = append(keys, k)
+		}
+	}
+	if len(keys) == 0 {
+		return nil, validation("Chưa chọn dòng nào để dịch lại.")
+	}
+	ensureHistoryTable(ctx, db)
+	ts := now()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	updated := 0
+	for _, srcID := range keys {
+		var title, origTitle, desc, origDesc string
+		var storyID sql.NullInt64
+		if err := tx.QueryRowContext(ctx, "SELECT title, original_title, COALESCE(description,''), COALESCE(original_description,''), story_id FROM source_catalog WHERE source_id=?", srcID).Scan(&title, &origTitle, &desc, &origDesc, &storyID); err != nil || origTitle == "" {
+			continue
+		}
+		sid := int64(0)
+		if storyID.Valid {
+			sid = storyID.Int64
+		}
+		newT := capitalize(convertWithStory(origTitle, int(sid)))
+		newD := desc
+		if origDesc != "" {
+			newD = convertWithStory(cut(origDesc, 1200), int(sid))
+		}
+		if newT == title && newD == desc {
+			continue
+		}
+		_, _ = tx.ExecContext(ctx,
+			"INSERT INTO translation_history(batch_id, scope, item_key, story_id, old_title, new_title, old_desc, new_desc, reverted, created_at) VALUES(?,?,?,?,?,?,?,?,0,?)",
+			ts, "catalog", srcID, sid, cut(title, 740), cut(newT, 740), desc, newD, ts,
+		)
+		if origDesc != "" {
+			_, _ = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, description=?, updated_at=? WHERE source_id=?", cut(newT, 740), newD, ts, srcID)
+		} else {
+			_, _ = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, updated_at=? WHERE source_id=?", cut(newT, 740), ts, srcID)
+		}
+		if sid > 0 {
+			_, _ = tx.ExecContext(ctx, "UPDATE stories SET title=?, updated_at=? WHERE id=?", cut(newT, 240), ts, sid)
+		}
+		updated++
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return object{
+		"updated":  updated,
+		"batch_id": ts,
+		"message":  fmt.Sprintf("Đã áp dụng %d dòng đã chọn (đã lưu lịch sử để có thể hoàn tác).", updated),
+	}, nil
+}
+
+func listTranslationHistory(ctx context.Context, db *sql.DB, batchID int64) (object, error) {
+	ensureHistoryTable(ctx, db)
+	batches, err := rows(ctx, db, `SELECT batch_id, COUNT(*) AS total, SUM(reverted=0) AS active, MAX(created_at) AS created_at
+		FROM translation_history GROUP BY batch_id ORDER BY batch_id DESC LIMIT 20`)
+	if err != nil {
+		return nil, err
+	}
+	var items []object
+	if batchID > 0 {
+		items, err = rows(ctx, db, `SELECT id, batch_id, item_key, story_id, old_title, new_title, reverted, created_at
+			FROM translation_history WHERE batch_id=? ORDER BY id DESC LIMIT 100`, batchID)
+	} else {
+		items, err = rows(ctx, db, `SELECT id, batch_id, item_key, story_id, old_title, new_title, reverted, created_at
+			FROM translation_history ORDER BY id DESC LIMIT 100`)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return object{"batches": batches, "items": items}, nil
+}
+
+func undoTranslation(ctx context.Context, db *sql.DB, rowID int, batchStr string) (object, error) {
+	ensureHistoryTable(ctx, db)
+	var query string
+	var arg any
+	if rowID > 0 {
+		query = "SELECT id, item_key, story_id, old_title, COALESCE(old_desc,'') FROM translation_history WHERE id=? AND reverted=0"
+		arg = rowID
+	} else if strings.TrimSpace(batchStr) != "" {
+		query = "SELECT id, item_key, story_id, old_title, COALESCE(old_desc,'') FROM translation_history WHERE batch_id=? AND reverted=0"
+		arg = strings.TrimSpace(batchStr)
+	} else {
+		return nil, validation("Thiếu mã dòng hoặc mã đợt cần hoàn tác.")
+	}
+	qRows, err := db.QueryContext(ctx, query, arg)
+	if err != nil {
+		return nil, err
+	}
+	type rev struct {
+		id      int
+		itemKey string
+		storyID int64
+		oldT    string
+		oldD    string
+	}
+	var list []rev
+	for qRows.Next() {
+		var r rev
+		if qRows.Scan(&r.id, &r.itemKey, &r.storyID, &r.oldT, &r.oldD) == nil {
+			list = append(list, r)
+		}
+	}
+	qRows.Close()
+	if len(list) == 0 {
+		return object{"reverted": 0, "message": "Mục này đã được hoàn tác trước đó hoặc không tồn tại."}, nil
+	}
+	ts := now()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range list {
+		if r.oldD != "" {
+			_, _ = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, description=?, updated_at=? WHERE source_id=?", r.oldT, r.oldD, ts, r.itemKey)
+		} else {
+			_, _ = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, updated_at=? WHERE source_id=?", r.oldT, ts, r.itemKey)
+		}
+		if r.storyID > 0 {
+			_, _ = tx.ExecContext(ctx, "UPDATE stories SET title=?, updated_at=? WHERE id=?", cut(r.oldT, 240), ts, r.storyID)
+		}
+		_, _ = tx.ExecContext(ctx, "UPDATE translation_history SET reverted=1 WHERE id=?", r.id)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return object{
+		"reverted": len(list),
+		"message":  fmt.Sprintf("Đã hoàn tác %d mục về bản dịch trước đó.", len(list)),
 	}, nil
 }
