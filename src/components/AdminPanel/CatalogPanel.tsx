@@ -38,6 +38,7 @@ export function CatalogPanel({
   onChanged?: () => void;
 }) {
   const [page, turn] = useState(1);
+  const [provider, setProvider] = useState("all");
   const [section, select] = useState("all");
   const [limit, size] = useState(50);
   const [query, search] = useState("");
@@ -89,7 +90,14 @@ export function CatalogPanel({
     let live = true;
     const timer = setTimeout(() => {
       report("");
-      request<Result>("catalog2/list", { page, limit, query, section, status })
+      request<Result>("catalog2/list", {
+        page,
+        limit,
+        query,
+        section,
+        status,
+        filter: provider,
+      })
         .then((data) => {
           if (live) set(data);
         })
@@ -101,7 +109,7 @@ export function CatalogPanel({
       live = false;
       clearTimeout(timer);
     };
-  }, [page, limit, query, section, status, reload, job?.imported]);
+  }, [page, limit, query, provider, section, status, reload, job?.imported]);
 
   async function handleUpdate(b: Row) {
     if (!b.story) return;
@@ -266,6 +274,22 @@ export function CatalogPanel({
             </button>
           )}
           <select
+            id="c2Provider"
+            value={provider}
+            onChange={(e) => {
+              turn(1);
+              setProvider(e.target.value);
+            }}
+            aria-label="Nguồn"
+          >
+            <option value="all">Mọi nguồn</option>
+            <option value="txt80">TXT80</option>
+            <option value="txt520">TXT520</option>
+            <option value="zxcs">ZXCS</option>
+            <option value="tadu">Tadu</option>
+            <option value="ptwxz">PTWXZ</option>
+          </select>
+          <select
             id="c2Section"
             value={section}
             onChange={(e) => {
@@ -403,7 +427,7 @@ export function CatalogPanel({
                       )}
                     </td>
                     <td className="c2-thumb">
-                      {/^https:\/\/(img\.txt80\.cc|www\.txt80\.cc|img-tailor\.11222\.cn)\//.test(b.cover_url) ? (
+                      {/^https:\/\/(img\.txt80\.cc|www\.txt80\.cc|img-tailor\.11222\.cn|www\.zxcs\.click|media3\.tadu\.com)\//.test(b.cover_url) ? (
                         <img
                           src={b.cover_url}
                           loading="lazy"

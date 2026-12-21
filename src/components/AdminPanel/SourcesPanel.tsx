@@ -6,6 +6,8 @@ type SourceItem = {
   id: string;
   name: string;
   host: string;
+  kind?: string;
+  note?: string;
   enabled: boolean;
   catalog_count: number;
   imported_count: number;
@@ -65,8 +67,8 @@ export function SourcesPanel({ onNavigate }: { onNavigate: (tab: string) => void
           <span className="ht-kicker">QUẢN LÝ TRUYỆN · ĐA NGUỒN</span>
           <h1>Quản lý nguồn truyện</h1>
           <p>
-            Quản lý các nguồn crawl, quét nhanh truyện mới đăng hằng ngày và cập
-            nhật chương mới cho toàn bộ truyện đang ra.
+            Quét metadata từ nhiều nguồn mở (TXT80, TXT520, ZXCS, Tadu, PTWXZ) —
+            tạm chỉ lưu metadata + bìa + mô tả, chưa tải TXT hàng loạt.
           </p>
         </div>
         <button type="button" onClick={load} disabled={loading}>
@@ -97,18 +99,22 @@ export function SourcesPanel({ onNavigate }: { onNavigate: (tab: string) => void
                 ? Math.round((src.synopses_count / src.catalog_count) * 100)
                 : 0;
             return (
-              <section key={src.id} className="ht-card ht-sys-card">
+              <section
+                key={src.id}
+                className={
+                  "ht-card ht-sys-card" +
+                  (!src.enabled ? " ht-source-placeholder" : "")
+                }
+              >
                 <div className="ht-sys-head">
                   <div>
-                    <h2>{src.name}</h2>
+                    <h2>
+                      {src.name}{" "}
+                      {src.kind && <span className="ht-badge">{src.kind}</span>}
+                    </h2>
                     <p>
-                      Domain: <b>{src.host}</b> · Mã nguồn: <code>{src.id}</code>
-                      {src.last_updated
-                        ? " · Cập nhật: " +
-                          new Date(Number(src.last_updated)).toLocaleString(
-                            "vi-VN",
-                          )
-                        : ""}
+                      Domain: <b>{src.host}</b> · Mã: <code>{src.id}</code>
+                      {src.note ? " · " + src.note : ""}
                     </p>
                   </div>
                   <span
@@ -116,97 +122,86 @@ export function SourcesPanel({ onNavigate }: { onNavigate: (tab: string) => void
                       "ht-status-dot " + (src.enabled ? "is-ok" : "is-off")
                     }
                   >
-                    {src.enabled ? "Đang hoạt động" : "Tạm tắt"}
+                    {src.enabled ? "Sẵn sàng" : "Chặn bot"}
                   </span>
                 </div>
 
-                <div className="ht-kpi-grid">
-                  <div
-                    className="ht-kpi"
-                    onClick={() => onNavigate("catalog2")}
-                  >
-                    <span>Kho metadata</span>
-                    <strong>{format(src.catalog_count || 0)}</strong>
-                    <small>
-                      {src.catalog_job?.source_pages
-                        ? format(src.catalog_job.source_pages) + " trang nguồn"
-                        : "Đang đồng bộ"}
-                    </small>
-                  </div>
-                  <div
-                    className="ht-kpi"
-                    onClick={() => onNavigate("library")}
-                  >
-                    <span>Đã nhập thư viện</span>
-                    <strong>{format(src.imported_count || 0)}</strong>
-                    <small>Lưu chương trên Cloudflare R2</small>
-                  </div>
-                  <div className="ht-kpi">
-                    <span>Đã có giới thiệu</span>
-                    <strong>{format(src.synopses_count || 0)}</strong>
-                    <small>
-                      {synPct}% ·{" "}
-                      {labels[src.synopsis_job?.state || "ready"] ||
-                        src.synopsis_job?.state}
-                    </small>
-                  </div>
-                  <div className="ht-kpi">
-                    <span>Ảnh bìa sạch (Shuqi)</span>
-                    <strong>{format(src.clean_covers || 0)}</strong>
-                    <small>
-                      {labels[src.covers_job?.state || "ready"] ||
-                        src.covers_job?.state}
-                    </small>
-                  </div>
-                </div>
+                {src.enabled && (
+                  <>
+                    <div className="ht-kpi-grid">
+                      <div
+                        className="ht-kpi"
+                        onClick={() => onNavigate("catalog2")}
+                      >
+                        <span>Kho metadata</span>
+                        <strong>{format(src.catalog_count || 0)}</strong>
+                        <small>
+                          {src.catalog_job?.source_pages
+                            ? format(src.catalog_job.source_pages) + " trang"
+                            : "Trong source_catalog"}
+                        </small>
+                      </div>
+                      <div
+                        className="ht-kpi"
+                        onClick={() => onNavigate("library")}
+                      >
+                        <span>Đã nhập TXT (R2)</span>
+                        <strong>{format(src.imported_count || 0)}</strong>
+                        <small>Đóng gói 100 ch./tệp</small>
+                      </div>
+                      <div className="ht-kpi">
+                        <span>Đã có giới thiệu</span>
+                        <strong>{format(src.synopses_count || 0)}</strong>
+                        <small>
+                          {synPct}%
+                          {src.synopsis_job?.state
+                            ? " · " + (labels[src.synopsis_job.state] || src.synopsis_job.state)
+                            : ""}
+                        </small>
+                      </div>
+                      <div className="ht-kpi">
+                        <span>Ảnh bìa sạch</span>
+                        <strong>{format(src.clean_covers || 0)}</strong>
+                        <small>Không watermark</small>
+                      </div>
+                    </div>
 
-                <div className="ht-sys-actions">
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={busyKey !== ""}
-                    onClick={() => void runSourceAction(src.id, "fetch-new")}
-                  >
-                    {busyKey === src.id + ":fetch-new"
-                      ? "Đang quét trang mới nhất…"
-                      : "＋ Quét truyện mới"}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyKey !== ""}
-                    onClick={() =>
-                      void runSourceAction(src.id, "update-chapters")
-                    }
-                  >
-                    {busyKey === src.id + ":update-chapters"
-                      ? "Đang cập nhật chương mới…"
-                      : "↻ Cập nhật chương mới cả nguồn"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate("catalog2")}
-                  >
-                    Mở kho truyện →
-                  </button>
-                </div>
+                    <div className="ht-sys-actions">
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={busyKey !== ""}
+                        onClick={() => void runSourceAction(src.id, "fetch-new")}
+                      >
+                        {busyKey === src.id + ":fetch-new"
+                          ? "Đang quét metadata…"
+                          : "＋ Quét truyện mới (metadata)"}
+                      </button>
+                      {src.id === "txt80" && (
+                        <button
+                          type="button"
+                          disabled={busyKey !== ""}
+                          onClick={() =>
+                            void runSourceAction(src.id, "update-chapters")
+                          }
+                        >
+                          {busyKey === src.id + ":update-chapters"
+                            ? "Đang cập nhật chương…"
+                            : "↻ Cập nhật chương mới"}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onNavigate("catalog2")}
+                      >
+                        Mở kho truyện →
+                      </button>
+                    </div>
+                  </>
+                )}
               </section>
             );
           })}
-
-          <section className="ht-card ht-sys-card ht-source-placeholder">
-            <div className="ht-sys-head">
-              <div>
-                <h2>Mở rộng thêm nguồn mới</h2>
-                <p>
-                  Hệ thống đã thiết kế theo kiến trúc đa nguồn — sau này bạn có
-                  thể bổ sung thêm nguồn mới (như Shuqi, Fanqie, TruyenFull,
-                  MetruyenCV…) mà dùng chung kho lưu trữ Cloudflare R2 và giao
-                  diện quản trị này.
-                </p>
-              </div>
-              <span className="ht-badge">Sẵn sàng mở rộng</span>
-            </div>
-          </section>
         </div>
       )}
     </div>

@@ -110,6 +110,7 @@ CREATE TABLE IF NOT EXISTS reading_history (
 
 CREATE TABLE IF NOT EXISTS source_catalog (
   source_id VARCHAR(16) NOT NULL PRIMARY KEY,
+  source_provider VARCHAR(24) NOT NULL DEFAULT 'txt80',
   source_number BIGINT UNSIGNED NOT NULL,
   section VARCHAR(24) NOT NULL,
   title VARCHAR(750) NOT NULL,

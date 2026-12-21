@@ -130,7 +130,7 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 		res, e := listSources(ctx, db)
 		result, err = res, e
 	case "sources/fetch-new":
-		res, e := fetchNewFromSource(ctx, db)
+		res, e := fetchNewByProvider(ctx, db, in.Section)
 		result, err = res, e
 	case "sources/update-chapters":
 		res, e := updateOngoingBooks(ctx, db)
@@ -706,34 +706,54 @@ func updateOngoingBooks(ctx context.Context, db *sql.DB) (object, error) {
 }
 
 func listSources(ctx context.Context, db *sql.DB) ([]object, error) {
-	stats, err := first(ctx, db, `SELECT
+	grouped, err := rows(ctx, db, `SELECT source_provider,
 		COUNT(*) AS catalog_count,
 		COUNT(story_id) AS imported_count,
 		COUNT(CASE WHEN synopsis_state='saved' THEN 1 END) AS synopses_count,
 		COUNT(CASE WHEN cover_state='clean' THEN 1 END) AS clean_covers,
 		MAX(updated_at) AS last_updated
-		FROM source_catalog`)
+		FROM source_catalog GROUP BY source_provider`)
 	if err != nil {
 		return nil, err
+	}
+	byProvider := map[string]map[string]any{}
+	for _, r := range grouped {
+		byProvider[str(r["source_provider"])] = r
 	}
 	catJob, _ := first(ctx, db, "SELECT state, source_pages, updated_at, note FROM sync_jobs WHERE job_key='catalog'")
 	synJob, _ := first(ctx, db, "SELECT state, note FROM sync_jobs WHERE job_key='synopsis'")
 	covJob, _ := first(ctx, db, "SELECT state, inserted, note FROM sync_jobs WHERE job_key='covers'")
-	txt80 := object{
-		"id":             "txt80",
-		"name":           "TXT80 (八零电子书)",
-		"host":           "www.txt80.cc",
-		"enabled":        true,
-		"catalog_count":  stats["catalog_count"],
-		"imported_count": stats["imported_count"],
-		"synopses_count": stats["synopses_count"],
-		"clean_covers":   stats["clean_covers"],
-		"last_updated":   stats["last_updated"],
-		"catalog_job":    catJob,
-		"synopsis_job":   synJob,
-		"covers_job":     covJob,
+
+	out := make([]object, 0, len(providerRegistry))
+	for _, p := range providerRegistry {
+		st := byProvider[p.ID]
+		item := object{
+			"id":             p.ID,
+			"name":           p.Name,
+			"host":           p.Host,
+			"kind":           p.Kind,
+			"note":           p.Note,
+			"enabled":        p.Enabled,
+			"catalog_count":  0,
+			"imported_count": 0,
+			"synopses_count": 0,
+			"clean_covers":   0,
+		}
+		if st != nil {
+			item["catalog_count"] = st["catalog_count"]
+			item["imported_count"] = st["imported_count"]
+			item["synopses_count"] = st["synopses_count"]
+			item["clean_covers"] = st["clean_covers"]
+			item["last_updated"] = st["last_updated"]
+		}
+		if p.ID == "txt80" {
+			item["catalog_job"] = catJob
+			item["synopsis_job"] = synJob
+			item["covers_job"] = covJob
+		}
+		out = append(out, item)
 	}
-	return []object{txt80}, nil
+	return out, nil
 }
 
 // fetchNewFromSource scans the newest pages (starting from page 1) of TXT80
@@ -745,7 +765,6 @@ func fetchNewFromSource(ctx context.Context, db *sql.DB) (object, error) {
 	totalAdded := int64(0)
 	totalUpdated := int64(0)
 	emptyStreak := 0
-	var newURLs []string
 
 	for page := 1; page <= maxPages; page++ {
 		data, err := browse(ctx, nil, "all", page)
@@ -784,9 +803,6 @@ func fetchNewFromSource(ctx context.Context, db *sql.DB) (object, error) {
 			n, _ := res.RowsAffected()
 			if n == 1 {
 				pageAdded++
-				if u := str(b["url"]); u != "" && len(newURLs) < 200 {
-					newURLs = append(newURLs, u)
-				}
 			} else if n == 2 {
 				totalUpdated++
 			}
@@ -804,27 +820,13 @@ func fetchNewFromSource(ctx context.Context, db *sql.DB) (object, error) {
 			emptyStreak = 0
 		}
 	}
-	queued := 0
-	if len(newURLs) > 0 {
-		if _, qerr := command(ctx, db, "start", input{
-			Links:    strings.Join(newURLs, "\n"),
-			Rights:   true,
-			Priority: true,
-		}); qerr == nil {
-			queued = len(newURLs)
-		}
-	}
 	_, _ = db.ExecContext(ctx, "UPDATE sync_jobs SET note=?, updated_at=? WHERE job_key='catalog'",
 		fmt.Sprintf("Quét nhanh %d trang: +%d truyện mới", pagesScanned, totalAdded), now())
-	msg := fmt.Sprintf("Đã quét %d trang mới nhất từ TXT80: +%d truyện mới, %d truyện cập nhật metadata.", pagesScanned, totalAdded, totalUpdated)
-	if queued > 0 {
-		msg += fmt.Sprintf(" Đã tự động đưa %d truyện mới vào hàng đợi tải TXT lên R2!", queued)
-	}
+	msg := fmt.Sprintf("TXT80: đã quét %d trang mới nhất → +%d truyện mới, %d truyện cập nhật metadata (chưa tải TXT).", pagesScanned, totalAdded, totalUpdated)
 	return object{
 		"pages":   pagesScanned,
 		"added":   totalAdded,
 		"updated": totalUpdated,
-		"queued":  queued,
 		"message": msg,
 	}, nil
 }

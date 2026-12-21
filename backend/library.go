@@ -248,6 +248,10 @@ func stored(ctx context.Context, db *sql.DB, in input) (object, error) {
 	if in.WithoutContent {
 		terms = append(terms, "c.story_id IS NULL")
 	}
+	if in.Filter != "" && in.Filter != "all" {
+		terms = append(terms, "c.source_provider=?")
+		args = append(args, in.Filter)
+	}
 	if in.Section != "all" && sections[in.Section] != "" {
 		terms = append(terms, "c.section=?")
 		args = append(args, in.Section)
