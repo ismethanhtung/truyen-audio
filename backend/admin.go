@@ -666,8 +666,14 @@ func updateOngoingBooks(ctx context.Context, db *sql.DB) (object, error) {
 	rs.Close()
 
 	checked, updated, addedTotal, failed := 0, 0, 0, 0
+	var checkedNames []string
 	for _, id := range ids {
 		checked++
+		var name string
+		_ = db.QueryRowContext(ctx, "SELECT title FROM stories WHERE id=?", id).Scan(&name)
+		if name != "" && len(checkedNames) < 5 {
+			checkedNames = append(checkedNames, name)
+		}
 		res, e := updateBook(ctx, db, id, true)
 		if e != nil {
 			failed++
@@ -680,12 +686,22 @@ func updateOngoingBooks(ctx context.Context, db *sql.DB) (object, error) {
 			updated++
 		}
 	}
+	var totalImported int
+	_ = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM source_catalog WHERE story_id IS NOT NULL").Scan(&totalImported)
+	detail := ""
+	if len(checkedNames) > 0 {
+		detail = " (" + strings.Join(checkedNames, ", ")
+		if checked > len(checkedNames) {
+			detail += fmt.Sprintf(" và %d bộ khác", checked-len(checkedNames))
+		}
+		detail += ")"
+	}
 	return object{
 		"checked": checked,
 		"updated": updated,
 		"added":   addedTotal,
 		"failed":  failed,
-		"message": fmt.Sprintf("Đã kiểm tra %d truyện đang ra: %d truyện có cập nhật (+%d chương mới), %d lỗi.", checked, updated, addedTotal, failed),
+		"message": fmt.Sprintf("Đã kiểm tra %d/%d truyện chưa hoàn thành%s: %d truyện có cập nhật (+%d chương mới), %d lỗi.", checked, totalImported, detail, updated, addedTotal, failed),
 	}, nil
 }
 
@@ -729,6 +745,7 @@ func fetchNewFromSource(ctx context.Context, db *sql.DB) (object, error) {
 	totalAdded := int64(0)
 	totalUpdated := int64(0)
 	emptyStreak := 0
+	var newURLs []string
 
 	for page := 1; page <= maxPages; page++ {
 		data, err := browse(ctx, nil, "all", page)
@@ -767,6 +784,9 @@ func fetchNewFromSource(ctx context.Context, db *sql.DB) (object, error) {
 			n, _ := res.RowsAffected()
 			if n == 1 {
 				pageAdded++
+				if u := str(b["url"]); u != "" && len(newURLs) < 200 {
+					newURLs = append(newURLs, u)
+				}
 			} else if n == 2 {
 				totalUpdated++
 			}
@@ -784,12 +804,27 @@ func fetchNewFromSource(ctx context.Context, db *sql.DB) (object, error) {
 			emptyStreak = 0
 		}
 	}
+	queued := 0
+	if len(newURLs) > 0 {
+		if _, qerr := command(ctx, db, "start", input{
+			Links:    strings.Join(newURLs, "\n"),
+			Rights:   true,
+			Priority: true,
+		}); qerr == nil {
+			queued = len(newURLs)
+		}
+	}
 	_, _ = db.ExecContext(ctx, "UPDATE sync_jobs SET note=?, updated_at=? WHERE job_key='catalog'",
 		fmt.Sprintf("Quét nhanh %d trang: +%d truyện mới", pagesScanned, totalAdded), now())
+	msg := fmt.Sprintf("Đã quét %d trang mới nhất từ TXT80: +%d truyện mới, %d truyện cập nhật metadata.", pagesScanned, totalAdded, totalUpdated)
+	if queued > 0 {
+		msg += fmt.Sprintf(" Đã tự động đưa %d truyện mới vào hàng đợi tải TXT lên R2!", queued)
+	}
 	return object{
 		"pages":   pagesScanned,
 		"added":   totalAdded,
 		"updated": totalUpdated,
-		"message": fmt.Sprintf("Đã quét %d trang mới nhất từ TXT80: +%d truyện mới, %d truyện cập nhật metadata.", pagesScanned, totalAdded, totalUpdated),
+		"queued":  queued,
+		"message": msg,
 	}, nil
 }
