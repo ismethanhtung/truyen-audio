@@ -1,0 +1,200 @@
+import { useEffect, useState } from "react";
+export type Chapter = {
+  id: number;
+  page: string;
+  title: string;
+  audio?: number;
+  body: string;
+  quality?: string;
+  source_number?: string;
+  engine?: string;
+};
+export type Book = {
+  id: number | string;
+  title: string;
+  author: string;
+  originalTitle?: string;
+  genre?: string;
+  status?: string;
+  description?: string;
+  hasCover?: number;
+  cover?: string;
+  total: number;
+  audioCount: number;
+  reads: number;
+  latest?: string;
+  updated_at?: number;
+  pending?: boolean;
+  canonicalId?: number;
+  chapters?: Chapter[];
+};
+export type Position = {
+  story: number;
+  page?: string;
+  seq?: number;
+  seconds?: number;
+  paragraph?: number;
+  saved?: boolean | number;
+  updated?: number;
+};
+export type Session = {
+  email?: string;
+  clientId?: string;
+  disabled?: boolean;
+  items: Position[];
+};
+const flags =
+  typeof document === "undefined" ? {} : document.documentElement.dataset;
+export const accountsAvailable =
+  flags.public !== "true" || flags.accounts === "true";
+export const demo = flags.api === "demo";
+export const base = demo ? "" : flags.api || "";
+export function sessionToken() {
+  try {
+    return accountsAvailable ? sessionStorage.getItem("session") : null;
+  } catch {
+    return null;
+  }
+}
+export function local<T>(key: string, initial: T): T {
+  try {
+    return JSON.parse(localStorage.getItem(key) || "null") ?? initial;
+  } catch {
+    return initial;
+  }
+}
+export const norm = (s: string) =>
+  s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
+export const format = (n: number) => n.toLocaleString("vi-VN");
+export const genre = (b: Book) =>
+  b.genre ||
+  (b.id === 2
+    ? "Tiên hiệp"
+    : Number(b.id) <= 4
+      ? "Truyện ngắn"
+      : "Chưa phân loại");
+export const cover = (b: Book) =>
+  b.cover ||
+  (b.hasCover
+    ? base + "/api/books/" + b.id + "/cover"
+    : b.id === 2
+      ? "/kiem.png"
+      : "");
+export const chapterLabel = (c: Chapter) =>
+  /^(chương\s*\d|第.+章)/iu.test(c.title)
+    ? c.title
+    : "Chương " + format(c.id) + " · " + c.title;
+export async function json<T>(url: string, options?: RequestInit): Promise<T> {
+  const response = await fetch(url, { cache: "no-store", ...options });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw Error(data?.error || "Không tải được dữ liệu. Hãy thử lại.");
+  }
+  return response.json();
+}
+export function api(
+  path: string,
+  data: Record<string, string>,
+  token?: string | null,
+) {
+  if (!accountsAvailable) throw Error("Bản xem công khai chưa mở đăng nhập.");
+  return json<{ email?: string; token?: string }>("/api/" + path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    },
+    body: JSON.stringify(data),
+  });
+}
+let session: Promise<Session> | undefined, checked: string | null;
+export function getSession({ refresh = false } = {}): Promise<Session> {
+  if (!accountsAvailable) return Promise.resolve({ disabled: true, items: [] });
+  const token = sessionToken();
+  if (!session || checked !== token || refresh) {
+    checked = token;
+    session = json<Session>("/api/me", {
+      headers: token ? { Authorization: "Bearer " + token } : {},
+    }).catch((e) => {
+      session = undefined;
+      throw e;
+    });
+  }
+  return session;
+}
+export async function savePosition(item: Position, keepalive = false) {
+  const token = sessionToken();
+  if (token) {
+    const response = await json<Session>("/api/shelf", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer " + token,
+      },
+      body: JSON.stringify(item),
+      keepalive,
+    });
+    session = Promise.resolve(response);
+    return response.items;
+  }
+  const list = local<Position[]>("guestShelf", []);
+  const next = [
+    {
+      ...list.find((x) => x.story === item.story),
+      ...item,
+      updated: Date.now(),
+    },
+    ...list.filter((x) => x.story !== item.story),
+  ];
+  localStorage.setItem("guestShelf", JSON.stringify(next));
+  return next;
+}
+export function useData<T>(url: string) {
+  const [value, set] = useState<{ url: string; data?: T; error?: string }>({
+    url: "",
+  });
+  useEffect(() => {
+    if (!url) return;
+    const controller = new AbortController();
+    json<T>(url, { signal: controller.signal })
+      .then((data) => set({ url, data }))
+      .catch((e) => {
+        if (!controller.signal.aborted) set({ url, error: e.message });
+      });
+    return () => controller.abort();
+  }, [url]);
+  return value.url === url ? value : { url };
+}
+export function useBooks() {
+  return useData<Book[]>(demo ? "/stories.json" : base + "/api/books");
+}
+export function usePositions() {
+  const [items, set] = useState<Position[]>([]);
+  const [ready, mark] = useState(false);
+  const [error, report] = useState("");
+  const [signed, sign] = useState(false);
+  useEffect(() => {
+    const refresh = () => {
+      if (!sessionToken()) {
+        set(local("guestShelf", []));
+        sign(false);
+        mark(true);
+        return;
+      }
+      getSession({ refresh: true })
+        .then((me) => {
+          if (!me.email) {
+            sessionStorage.removeItem("session");
+            set(local("guestShelf", []));
+          } else set(me.items);
+          sign(!!me.email);
+          mark(true);
+        })
+        .catch(() => report("Chưa đồng bộ được tủ truyện."));
+    };
+    refresh();
+    window.addEventListener("pageshow", refresh);
+    return () => window.removeEventListener("pageshow", refresh);
+  }, []);
+  return { items, set, ready, error, signed };
+}

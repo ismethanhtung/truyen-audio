@@ -1,3 +1,15 @@
+# 1.0.0 — Go, React và TypeScript
+- API, tài khoản, phiên đăng nhập, tủ truyện, Studio, hàng đợi nhập, chuyển ngữ và đồng bộ danh mục chạy bằng Go trên MySQL 8.
+- React TypeScript dựng trang, xử lý tương tác và tạo bản tĩnh cho Vercel. Gỡ các trang HTML và script JS viết tay, dữ liệu seed và bản thiết kế cũ.
+- Thay worker Node bằng binary Go. Docker runtime chạy bằng tài khoản không đặc quyền và tự kiểm tra kết nối MySQL.
+- Ngừng hỗ trợ SQLite và các lệnh bảo trì Node cũ. Dùng bản sao MySQL để phục hồi.
+
+# 0.8.0 — Go và React TSX
+- Go tiếp nhận HTTP, phục vụ trang cố định, tài nguyên, chuyển tiếp API khi phát triển và đọc MySQL cho truyện, sách, chương, ảnh, audio và trạng thái.
+- Node xử lý tài khoản, tủ, tra cứu thư viện, dịch, Studio và nhập truyện qua Unix socket riêng.
+- React TSX dựng trang, thanh điều hướng, tài khoản và Studio. Tách form nhập thủ công khỏi form chuyển trang và tách thông báo gợi ý tiêu đề.
+- Dọn bản thiết kế và giao diện thử nghiệm cũ. Chuyển dữ liệu phục vụ nâng cấp SQLite và demo vào backend/migrations. Báo lỗi khi tiêu đề chương đầu không có nội dung.
+
 # 0.7.9 — Trình bày giới thiệu
 - Changed — Bỏ link nguồn bên dưới Giới thiệu trên trang truyện.
 - Added — Giới thiệu tiếng Việt biên tập riêng cho hai bản gốc Đấu La Đại Lục và Đấu Phá Thương Khung.

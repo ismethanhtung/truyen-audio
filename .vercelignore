@@ -3,3 +3,5 @@ backups
 *.sqlite*
 .env*
 dist
+
+.generated

@@ -1,0 +1,299 @@
+import { useState, useEffect } from "react";
+import {
+  type Book,
+  base,
+  cover,
+  genre,
+  chapterLabel,
+  norm,
+  useData,
+  format,
+  demo,
+} from "../../lib/api";
+const editorialSynopsis: Readonly<Record<string, string>> = Object.freeze({
+  txt9206:
+    "Tiêu Viêm từng là thiên tài của Tiêu gia, cho đến khi tu vi tụt dốc không rõ lý do. Sau khi lời hôn ước bị hủy, cậu gặp Dược Lão, một luyện dược sư ẩn trong chiếc nhẫn mẹ để lại. Từ đó, Tiêu Viêm vừa học luyện dược, vừa truy tìm những ngọn dị hỏa để giành lại thực lực và tự định đoạt con đường của mình.",
+  txt7002:
+    "Sau khi chuyển sinh đến Đấu La Đại Lục, Đường Tam lớn lên trong một thế giới nơi mỗi người thức tỉnh một võ hồn. Võ hồn tưởng chừng tầm thường không ngăn cậu gia nhập học viện Sử Lai Khắc, kết bạn với Tiểu Vũ và cùng đồng đội rèn luyện. Khi thân thế dần hé lộ, hành trình trở thành hồn sư của Đường Tam cũng cuốn cậu vào cuộc đối đầu với Võ Hồn Điện.",
+});
+const known: Record<string, string[]> = {
+  1: [
+    "Truyện ngắn",
+    "Một tiếng chuông dưới đáy sông, một chiếc chìa khóa cũ và người cha mất tích từ mười năm trước.",
+  ],
+  2: [
+    "Tiên hiệp",
+    "Từ một thị trấn làm gốm nhỏ bé, thiếu niên Trần Bình An bước vào thế giới rộng lớn của kiếm khách và tiên nhân.",
+  ],
+  3: [
+    "Truyện ngắn",
+    "Bức thư đầu tiên bà ngoại gửi cho tôi là một chiếc phong bì rỗng.",
+  ],
+  4: [
+    "Truyện ngắn",
+    "Sáu tháng qua, đêm nào người khách ấy cũng ngủ quên trên chuyến xe cuối.",
+  ],
+};
+import { Topbar } from "../Topbar/Topbar";
+import type { PageProps } from "../../App";
+export function BookView({ attributes, active }: PageProps) {
+  const [id, setId] = useState(""),
+    [query, search] = useState(""),
+    [reverse, sort] = useState(false),
+    [copied, copy] = useState(false);
+  useEffect(() => setId(location.pathname.split("/")[2]), []);
+  const { data: b, error } = useData<Book>(
+    id && !demo
+      ? base + (id.startsWith("txt") ? "/api/library/" : "/api/books/") + id
+      : "",
+  );
+  useEffect(() => {
+    if (b?.canonicalId) location.replace("/truyen/" + b.canonicalId);
+    else if (b?.title) document.title = b.title + " · Thong Thả";
+    else if (demo) location.replace("/test/ben-ke/");
+  }, [b]);
+  const chapters = b?.chapters || [],
+    last = chapters.at(-1);
+  const href = (seq: number) => "/truyen/" + id + "/chuong/" + seq;
+  const number = /^\d+$/.test(query);
+  let matches = chapters.filter((c) =>
+    number
+      ? Number(c.source_number || c.id) === Number(query)
+      : norm(c.title).includes(norm(query)),
+  );
+  if (number && !matches.length)
+    matches = chapters.filter((c) => c.id === Number(query));
+  if (reverse) matches = [...matches].reverse();
+  const groups = Array.from(
+    { length: Math.ceil(matches.length / 96) },
+    (_, i) => matches.slice(i * 96, i * 96 + 96),
+  );
+  return (
+    <html lang="vi" {...attributes}>
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta
+          name="description"
+          content="Thông tin, giới thiệu và mục lục truyện trên Thong Thả."
+        />
+        <title>Chi tiết truyện · Thong Thả</title>
+        <link rel="stylesheet" href="/novel/book.css" />
+
+        <link rel="stylesheet" href="/shared/topbar.css" />
+
+        <script type="module" src="/assets/site.js" />
+      </head>
+      <body>
+        <a className="skip" href="#main">
+          Đến nội dung
+        </a>
+        <Topbar page="library" active={active} />
+        <main id="main" tabIndex={-1}>
+          <p
+            className="wrap page-state"
+            role="status"
+            id="page-state"
+            hidden={!!b}
+          >
+            {error || "Đang tải thông tin truyện…"}
+          </p>
+          {b && (
+            <div id="novel">
+              <section className="hero" aria-labelledby="book-title">
+                <div className="wrap">
+                  <nav className="crumb" aria-label="Đường dẫn">
+                    <a href="/">Trang chủ</a>
+                    <span aria-hidden="true">/</span>
+                    <span id="crumb-title" aria-current="page">
+                      {b.title}
+                    </span>
+                  </nav>
+                  <div className="hero-grid">
+                    <div className="cover" id="book-cover" aria-hidden="true">
+                      {cover(b) ? (
+                        <img src={cover(b)} alt="" />
+                      ) : (
+                        <span>{b.title?.[0]}</span>
+                      )}
+                    </div>
+                    <div className="intro">
+                      <h1 id="book-title">{b.title}</h1>
+                      <ul
+                        className="badges"
+                        id="book-tags"
+                        aria-label="Thông tin truyện"
+                      >
+                        {[genre(b), b.status, b.audioCount ? "Có audio" : ""]
+                          .filter(Boolean)
+                          .map((tag) => (
+                            <li key={tag}>{tag}</li>
+                          ))}
+                      </ul>
+                      <p className="stat">
+                        <strong id="book-count">
+                          {format(chapters.length)}
+                        </strong>
+                        <span>chương</span>
+                      </p>
+                      <p className="latest" hidden={!last} id="latest">
+                        <span>Chương mới nhất:</span>{" "}
+                        {last && (
+                          <a href={href(last.id)}>{chapterLabel(last)}</a>
+                        )}
+                      </p>
+                      <div className="actions" aria-label="Tùy chọn đọc">
+                        <a
+                          className="pill primary"
+                          id="read-first"
+                          hidden={!last}
+                          href={href(chapters[0]?.id || 1)}
+                        >
+                          Bắt đầu đọc
+                        </a>
+                        <a className="pill secondary" href="#muc-luc">
+                          Xem mục lục
+                        </a>
+                        <button
+                          className="pill share"
+                          type="button"
+                          id="share"
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(
+                                location.href,
+                              );
+                              copy(true);
+                            } catch {
+                              window.prompt("Liên kết", location.href);
+                            }
+                          }}
+                          aria-label="Sao chép liên kết"
+                          title={copied ? "Đã sao chép" : "Sao chép liên kết"}
+                        >
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="m10 13 4-4m-6 6-1.5 1.5a3 3 0 0 1-4.2-4.2l4-4a3 3 0 0 1 4.2 0m3 7.7a3 3 0 0 0 4.2 0l4-4a3 3 0 0 0-4.2-4.2L16 9" />
+                          </svg>
+                        </button>
+                        <span id="share-state" role="status" className="sr" />
+                      </div>
+                    </div>
+                    <aside className="author" aria-label="Tác giả">
+                      <div
+                        className="avatar"
+                        id="author-avatar"
+                        aria-hidden="true"
+                      >
+                        {b.author?.[0]}
+                      </div>
+                      <p className="author-line">
+                        <span>Tác giả</span>
+                        <strong id="author-name">{b.author}</strong>
+                      </p>
+                    </aside>
+                  </div>
+                </div>
+              </section>
+              <div className="wrap content">
+                <section
+                  className="synopsis"
+                  aria-labelledby="synopsis-heading"
+                >
+                  <h2 id="synopsis-heading">Giới thiệu truyện</h2>
+                  <p id="synopsis">
+                    {editorialSynopsis[id] ||
+                      b.description ||
+                      known[id]?.[1] ||
+                      "Chưa có giới thiệu."}
+                  </p>
+                </section>
+                <section id="muc-luc" aria-labelledby="toc-heading">
+                  <div className="toc-head">
+                    <h2 id="toc-heading">
+                      Mục lục{" "}
+                      <span id="toc-count">
+                        {format(chapters.length)} chương
+                      </span>
+                    </h2>
+                    <div
+                      className="toc-tools"
+                      id="toc-tools"
+                      hidden={chapters.length < 2}
+                    >
+                      <input
+                        type="search"
+                        id="chapter-search"
+                        onChange={(e) => search(e.target.value.trim())}
+                        placeholder="Tìm số hoặc tên chương"
+                        aria-label="Tìm số hoặc tên chương"
+                      />
+                      <button
+                        type="button"
+                        id="reverse"
+                        aria-pressed={reverse}
+                        onClick={() => sort(!reverse)}
+                      >
+                        {reverse ? "Thứ tự ↓" : "Thứ tự ↑"}
+                      </button>
+                    </div>
+                  </div>
+                  <div id="chapter-groups">
+                    {!matches.length
+                      ? query
+                        ? "Không tìm thấy chương phù hợp."
+                        : "Truyện này chưa có chương."
+                      : groups.map((group, i) => (
+                          <details
+                            key={group[0].id}
+                            className="chapter-group"
+                            open={i === 0}
+                          >
+                            <summary>
+                              Chương {format(group[0].id)} –{" "}
+                              {format(group.at(-1)!.id)} · {group.length} chương
+                            </summary>
+                            <ul className="chapters">
+                              {group.map((c) => (
+                                <li key={c.id}>
+                                  <a href={href(c.id)}>
+                                    {chapterLabel(c)}
+                                    {c.quality === "placeholder"
+                                      ? " · Thiếu nội dung"
+                                      : ""}
+                                  </a>
+                                </li>
+                              ))}
+                            </ul>
+                          </details>
+                        ))}
+                  </div>
+                </section>
+              </div>
+              <nav className="quick-tools" aria-label="Lối tắt">
+                <a href="/thu-vien">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" />
+                  </svg>
+                  <span>Thư viện</span>
+                </a>
+                <a href="#muc-luc">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1" />
+                  </svg>
+                  <span>Mục lục</span>
+                </a>
+                <a href="#main">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 20V5m-5 5 5-5 5 5" />
+                  </svg>
+                  <span>Lên đầu</span>
+                </a>
+              </nav>
+            </div>
+          )}
+        </main>
+        <footer>Thong Thả · Đọc và nghe truyện</footer>
+      </body>
+    </html>
+  );
+}

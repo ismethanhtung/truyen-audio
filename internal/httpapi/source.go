@@ -1,0 +1,325 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"github.com/PuerkitoBio/goquery"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+const sourceHost = "https://www.txt80.cc"
+
+type sourceLink struct {
+	Key     string `json:"key"`
+	URL     string `json:"url"`
+	Section string `json:"section"`
+}
+type sourceInfo struct {
+	sourceLink
+	description, date, note string
+	expected                int
+}
+
+const originSQL = "INSERT INTO txt80_sources(source_id,url,story,content_hash,original_description,source_date,expected,received,note) VALUES(?,?,?,?,?,?,?,?,?)"
+
+func (o sourceInfo) args(id int64, hash string, n int) []any {
+	return []any{o.Key, o.URL, id, hash, o.description, o.date, o.expected, n, o.note}
+}
+
+var hosts = map[string]string{"html": " www.txt80.cc txt80.cc ", "cover": " img.txt80.cc www.txt80.cc ", "txt": " d.txt80.la d.txt80.com d.txt80.cc d.txt02.com d.txt02.cc www.txt80.cc "}
+
+func safeURL(raw, kind string) string {
+	if strings.TrimSpace(raw) == "" {
+		return ""
+	}
+	base, _ := url.Parse(sourceHost)
+	u, e := base.Parse(strings.TrimSpace(raw))
+	if e != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || !strings.Contains(hosts[kind], " "+u.Host+" ") {
+		return ""
+	}
+	u.Scheme = "https"
+	u.Fragment = ""
+	return u.String()
+}
+
+var sourcePattern = regexp.MustCompile(`^/([a-z]+)/(?:\d{4}/\d{2}/)?(txt\d{1,10})\.html?$`)
+
+func link(raw string) (sourceLink, bool) {
+	u, e := url.Parse(safeURL(raw, "html"))
+	if e != nil {
+		return sourceLink{}, false
+	}
+	m := sourcePattern.FindStringSubmatch(u.Path)
+	if m == nil || sections[m[1]] == "" {
+		return sourceLink{}, false
+	}
+	return sourceLink{m[2], sourceHost + u.Path, m[1]}, true
+}
+
+var pace sync.Mutex
+var nextRequest time.Time
+
+type upstreamError int
+
+func (e upstreamError) Error() string { return fmt.Sprintf("Nguồn trả HTTP %d", e) }
+func fetch(ctx context.Context, raw, kind, referer string, strict bool) ([]byte, error) {
+	target := safeURL(raw, kind)
+	if target == "" {
+		return nil, validation("Địa chỉ ngoài nguồn TXT80.")
+	}
+	pace.Lock()
+	defer pace.Unlock()
+	if d := time.Until(nextRequest); d > 0 {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(d):
+		}
+	}
+	nextRequest = time.Now().Add(1400 * time.Millisecond)
+	client := http.Client{Timeout: 90 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+		if len(via) > 3 || safeURL(r.URL.String(), kind) == "" || r.URL.Scheme != "https" || strict && (r.URL.Path != via[0].URL.Path || r.URL.RawQuery != "") {
+			return errors.New("Chuyển hướng không hợp lệ")
+		}
+		return nil
+	}}
+	req, e := http.NewRequestWithContext(ctx, "GET", target, nil)
+	if e != nil {
+		return nil, e
+	}
+	req.Header.Set("Referer", referer)
+	req.Header.Set("User-Agent", "ThongThaLibrary/1.0")
+	resp, e := client.Do(req)
+	if e != nil {
+		return nil, e
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, upstreamError(resp.StatusCode)
+	}
+	maxBytes := map[string]int64{"html": 2 << 20, "cover": 3 << 20, "txt": 56 << 20}[kind]
+	data, e := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if int64(len(data)) > maxBytes {
+		return nil, validation("Tệp vượt giới hạn.")
+	}
+	return data, e
+}
+func document(ctx context.Context, raw, referer string, strict bool) (*goquery.Document, error) {
+	b, e := fetch(ctx, raw, "html", referer, strict)
+	if e != nil {
+		return nil, e
+	}
+	if !utf8.Valid(b) {
+		text, _, err := decode(b, "auto")
+		if err != nil {
+			return nil, err
+		}
+		b = []byte(text)
+	}
+	doc, e := goquery.NewDocumentFromReader(bytes.NewReader(b))
+	if e != nil {
+		return nil, e
+	}
+	doc.Find("script,style,noscript,[id^=ad_]").Remove()
+	doc.Find("br").ReplaceWithHtml("\n")
+	return doc, nil
+}
+func capture(pattern, text string) string {
+	m := regexp.MustCompile(pattern).FindStringSubmatch(text)
+	if m == nil {
+		return ""
+	}
+	return strings.TrimSpace(m[1])
+}
+func number(s string) int { n, _ := strconv.Atoi(s); return n }
+func sourceStatus(s string) string {
+	switch {
+	case strings.Contains(s, "连载"):
+		return "Đang ra"
+	case strings.Contains(s, "完结") || strings.Contains(s, "完本"):
+		return "Hoàn thành"
+	case strings.Contains(s, "全集") || strings.Contains(s, "全本"):
+		return "Nguồn ghi: trọn bộ"
+	}
+	return "Chưa rõ"
+}
+func listing(doc *goquery.Document, section string, page int) (object, error) {
+	seen := map[string]bool{}
+	items := []object{}
+	doc.Find(".slist").Each(func(_ int, card *goquery.Selection) {
+		a := card.Find("h4 a").First()
+		book, ok := link(a.AttrOr("href", ""))
+		if !ok || seen[book.Key] || section != "all" && book.Section != section {
+			return
+		}
+		seen[book.Key] = true
+		name := strings.TrimSpace(a.Text())
+		if v := capture("^《([^》]+)》", name); v != "" {
+			name = v
+		}
+		author := capture(`小说作者\s*[:：]\s*(.+)`, card.Find(".xm").First().Text())
+		facts := card.Find(".l").First().Text()
+		status := capture(`小说状态\s*[:：]\s*([^|]+)`, facts)
+		img := card.Find(".pic img").First()
+		items = append(items, object{"key": book.Key, "url": book.URL, "section": book.Section, "genre": sections[book.Section], "title": clean(capitalize(convert(name)), 750), "author": clean(convert(author), 480), "originalTitle": clean(name, 250), "originalAuthor": clean(author, 160), "status": sourceStatus(status), "originalStatus": clean(status, 80), "fileSize": capture(`(?i)小说大小\s*[:：]\s*([\d.]+\s*[KMG]?B)`, facts), "date": capture(`发布时间\s*[:：]\s*(\d{4}-\d\d-\d\d)`, facts), "cover": safeURL(img.AttrOr("data-src", img.AttrOr("src", "")), "cover")})
+	})
+	if len(items) == 0 {
+		return nil, validation("Không thấy danh sách truyện.")
+	}
+	pager := doc.Find("#splitpage").Text()
+	return object{"page": page, "section": section, "items": items, "pages": number(capture(`共\s*(\d+)\s*页`, pager)), "total": number(capture(`总数\s*(\d+)`, pager))}, nil
+}
+func browse(ctx context.Context, db *sql.DB, section string, page int) (object, error) {
+	if section == "" {
+		section = "all"
+	}
+	if page == 0 {
+		page = 1
+	}
+	if sections[section] == "" || page < 1 || page > 10000 {
+		return nil, validation("Trang không hợp lệ.")
+	}
+	target := sourceHost + "/" + section + "/"
+	if page > 1 {
+		target += fmt.Sprintf("index_%d.html", page)
+	}
+	doc, e := document(ctx, target, sourceHost+"/", true)
+	if e != nil {
+		return nil, e
+	}
+	result, e := listing(doc, section, page)
+	if e != nil || db == nil {
+		return result, e
+	}
+	for _, b := range result["items"].([]object) {
+		var id int
+		var note sql.NullString
+		err := db.QueryRowContext(ctx, "SELECT t.story,t.note FROM txt80_sources t JOIN stories s ON s.id=t.story WHERE source_id=?", b["key"]).Scan(&id, &note)
+		if err == nil {
+			b["savedStory"] = id
+			b["needsReview"] = note.String != ""
+		} else if err != sql.ErrNoRows {
+			return nil, err
+		}
+	}
+	return result, nil
+}
+func details(doc *goquery.Document) (string, map[string]string, string) {
+	fields := map[string]string{}
+	doc.Find("dd").Each(func(_ int, x *goquery.Selection) {
+		k, v, ok := strings.Cut(strings.ReplaceAll(x.Text(), "：", ":"), ":")
+		if ok {
+			fields[strings.TrimSpace(k)] = strings.TrimSpace(v)
+		}
+	})
+	box := doc.Find(".softsayxq").First()
+	if body := box.Find(".cont").First(); body.Length() > 0 {
+		box = body
+	}
+	desc := regexp.MustCompile(`声明\s*[:：]|本站声明|免责声明|(?:^|\s)(?:第\s*[0-9零〇一二三四五六七八九十百千万]+\s*[章回节卷](?:\s|[:：])|正文\s*[:：])`).Split(box.Text(), 2)[0]
+	return strings.TrimSpace(doc.Find("h2").First().Text()), fields, strings.TrimSpace(desc)
+}
+func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, error) {
+	var in input
+	fail := func(e error) (input, []part, *sourceInfo, error) { return in, nil, nil, e }
+	doc, e := document(ctx, b.URL, sourceHost+"/", true)
+	if e != nil {
+		return fail(e)
+	}
+	title, f, desc := details(doc)
+	in.OriginalTitle = title
+	in.OriginalAuthor = f["小说作者"]
+	in.Title = capitalize(convert(title))
+	in.Author = convert(in.OriginalAuthor)
+	in.Genre = sections[b.Section]
+	in.Description = convert(cut(desc, 10000))
+	in.Status = sourceStatus(f["小说状态"])
+	in.Language = "zh"
+	in.Filename = b.Key + ".txt"
+	download := doc.Find("a[href*='/down/txt']").First().AttrOr("href", "")
+	if title == "" || in.Author == "" || download == "" {
+		return fail(validation("Thiếu thông tin truyện."))
+	}
+	meta := &sourceInfo{sourceLink: b, description: desc, date: f["发布时间"]}
+	size := strings.ToUpper(f["小说大小"])
+	v, _ := strconv.ParseFloat(capture(`([\d.]+)`, size), 64)
+	meta.expected = int(v * map[string]float64{"B": 1, "KB": 1024, "MB": 1048576, "GB": 1073741824}[capture(`([KMG]?B)`, size)])
+	mirrors, e := document(ctx, download, b.URL, false)
+	if e != nil {
+		return fail(e)
+	}
+	var list []part
+	for _, a := range mirrors.Find("a[href]").EachIter() {
+		raw := safeURL(a.AttrOr("href", ""), "txt")
+		if !strings.HasSuffix(strings.ToLower(strings.Split(raw, "?")[0]), ".txt") {
+			continue
+		}
+		data, err := fetch(ctx, raw, "txt", safeURL(download, "html"), false)
+		if err == upstreamError(429) || err == upstreamError(403) {
+			return fail(err)
+		}
+		if err != nil || len(data)*100 < meta.expected*65 {
+			continue
+		}
+		text, enc, err := decode(data, "auto")
+		if err != nil || utf8.RuneCountInString(text) < 100 || regexp.MustCompile(`(?i)<html|<!doctype|<script|^\s*[\[{]\s*"`).MatchString(text[:min(1024, len(text))]) {
+			continue
+		}
+		list, err = split(text)
+		if err != nil {
+			return fail(err)
+		}
+		in.Source = data
+		in.Encoding = enc
+		break
+	}
+	if len(list) == 0 {
+		return fail(validation("Không lấy được TXT hợp lệ."))
+	}
+	warnings := []string{}
+	if desc == "" {
+		warnings = append(warnings, "Thiếu mô tả")
+	}
+	if meta.expected == 0 || len(in.Source)*100 < meta.expected*92 || len(in.Source)*100 > meta.expected*108 {
+		warnings = append(warnings, "Kiểm tra dung lượng")
+	}
+	previous := 0
+	for _, c := range list {
+		if placeholder.MatchString(c.body) {
+			return fail(validation("Chương không đủ nội dung."))
+		}
+		m := heading.FindStringSubmatch(c.title)
+		n := 0
+		if m != nil {
+			n = number(m[1] + m[2])
+		}
+		if (n != previous+1 || utf8.RuneCountInString(c.body) < 80) && len(warnings) < 5 {
+			warnings = append(warnings, "Kiểm tra "+cut(c.title, 50))
+		}
+		previous = n
+	}
+	if img := doc.Find("img.pics3").AttrOr("src", ""); img != "" {
+		data, err := fetch(ctx, img, "cover", b.URL, false)
+		if err == upstreamError(429) {
+			return fail(err)
+		}
+		if err == nil && imageOK(data) {
+			in.Cover = data
+		} else {
+			warnings = append(warnings, "Không tải được bìa")
+		}
+	}
+	meta.note = strings.Join(warnings, " · ")
+	return in, list, meta, nil
+}

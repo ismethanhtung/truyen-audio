@@ -50,3 +50,7 @@ P1-ARCH-016 — Tổ chức ứng dụng và dữ liệu truyện (Done)
 P1-DB-017 — MySQL riêng cho Thong Thả trên EC2 (Done)
 P1-IMPORT-018 — Studio nhập truyện hàng loạt từ TXT80 (Done)
 P1-EC2-019 — Một kho truyện trên EC2 (Done)
+
+# [x] [ARCH-020](ARCH-020.md) · Go và TSX — Verified locally, giai đoạn 1
+
+# [x] [ARCH-021](ARCH-021.md) · Go và React TypeScript — EC2 đã xác minh

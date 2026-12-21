@@ -1,10 +1,11 @@
 *
 !package*.json
-!backend/
+!tsconfig.json
+!go.mod
+!go.sum
+!cmd/
+!internal/
 !src/
 !public/
-!server.mjs
-!seed/
 !dict/
 !scripts/
-seed/*.txt
