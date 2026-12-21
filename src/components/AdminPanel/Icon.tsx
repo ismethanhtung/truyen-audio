@@ -9,6 +9,7 @@ const icons = {
   error: "M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M9 9L15 15M9 15L15 9",
   play: "M6 4L20 12L6 20Z",
   stop: "M5 5H19V19H5Z",
+  user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
 };
 export function Icon({ name }: { name: keyof typeof icons }) {
   return (

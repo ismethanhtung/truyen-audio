@@ -1,63 +1,76 @@
 import { StudioNav } from "./StudioNav";
 import { ImportPanel } from "./ImportPanel";
 import { CatalogPanel } from "./CatalogPanel";
+import { UsersPanel } from "./UsersPanel";
+import { OverviewPanel } from "./OverviewPanel";
 import { BookTable, type Book } from "./BookTable";
 import { Editor } from "./Editor";
 import { useEffect, useRef, useState } from "react";
 import { post, request, type Job, errorMessage } from "./client";
 import "./studio.css";
+
+const VALID_TABS = new Set([
+  "overview",
+  "users",
+  "catalog2",
+  "library",
+  "importer",
+  "editor",
+]);
+
 export function Studio() {
-  const [tab, setTab] = useState("importer"),
-    [job, setJob] = useState<Job>(),
-    [books, setBooks] = useState<Book[]>([]),
-    [editing, edit] = useState<Book>(),
-    [message, report] = useState(""),
-    [filter, setFilter] = useState("");
+  const [tab, setTab] = useState("catalog2");
+  const [job, setJob] = useState<Job>();
+  const [books, setBooks] = useState<Book[]>([]);
+  const [editing, edit] = useState<Book>();
+  const [message, report] = useState("");
+  const [filter, setFilter] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
+
   const refresh = () =>
     request<Book[]>("books")
       .then(setBooks)
       .catch((e) => report(errorMessage(e)));
+
   function view(id: string) {
     setTab(id);
     report("");
     history.replaceState(
       null,
       "",
-      id === "catalog2" ? "?tab=catalog2" : location.pathname,
+      id === "catalog2" ? location.pathname : location.pathname + "#" + id,
     );
-    window.scrollTo(0, 0);
+    if (id === "library") void refresh();
   }
+
   useEffect(() => {
-    if (new URLSearchParams(location.search).get("tab") === "catalog2")
-      setTab("catalog2");
-  }, []);
-  useEffect(() => {
-    if (tab === "library") void refresh();
-  }, [tab]);
-  useEffect(() => {
-    let live = true,
-      timer: number;
-    async function check() {
-      try {
-        const data = await request<Job>("import/status", { filter });
-        if (live) setJob(data);
-      } catch (e) {
-        if (live) report(errorMessage(e));
-      } finally {
-        if (live)
-          timer = window.setTimeout(
-            check,
-            job?.state === "running" ? 1600 : 10000,
-          );
-      }
+    document.title = "Trang Quản Trị · Thong Thả";
+    const id = location.hash.slice(1);
+    if (VALID_TABS.has(id)) {
+      setTab(id);
+      if (id === "library") void refresh();
     }
-    void check();
+  }, []);
+
+  useEffect(() => {
+    let live = true;
+    let timer = 0;
+    const poll = () =>
+      request<Job>("import/status", { filter })
+        .then((next) => {
+          if (!live) return;
+          setJob(next);
+          if (next.state === "running" || next.busy)
+            timer = window.setTimeout(poll, 2000);
+        })
+        .catch(() => {});
+    void poll();
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [filter, job?.state]);
+  }, [filter, job?.state, job?.busy]);
+
   async function command(action: string, values: unknown = {}) {
     try {
       report("");
@@ -66,17 +79,39 @@ export function Studio() {
       report(errorMessage(e));
     }
   }
-  useEffect(() => {
-    document.title = "Admin Studio · Thong Thả";
-  }, []);
+
+  async function handleDeleteBook(book: Book) {
+    try {
+      report("");
+      await request("delete", { id: book.id });
+      await refresh();
+      setJob(await request<Job>("import/status", { filter }));
+      report(`Đã xóa sạch truyện "${book.title}".`);
+    } catch (e) {
+      report(errorMessage(e));
+    }
+  }
+
   return (
     <div className="admin-shell">
       <StudioNav tab={tab} view={view} job={job} />
-      <main className="admin-main">
-        <div className="admin-container">
+      <main className="ht-main">
+        <div className="ht-container">
           <output id="message" role="status">
             {message}
           </output>
+          {tab === "overview" && <OverviewPanel onNavigate={view} />}
+          {tab === "users" && <UsersPanel />}
+          {tab === "catalog2" && (
+            <CatalogPanel
+              job={job}
+              command={command}
+              onChanged={() => {
+                void refresh();
+                void request<Job>("import/status", { filter }).then(setJob).catch(() => {});
+              }}
+            />
+          )}
           <div hidden={tab !== "importer"}>
             <ImportPanel
               active={tab === "importer"}
@@ -85,12 +120,16 @@ export function Studio() {
               setFilter={setFilter}
             />
           </div>
-          {tab === "catalog2" && <CatalogPanel job={job} command={command} />}
           {tab === "library" && (
-            <div id="library">
-              <div className="bar">
-                <h1>Thư viện truyện</h1>
+            <div id="library" className="ht-page">
+              <div className="ht-page-head">
+                <div>
+                  <span className="ht-kicker">QUẢN LÝ TRUYỆN</span>
+                  <h1>Thư viện truyện</h1>
+                  <p>Danh sách truyện đã nhập vào hệ thống và đang hiển thị cho độc giả.</p>
+                </div>
                 <button
+                  type="button"
                   className="primary"
                   id="add"
                   onClick={() => view("editor")}
@@ -98,13 +137,14 @@ export function Studio() {
                   ＋ Thêm truyện
                 </button>
               </div>
-              <section id="bookTable">
+              <section id="bookTable" className="ht-card">
                 <BookTable
                   books={books}
                   describe={(b) => {
                     edit(b);
                     dialog.current?.showModal();
                   }}
+                  onDelete={handleDeleteBook}
                 />
               </section>
             </div>
@@ -120,41 +160,46 @@ export function Studio() {
         </div>
       </main>
       <dialog ref={dialog} className="admin-dialog">
-          <h2 id="editTitle">{editing?.title}</h2>
-          <textarea
-            id="desc"
-            rows={10}
-            maxLength={15000}
-            value={editing?.description || ""}
-            onChange={(e) =>
-              editing && edit({ ...editing, description: e.target.value })
-            }
-          />
-          <output id="editError">{message}</output>
-          <div className="actions">
-            <button id="cancel" onClick={() => dialog.current?.close()}>
-              Đóng
-            </button>
-            <button
-              id="update"
-              className="primary"
-              onClick={async () => {
-                try {
-                  await post("description", {
-                    id: editing?.id,
-                    description: editing?.description,
-                  });
-                  dialog.current?.close();
-                  await refresh();
-                } catch (e) {
-                  report(errorMessage(e));
-                }
-              }}
-            >
-              Lưu mô tả
-            </button>
-          </div>
-        </dialog>
+        <h2 id="editTitle">{editing?.title}</h2>
+        <textarea
+          id="desc"
+          rows={10}
+          maxLength={15000}
+          value={editing?.description || ""}
+          onChange={(e) =>
+            editing && edit({ ...editing, description: e.target.value })
+          }
+        />
+        <output id="editError">{message}</output>
+        <div className="actions">
+          <button
+            type="button"
+            id="cancel"
+            onClick={() => dialog.current?.close()}
+          >
+            Đóng
+          </button>
+          <button
+            type="button"
+            id="update"
+            className="primary"
+            onClick={async () => {
+              try {
+                await post("description", {
+                  id: editing?.id,
+                  description: editing?.description,
+                });
+                dialog.current?.close();
+                await refresh();
+              } catch (e) {
+                report(errorMessage(e));
+              }
+            }}
+          >
+            Lưu mô tả
+          </button>
+        </div>
+      </dialog>
     </div>
   );
 }

@@ -1,12 +1,33 @@
+import { useState, type ComponentProps } from "react";
 import { Icon } from "./Icon";
 import type { Job } from "./client";
 
-const NAV_ITEMS = [
-  { id: "importer", label: "Nhập tự động", icon: "download" },
-  { id: "catalog2", label: "Kho nguồn (63k+)", icon: "copy" },
-  { id: "library", label: "Thư viện truyện", icon: "book", showCount: true },
-  { id: "editor", label: "Thêm thủ công", icon: "plus" },
-] as const;
+type NavItem = {
+  id: string;
+  label: string;
+  icon: ComponentProps<typeof Icon>["name"];
+  keywords: string;
+  showCount?: boolean;
+};
+
+const GROUPS: { title: string; items: NavItem[] }[] = [
+  {
+    title: "QUẢN LÝ CHUNG",
+    items: [
+      { id: "overview", label: "Tổng quan hệ thống", icon: "disk", keywords: "tong quan he thong thong ke" },
+      { id: "users", label: "Quản lý người dùng", icon: "user", keywords: "nguoi dung user tai khoan" },
+    ],
+  },
+  {
+    title: "QUẢN LÝ TRUYỆN",
+    items: [
+      { id: "catalog2", label: "Kho nguồn (63k+)", icon: "copy", keywords: "kho nguon txt80 nhap truyen 2" },
+      { id: "library", label: "Thư viện truyện", icon: "book", keywords: "thu vien danh sach truyen", showCount: true },
+      { id: "importer", label: "Nhập tự động", icon: "download", keywords: "nhap tu dong hang loat" },
+      { id: "editor", label: "Thêm thủ công", icon: "plus", keywords: "them thu cong upload txt" },
+    ],
+  },
+];
 
 export function StudioNav({
   view,
@@ -17,54 +38,84 @@ export function StudioNav({
   tab: string;
   job?: Job;
 }) {
+  const [q, setQ] = useState("");
+  const needle = q.trim().toLowerCase();
+
   return (
-    <aside className="admin-sidebar">
-      <div className="admin-sidebar-top">
-        <div className="admin-brand">
-          <span className="admin-logo">
-            <Icon name="book" />
-          </span>
-          <div>
-            <strong>Thong Thả</strong>
-            <span className="admin-role">Admin Studio</span>
+    <aside className="ht-sidebar">
+      <div className="ht-sidebar-top">
+        <div className="ht-sidebar-header">
+          <div className="ht-brand">
+            <span className="ht-logo">
+              <Icon name="book" />
+            </span>
+            <div>
+              <strong>Thong Thả</strong>
+              <span>Trang Quản Trị</span>
+            </div>
+          </div>
+          <div className="ht-sidebar-search">
+            <input
+              type="text"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Tìm cài đặt..."
+              aria-label="Tìm mục quản trị"
+            />
           </div>
         </div>
 
-        <div className="admin-nav-group">
-          <div className="admin-nav-label">QUẢN LÝ NỘI DUNG</div>
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              data-view={item.id}
-              className={"admin-nav-btn" + (tab === item.id ? " active" : "")}
-              onClick={() => view(item.id)}
-            >
-              <Icon name={item.icon} />
-              <span>{item.label}</span>
-              {"showCount" in item && item.showCount && (
-                <b className="admin-pill" id="total">
-                  {job?.total ?? "–"}
-                </b>
-              )}
-            </button>
-          ))}
-        </div>
+        <nav className="ht-nav">
+          {GROUPS.map((g) => {
+            const visible = g.items.filter(
+              (item) =>
+                !needle ||
+                item.label.toLowerCase().includes(needle) ||
+                item.keywords.includes(needle),
+            );
+            if (visible.length === 0) return null;
+            return (
+              <div className="ht-nav-group" key={g.title}>
+                <div className="ht-nav-heading">
+                  <span>{g.title}</span>
+                  <span className="ht-chev">⌄</span>
+                </div>
+                {visible.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-view={item.id}
+                    className={"ht-nav-item" + (tab === item.id ? " active" : "")}
+                    onClick={() => view(item.id)}
+                  >
+                    <Icon name={item.icon} />
+                    <span>{item.label}</span>
+                    {item.showCount && (
+                      <b className="ht-pill" id="total">
+                        {job?.total ?? "–"}
+                      </b>
+                    )}
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </nav>
       </div>
 
-      <div className="admin-sidebar-bottom">
-        <div className="admin-disk">
+      <div className="ht-sidebar-footer">
+        <div className="ht-disk">
           <Icon name="disk" />
           <div>
-            <div className="admin-disk-label">Ổ lưu trữ</div>
+            <span>Ổ lưu trữ</span>
             <b id="disk">
               {job
                 ? "Còn " + (job.free / 1024 ** 3).toFixed(1) + " GiB"
-                : "Đang cập nhật..."}
+                : "Đang cập nhật"}
             </b>
           </div>
         </div>
-        <a className="admin-home-link" href="/">
+        <a className="ht-home-btn" href="/">
           ← Về trang chủ
         </a>
       </div>

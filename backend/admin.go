@@ -101,6 +101,51 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprint(w, "Đã lưu mô tả.")
 		return
+	case "delete":
+		if in.ID <= 0 {
+			http.Error(w, "ID truyện không hợp lệ.", 400)
+			return
+		}
+		if e := deleteBook(ctx, db, in.ID); e != nil {
+			respond(w, nil, e)
+			return
+		}
+		result = object{"deleted": in.ID}
+	case "users":
+		var uTerms []string
+		var uArgs []any
+		if q := clean(in.Query, 150); q != "" {
+			uTerms = append(uTerms, "u.email LIKE ? ESCAPE '!'")
+			uArgs = append(uArgs, like(q))
+		}
+		result, err = rows(ctx, db, `SELECT u.id, u.email, (u.google IS NOT NULL AND u.google != '') AS has_google,
+			(SELECT COUNT(*) FROM shelf s WHERE s.user_id=u.id AND s.saved=1) AS saved_books,
+			(SELECT COUNT(*) FROM reading_history h WHERE h.user_id=u.id) AS read_chapters,
+			(SELECT MAX(h.updated) FROM reading_history h WHERE h.user_id=u.id) AS last_active
+			FROM users u`+where(uTerms)+` ORDER BY u.id DESC LIMIT 200`, uArgs...)
+	case "users/delete":
+		if in.ID <= 0 {
+			http.Error(w, "ID người dùng không hợp lệ.", 400)
+			return
+		}
+		if e := deleteUser(ctx, db, in.ID); e != nil {
+			respond(w, nil, e)
+			return
+		}
+		result = object{"deleted": in.ID}
+	case "overview":
+		row, e := first(ctx, db, `SELECT
+			(SELECT COUNT(*) FROM stories) AS stories,
+			(SELECT COUNT(*) FROM chapters) AS chapters,
+			(SELECT COUNT(*) FROM source_catalog) AS catalog,
+			(SELECT COUNT(*) FROM source_catalog WHERE synopsis_state='saved') AS synopses,
+			(SELECT COUNT(*) FROM users) AS users,
+			(SELECT COUNT(*) FROM assets) AS assets,
+			(SELECT COALESCE(SUM(size),0) FROM assets) AS assets_bytes`)
+		if e == nil {
+			row["free_bytes"] = space()
+		}
+		result, err = row, e
 	case "title":
 		name := regexp.MustCompile(`(?i)\.txt$`).ReplaceAllString(clean(in.Filename, 512), "")
 		if m := regexp.MustCompile("《([^》]+)》").FindStringSubmatch(name); m != nil {
@@ -290,4 +335,51 @@ func insertBook(ctx context.Context, db *sql.DB, in *input, list []part, origin 
 		return 0, e
 	}
 	return id, tx.Commit()
+}
+
+func deleteBook(ctx context.Context, db *sql.DB, id int) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	stmts := []string{
+		"UPDATE source_catalog SET story_id=NULL, content_hash=NULL, expected_bytes=NULL, received_bytes=NULL, import_note=NULL WHERE story_id=?",
+		"DELETE FROM reading_history WHERE chapter_id IN (SELECT id FROM chapters WHERE story_id=?)",
+		"DELETE FROM shelf WHERE story_id=?",
+		"DELETE FROM translations WHERE chapter_id IN (SELECT id FROM chapters WHERE story_id=?)",
+		"DELETE FROM chapter_audio WHERE chapter_id IN (SELECT id FROM chapters WHERE story_id=?)",
+		"DELETE FROM chapters WHERE story_id=?",
+		"DELETE FROM stories WHERE id=?",
+	}
+	for _, q := range stmts {
+		if _, err = tx.ExecContext(ctx, q, id); err != nil {
+			return err
+		}
+	}
+	_, _ = tx.ExecContext(ctx, `DELETE FROM assets WHERE hash NOT IN (
+		SELECT cover_hash FROM stories WHERE cover_hash IS NOT NULL
+		UNION SELECT asset FROM chapter_audio
+		UNION SELECT content_hash FROM source_catalog WHERE content_hash IS NOT NULL
+	)`)
+	return tx.Commit()
+}
+
+func deleteUser(ctx context.Context, db *sql.DB, id int) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{
+		"DELETE FROM sessions WHERE user_id=?",
+		"DELETE FROM shelf WHERE user_id=?",
+		"DELETE FROM reading_history WHERE user_id=?",
+		"DELETE FROM users WHERE id=?",
+	} {
+		if _, err = tx.ExecContext(ctx, q, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
