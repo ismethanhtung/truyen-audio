@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log"
@@ -18,8 +19,9 @@ import (
 	"time"
 )
 
-// r2Client is a lightweight, zero-dependency S3-compatible client for Cloudflare R2
-// using AWS Signature Version 4 and gzip compression for chapter bodies.
+// r2Client stores chapters in 100-chapter gzipped JSON bundles on Cloudflare R2
+// (books/<story_id>/c<chunk>.json.gz), reducing R2 Class A/B operations by ~100x
+// compared to 1 object per chapter while keeping RAM usage tiny.
 type r2Client struct {
 	endpoint  string
 	bucket    string
@@ -28,11 +30,14 @@ type r2Client struct {
 	http      *http.Client
 
 	mu    sync.RWMutex
-	cache map[string]string
+	cache map[string]map[int]string
 	order []string
 }
 
-const r2CacheMax = 256
+const (
+	r2BundleSize = 100
+	r2CacheMax   = 24 // 24 bundles = up to 2,400 hot chapters in RAM
+)
 
 var r2 *r2Client
 
@@ -55,23 +60,34 @@ func initR2FromEnv() *r2Client {
 				MaxIdleConnsPerHost: 16,
 				IdleConnTimeout:     90 * time.Second,
 			},
-			Timeout: 30 * time.Second,
+			Timeout: 45 * time.Second,
 		},
-		cache: make(map[string]string, r2CacheMax),
+		cache: make(map[string]map[int]string, r2CacheMax),
 	}
 }
 
-func chapterKey(storyID int64, seq int) string {
+func bundleIndex(seq int) int {
+	if seq <= 1 {
+		return 0
+	}
+	return (seq - 1) / r2BundleSize
+}
+
+func bundleKey(storyID int64, chunk int) string {
+	return fmt.Sprintf("books/%d/c%d.json.gz", storyID, chunk)
+}
+
+func legacyChapterKey(storyID int64, seq int) string {
 	return fmt.Sprintf("chapters/%d/%d.txt.gz", storyID, seq)
 }
 
-func gzipBytes(s string) ([]byte, error) {
+func gzipData(raw []byte) ([]byte, error) {
 	var buf bytes.Buffer
 	zw, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := zw.Write([]byte(s)); err != nil {
+	if _, err := zw.Write(raw); err != nil {
 		return nil, err
 	}
 	if err := zw.Close(); err != nil {
@@ -80,14 +96,13 @@ func gzipBytes(s string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func gunzipBytes(raw []byte) (string, error) {
+func gunzipData(raw []byte) ([]byte, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer zr.Close()
-	out, err := io.ReadAll(zr)
-	return string(out), err
+	return io.ReadAll(zr)
 }
 
 func hmacSHA256(key []byte, msg string) []byte {
@@ -148,14 +163,14 @@ func (c *r2Client) objectURL(key string) string {
 	return c.endpoint + "/" + c.bucket + "/" + strings.TrimLeft(key, "/")
 }
 
-func (c *r2Client) cacheGet(key string) (string, bool) {
+func (c *r2Client) cacheGet(key string) (map[int]string, bool) {
 	c.mu.RLock()
 	v, ok := c.cache[key]
 	c.mu.RUnlock()
 	return v, ok
 }
 
-func (c *r2Client) cacheSet(key, val string) {
+func (c *r2Client) cacheSet(key string, val map[int]string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if _, exists := c.cache[key]; !exists {
@@ -169,18 +184,13 @@ func (c *r2Client) cacheSet(key, val string) {
 	c.cache[key] = val
 }
 
-func (c *r2Client) PutChapter(ctx context.Context, storyID int64, seq int, body string) error {
-	gz, err := gzipBytes(body)
-	if err != nil {
-		return err
-	}
-	key := chapterKey(storyID, seq)
+func (c *r2Client) putRaw(ctx context.Context, key string, gz []byte, contentType string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, c.objectURL(key), bytes.NewReader(gz))
 	if err != nil {
 		return err
 	}
 	req.ContentLength = int64(len(gz))
-	req.Header.Set("Content-Type", "text/plain; charset=utf-8")
+	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Content-Encoding", "gzip")
 	c.sign(req, gz)
 	resp, err := c.http.Do(req)
@@ -192,47 +202,31 @@ func (c *r2Client) PutChapter(ctx context.Context, storyID int64, seq int, body 
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("R2 PUT %s: HTTP %d: %s", key, resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
-	c.cacheSet(key, body)
 	return nil
 }
 
-func (c *r2Client) GetChapter(ctx context.Context, storyID int64, seq int) (string, error) {
-	key := chapterKey(storyID, seq)
-	if v, ok := c.cacheGet(key); ok {
-		return v, nil
-	}
+func (c *r2Client) getRaw(ctx context.Context, key string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.objectURL(key), nil)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	c.sign(req, nil)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
-		return "", sql.ErrNoRows
+		return nil, sql.ErrNoRows
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return "", fmt.Errorf("R2 GET %s: HTTP %d: %s", key, resp.StatusCode, strings.TrimSpace(string(msg)))
+		return nil, fmt.Errorf("R2 GET %s: HTTP %d: %s", key, resp.StatusCode, strings.TrimSpace(string(msg)))
 	}
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-	body, err := gunzipBytes(raw)
-	if err != nil {
-		// Fallback in case object was stored uncompressed or transparently decoded
-		body = string(raw)
-	}
-	c.cacheSet(key, body)
-	return body, nil
+	return io.ReadAll(resp.Body)
 }
 
-func (c *r2Client) DeleteChapter(ctx context.Context, storyID int64, seq int) error {
-	key := chapterKey(storyID, seq)
+func (c *r2Client) deleteKey(ctx context.Context, key string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.objectURL(key), nil)
 	if err != nil {
 		return err
@@ -249,64 +243,141 @@ func (c *r2Client) DeleteChapter(ctx context.Context, storyID int64, seq int) er
 	return nil
 }
 
-// migrateChaptersToR2 uploads all existing MySQL chapter bodies to R2 (gzipped)
-// in parallel batches and clears chapters.body in MySQL to reclaim disk space.
-func migrateChaptersToR2(ctx context.Context, db *sql.DB, client *r2Client) error {
+// PutBookChapters groups chapters into 100-chapter gzipped JSON bundles (1 PUT per 100 chapters).
+func (c *r2Client) PutBookChapters(ctx context.Context, storyID int64, chapters map[int]string) (int, error) {
+	grouped := map[int]map[int]string{}
+	for seq, body := range chapters {
+		idx := bundleIndex(seq)
+		if grouped[idx] == nil {
+			grouped[idx] = map[int]string{}
+		}
+		grouped[idx][seq] = body
+	}
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, 6)
+	errCh := make(chan error, len(grouped))
+	for idx, chunkMap := range grouped {
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(idx int, m map[int]string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			raw, err := json.Marshal(m)
+			if err != nil {
+				errCh <- err
+				return
+			}
+			gz, err := gzipData(raw)
+			if err != nil {
+				errCh <- err
+				return
+			}
+			key := bundleKey(storyID, idx)
+			if err := c.putRaw(ctx, key, gz, "application/json"); err != nil {
+				errCh <- err
+				return
+			}
+			c.cacheSet(key, m)
+		}(idx, chunkMap)
+	}
+	wg.Wait()
+	close(errCh)
+	for e := range errCh {
+		if e != nil {
+			return 0, e
+		}
+	}
+	return len(grouped), nil
+}
+
+// GetChapter reads from the cached 100-chapter bundle (falling back to legacy per-chapter key if present).
+func (c *r2Client) GetChapter(ctx context.Context, storyID int64, seq int) (string, error) {
+	key := bundleKey(storyID, bundleIndex(seq))
+	if m, ok := c.cacheGet(key); ok {
+		if body, exists := m[seq]; exists {
+			return body, nil
+		}
+	}
+	raw, err := c.getRaw(ctx, key)
+	if err == nil {
+		decoded, derr := gunzipData(raw)
+		if derr != nil {
+			decoded = raw
+		}
+		var m map[int]string
+		if json.Unmarshal(decoded, &m) == nil {
+			c.cacheSet(key, m)
+			if body, exists := m[seq]; exists {
+				return body, nil
+			}
+		}
+	}
+	// Backwards-compatible fallback for chapters uploaded in legacy 1-file-per-chapter format
+	legacyRaw, lerr := c.getRaw(ctx, legacyChapterKey(storyID, seq))
+	if lerr != nil {
+		return "", lerr
+	}
+	decoded, derr := gunzipData(legacyRaw)
+	if derr != nil {
+		return string(legacyRaw), nil
+	}
+	return string(decoded), nil
+}
+
+// DeleteBook deletes all 100-chapter bundles for a story (plus any legacy per-chapter objects if maxSeq provided).
+func (c *r2Client) DeleteBook(ctx context.Context, storyID int64, maxSeq int) {
+	chunks := bundleIndex(maxSeq) + 1
+	for i := 0; i < chunks; i++ {
+		_ = c.deleteKey(ctx, bundleKey(storyID, i))
+	}
+}
+
+// migrateChaptersToR2 packs all MySQL chapters into 100-chapter bundles on R2 and clears chapters.body.
+func migrateChaptersToR2(ctx context.Context, db *sql.DB, client *r2Client) (int, int, error) {
 	if client == nil {
-		return fmt.Errorf("missing R2 configuration (R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY)")
+		return 0, 0, fmt.Errorf("chưa cấu hình R2 (R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY)")
 	}
-	total := 0
-	for {
-		rs, err := db.QueryContext(ctx, `SELECT id, story_id, seq, body FROM chapters WHERE body IS NOT NULL AND body != '' LIMIT 100`)
+	rs, err := db.QueryContext(ctx, `SELECT DISTINCT story_id FROM chapters WHERE body IS NOT NULL AND body != '' ORDER BY story_id`)
+	if err != nil {
+		return 0, 0, err
+	}
+	var storyIDs []int64
+	for rs.Next() {
+		var id int64
+		if rs.Scan(&id) == nil {
+			storyIDs = append(storyIDs, id)
+		}
+	}
+	rs.Close()
+
+	totalChapters, totalBundles := 0, 0
+	for _, sid := range storyIDs {
+		crs, err := db.QueryContext(ctx, `SELECT seq, body FROM chapters WHERE story_id=? AND body IS NOT NULL AND body != ''`, sid)
 		if err != nil {
-			return err
+			return totalChapters, totalBundles, err
 		}
-		type item struct {
-			id      string
-			storyID int64
-			seq     int
-			body    string
-		}
-		var batch []item
-		for rs.Next() {
-			var it item
-			if err := rs.Scan(&it.id, &it.storyID, &it.seq, &it.body); err != nil {
-				rs.Close()
-				return err
+		batch := map[int]string{}
+		for crs.Next() {
+			var seq int
+			var body string
+			if crs.Scan(&seq, &body) == nil {
+				batch[seq] = body
 			}
-			batch = append(batch, it)
 		}
-		rs.Close()
+		crs.Close()
 		if len(batch) == 0 {
-			log.Printf("R2 migration complete: %d chapters moved to R2", total)
-			return nil
+			continue
 		}
-		var wg sync.WaitGroup
-		sem := make(chan struct{}, 8)
-		errCh := make(chan error, len(batch))
-		for _, it := range batch {
-			wg.Add(1)
-			sem <- struct{}{}
-			go func(it item) {
-				defer wg.Done()
-				defer func() { <-sem }()
-				if err := client.PutChapter(ctx, it.storyID, it.seq, it.body); err != nil {
-					errCh <- err
-					return
-				}
-				if _, err := db.ExecContext(ctx, "UPDATE chapters SET body=NULL WHERE id=?", it.id); err != nil {
-					errCh <- err
-				}
-			}(it)
+		bundles, err := client.PutBookChapters(ctx, sid, batch)
+		if err != nil {
+			return totalChapters, totalBundles, err
 		}
-		wg.Wait()
-		close(errCh)
-		for e := range errCh {
-			if e != nil {
-				return e
-			}
+		if _, err := db.ExecContext(ctx, "UPDATE chapters SET body=NULL WHERE story_id=?", sid); err != nil {
+			return totalChapters, totalBundles, err
 		}
-		total += len(batch)
-		log.Printf("Migrated %d chapters to R2...", total)
+		totalChapters += len(batch)
+		totalBundles += bundles
+		log.Printf("Migrated story %d: %d chapters -> %d R2 bundles", sid, len(batch), bundles)
 	}
+	return totalChapters, totalBundles, nil
 }

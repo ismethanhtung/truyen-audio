@@ -12,11 +12,14 @@ import (
 	"golang.org/x/text/language"
 	"net/http"
 	"regexp"
+	"runtime"
 	"strings"
-	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 )
+
+var startedAt = time.Now()
 
 type input struct {
 	ID, Page, Limit                                                                               int
@@ -139,15 +142,55 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 		row, e := first(ctx, db, `SELECT
 			(SELECT COUNT(*) FROM stories) AS stories,
 			(SELECT COUNT(*) FROM chapters) AS chapters,
+			(SELECT COUNT(*) FROM chapters WHERE body IS NULL) AS chapters_r2,
+			(SELECT COUNT(*) FROM chapters WHERE body IS NOT NULL AND body != '') AS chapters_mysql,
 			(SELECT COUNT(*) FROM source_catalog) AS catalog,
 			(SELECT COUNT(*) FROM source_catalog WHERE synopsis_state='saved') AS synopses,
+			(SELECT COUNT(*) FROM source_catalog WHERE cover_state='clean') AS covers_clean,
+			(SELECT COUNT(*) FROM source_catalog WHERE cover_state!='legacy') AS covers_checked,
 			(SELECT COUNT(*) FROM users) AS users,
 			(SELECT COUNT(*) FROM assets) AS assets,
-			(SELECT COALESCE(SUM(size),0) FROM assets) AS assets_bytes`)
+			(SELECT COALESCE(SUM(size),0) FROM assets) AS assets_bytes,
+			(SELECT COALESCE(SUM(data_length + index_length),0) FROM information_schema.tables WHERE table_schema=DATABASE()) AS db_bytes`)
 		if e == nil {
+			var st syscall.Statfs_t
+			if syscall.Statfs(".", &st) == nil {
+				row["disk_total"] = int64(st.Blocks) * int64(st.Bsize)
+				row["disk_free"] = int64(st.Bavail) * int64(st.Bsize)
+				row["disk_used"] = (int64(st.Blocks) - int64(st.Bfree)) * int64(st.Bsize)
+			}
 			row["free_bytes"] = space()
+			var mem runtime.MemStats
+			runtime.ReadMemStats(&mem)
+			row["mem_alloc"] = mem.Alloc
+			row["mem_sys"] = mem.Sys
+			row["goroutines"] = runtime.NumGoroutine()
+			row["uptime_sec"] = int64(time.Since(startedAt).Seconds())
+			row["r2_enabled"] = r2 != nil
+			row["r2_bundle_size"] = r2BundleSize
+			if r2 != nil {
+				row["r2_bucket"] = r2.bucket
+				r2.mu.RLock()
+				row["r2_cache_bundles"] = len(r2.cache)
+				r2.mu.RUnlock()
+			}
+			jobsList, _ := rows(ctx, db, "SELECT job_key, state, inserted, note, updated_at FROM sync_jobs WHERE job_key IN ('catalog','synopsis','covers') ORDER BY job_key")
+			row["sync_jobs"] = jobsList
 		}
 		result, err = row, e
+	case "system/optimize":
+		_, err = db.ExecContext(ctx, "OPTIMIZE TABLE chapters, assets")
+		if err == nil {
+			result = object{"message": "Đã tối ưu và thu hồi dung lượng MySQL trên EC2."}
+		}
+	case "system/migrate-r2":
+		ch, bundles, merr := migrateChaptersToR2(ctx, db, r2)
+		if merr != nil {
+			err = merr
+		} else {
+			_, _ = db.ExecContext(ctx, "OPTIMIZE TABLE chapters")
+			result = object{"chapters": ch, "bundles": bundles, "message": fmt.Sprintf("Đã chuyển %d chương (%d gói R2) và thu hồi dung lượng MySQL.", ch, bundles)}
+		}
 	case "title":
 		name := regexp.MustCompile(`(?i)\.txt$`).ReplaceAllString(clean(in.Filename, 512), "")
 		if m := regexp.MustCompile("《([^》]+)》").FindStringSubmatch(name); m != nil {
@@ -310,30 +353,15 @@ func insertBook(ctx context.Context, db *sql.DB, in *input, list []part, origin 
 	}
 	t := now()
 	exec("UPDATE stories SET original_title=?,original_author=?,genre=?,description=?,language=?,status=?,tags=?,cover_hash=?,created_at=?,updated_at=? WHERE id=?", clean(in.OriginalTitle, 300), clean(in.OriginalAuthor, 200), clean(in.Genre, 100), clean(in.Description, 15000), clean(in.Language, 24), clean(in.Status, 40), clean(in.Tags, 500), img, t, t, id)
-	// If Cloudflare R2 is configured, upload compressed chapter bodies to R2 concurrently
-	// and store NULL in MySQL chapters.body to keep the database lightweight.
+	// If Cloudflare R2 is configured, pack chapters into 100-chapter gzipped bundles
+	// (1 Class A op per 100 chapters instead of 1 per chapter) and leave MySQL body NULL.
 	if r2 != nil && e == nil && len(list) > 0 {
-		var wg sync.WaitGroup
-		sem := make(chan struct{}, 8)
-		errCh := make(chan error, len(list))
+		batch := make(map[int]string, len(list))
 		for i, p := range list {
-			wg.Add(1)
-			sem <- struct{}{}
-			go func(seq int, body string) {
-				defer wg.Done()
-				defer func() { <-sem }()
-				if err := r2.PutChapter(ctx, id, seq, body); err != nil {
-					errCh <- err
-				}
-			}(i+1, p.body)
+			batch[i+1] = p.body
 		}
-		wg.Wait()
-		close(errCh)
-		for err := range errCh {
-			if err != nil {
-				e = err
-				break
-			}
+		if _, err := r2.PutBookChapters(ctx, id, batch); err != nil {
+			e = err
 		}
 	}
 	const batchSize = 400
@@ -370,17 +398,9 @@ func insertBook(ctx context.Context, db *sql.DB, in *input, list []part, origin 
 }
 
 func deleteBook(ctx context.Context, db *sql.DB, id int) error {
-	var seqs []int
+	var maxSeq int
 	if r2 != nil {
-		if rs, err := db.QueryContext(ctx, "SELECT seq FROM chapters WHERE story_id=?", id); err == nil {
-			for rs.Next() {
-				var s int
-				if rs.Scan(&s) == nil {
-					seqs = append(seqs, s)
-				}
-			}
-			rs.Close()
-		}
+		_ = db.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0) FROM chapters WHERE story_id=?", id).Scan(&maxSeq)
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -409,14 +429,12 @@ func deleteBook(ctx context.Context, db *sql.DB, id int) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if r2 != nil && len(seqs) > 0 {
-		go func(storyID int64, list []int) {
+	if r2 != nil && maxSeq > 0 {
+		go func(storyID int64, m int) {
 			bg, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			for _, s := range list {
-				_ = r2.DeleteChapter(bg, storyID, s)
-			}
-		}(int64(id), seqs)
+			r2.DeleteBook(bg, storyID, m)
+		}(int64(id), maxSeq)
 	}
 	return nil
 }

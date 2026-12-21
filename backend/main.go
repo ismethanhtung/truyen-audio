@@ -125,7 +125,11 @@ func run() error {
 		defer db.Close()
 		app.DB = db
 		if *migrateR2 {
-			return migrateChaptersToR2(ctx, db, r2)
+			ch, bundles, err := migrateChaptersToR2(ctx, db, r2)
+			if err == nil {
+				log.Printf("Done: %d chapters -> %d R2 bundles", ch, bundles)
+			}
+			return err
 		}
 		if *syncMode != "" {
 			if *syncMode == "backfill" {

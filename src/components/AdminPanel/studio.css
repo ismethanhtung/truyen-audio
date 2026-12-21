@@ -857,3 +857,139 @@
   .ht-kpi-grid, .c2-summary, .admin-shell #metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .admin-shell .setup, .admin-shell form { grid-template-columns: 1fr; }
 }
+
+/* System & R2 Overview Cards */
+.ht-sys-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.ht-sys-card {
+  padding: 18px 20px;
+  margin-top: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ht-sys-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ht-sys-head h2 {
+  margin-bottom: 2px;
+}
+
+.ht-status-dot {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.ht-status-dot.is-ok {
+  background: var(--success-bg);
+  color: var(--success-text);
+  border: 1px solid var(--success-border);
+}
+
+.ht-status-dot.is-off {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border: 1px solid var(--warn-border);
+}
+
+.ht-stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ht-stat-list > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #F0F3F1;
+  font-size: 12.5px;
+}
+
+.ht-stat-list > div:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.ht-stat-list span {
+  color: var(--text-tertiary);
+}
+
+.ht-stat-list b {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ht-bar-track {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--brand-100);
+  overflow: hidden;
+}
+
+.ht-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand-600);
+  transition: width 0.3s ease;
+}
+
+.ht-bar-fill.is-warn {
+  background: var(--danger-text);
+}
+
+.ht-sys-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.ht-sync-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ht-sync-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ht-sync-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.ht-sync-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 960px) {
+  .ht-sys-grid,
+  .ht-sync-grid {
+    grid-template-columns: 1fr;
+  }
+}
