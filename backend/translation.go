@@ -195,15 +195,27 @@ func saveDictOverride(ctx context.Context, db *sql.DB, storyID int, sourceText, 
 	if kind != "phrase" {
 		kind = "name"
 	}
+	ensureHistoryTable(ctx, db)
+	var prevTarget string
+	_ = db.QueryRowContext(ctx, "SELECT target_text FROM dict_overrides WHERE story_id=? AND source_text=?", storyID, cut(src, 160)).Scan(&prevTarget)
+	ts := now()
 	_, err := db.ExecContext(ctx,
 		`INSERT INTO dict_overrides(story_id, source_text, target_text, kind, updated_at)
 		 VALUES(?,?,?,?,?)
 		 ON DUPLICATE KEY UPDATE target_text=VALUES(target_text), kind=VALUES(kind), updated_at=VALUES(updated_at)`,
-		storyID, cut(src, 160), cut(dst, 240), kind, now(),
+		storyID, cut(src, 160), cut(dst, 240), kind, ts,
 	)
 	if err != nil {
 		return nil, err
 	}
+	oldLabel := prevTarget
+	if oldLabel == "" {
+		oldLabel = "(thêm mới)"
+	}
+	_, _ = db.ExecContext(ctx,
+		"INSERT INTO translation_history(batch_id, scope, item_key, story_id, old_title, new_title, reverted, created_at) VALUES(?,?,?,?,?,?,0,?)",
+		ts, "dict", cut(src, 64), storyID, oldLabel, cut(dst, 240), ts,
+	)
 	loadDictOverrides(ctx, db)
 	return object{"ok": true, "message": fmt.Sprintf("Đã lưu và áp dụng ngay: %s → %s", src, dst)}, nil
 }
@@ -658,6 +670,18 @@ func fixStoryChapters(ctx context.Context, db *sql.DB, storyID int, findStr, rep
 		}
 	}
 
+	ensureHistoryTable(ctx, db)
+	ts := now()
+	oldDesc := "Tự động sửa lỗi R2 (chữ Hán / {a:b} / khoảng trắng)"
+	newDesc := fmt.Sprintf("Đã sửa %d chương (%d gói R2)", fixedChapters, dirtyBundleCount)
+	if findStr != "" {
+		oldDesc = findStr
+		newDesc = fmt.Sprintf("%s (%d chương)", replaceStr, fixedChapters)
+	}
+	_, _ = db.ExecContext(ctx,
+		"INSERT INTO translation_history(batch_id, scope, item_key, story_id, old_title, new_title, reverted, created_at) VALUES(?,?,?,?,?,?,0,?)",
+		ts, "chapters", fmt.Sprintf("story_%d", storyID), storyID, cut(oldDesc, 740), cut(newDesc, 740), ts,
+	)
 	return object{
 		"fixed":   fixedChapters,
 		"bundles": dirtyBundleCount,
@@ -745,23 +769,25 @@ func retranslateSelected(ctx context.Context, db *sql.DB, rawKeys string) (objec
 
 func listTranslationHistory(ctx context.Context, db *sql.DB, batchID int64) (object, error) {
 	ensureHistoryTable(ctx, db)
-	batches, err := rows(ctx, db, `SELECT batch_id, COUNT(*) AS total, SUM(reverted=0) AS active, MAX(created_at) AS created_at
+	batches, err := rows(ctx, db, `SELECT batch_id, MIN(scope) AS scope, COUNT(*) AS total, SUM(reverted=0) AS active, MAX(created_at) AS created_at
 		FROM translation_history GROUP BY batch_id ORDER BY batch_id DESC LIMIT 20`)
 	if err != nil {
 		return nil, err
 	}
 	var items []object
 	if batchID > 0 {
-		items, err = rows(ctx, db, `SELECT id, batch_id, item_key, story_id, old_title, new_title, reverted, created_at
+		items, err = rows(ctx, db, `SELECT id, batch_id, scope, item_key, story_id, old_title, new_title, reverted, created_at
 			FROM translation_history WHERE batch_id=? ORDER BY id DESC LIMIT 100`, batchID)
 	} else {
-		items, err = rows(ctx, db, `SELECT id, batch_id, item_key, story_id, old_title, new_title, reverted, created_at
+		items, err = rows(ctx, db, `SELECT id, batch_id, scope, item_key, story_id, old_title, new_title, reverted, created_at
 			FROM translation_history ORDER BY id DESC LIMIT 100`)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return object{"batches": batches, "items": items}, nil
+	recentCatalog, _ := rows(ctx, db, `SELECT source_id, story_id, title, original_title, updated_at
+		FROM source_catalog WHERE original_title != '' ORDER BY updated_at DESC LIMIT 60`)
+	return object{"batches": batches, "items": items, "recent_catalog": recentCatalog}, nil
 }
 
 func undoTranslation(ctx context.Context, db *sql.DB, rowID int, batchStr string) (object, error) {
@@ -769,10 +795,10 @@ func undoTranslation(ctx context.Context, db *sql.DB, rowID int, batchStr string
 	var query string
 	var arg any
 	if rowID > 0 {
-		query = "SELECT id, item_key, story_id, old_title, COALESCE(old_desc,'') FROM translation_history WHERE id=? AND reverted=0"
+		query = "SELECT id, scope, item_key, story_id, old_title, COALESCE(old_desc,'') FROM translation_history WHERE id=? AND reverted=0"
 		arg = rowID
 	} else if strings.TrimSpace(batchStr) != "" {
-		query = "SELECT id, item_key, story_id, old_title, COALESCE(old_desc,'') FROM translation_history WHERE batch_id=? AND reverted=0"
+		query = "SELECT id, scope, item_key, story_id, old_title, COALESCE(old_desc,'') FROM translation_history WHERE batch_id=? AND reverted=0"
 		arg = strings.TrimSpace(batchStr)
 	} else {
 		return nil, validation("Thiếu mã dòng hoặc mã đợt cần hoàn tác.")
@@ -783,6 +809,7 @@ func undoTranslation(ctx context.Context, db *sql.DB, rowID int, batchStr string
 	}
 	type rev struct {
 		id      int
+		scope   string
 		itemKey string
 		storyID int64
 		oldT    string
@@ -791,7 +818,7 @@ func undoTranslation(ctx context.Context, db *sql.DB, rowID int, batchStr string
 	var list []rev
 	for qRows.Next() {
 		var r rev
-		if qRows.Scan(&r.id, &r.itemKey, &r.storyID, &r.oldT, &r.oldD) == nil {
+		if qRows.Scan(&r.id, &r.scope, &r.itemKey, &r.storyID, &r.oldT, &r.oldD) == nil {
 			list = append(list, r)
 		}
 	}
@@ -804,22 +831,35 @@ func undoTranslation(ctx context.Context, db *sql.DB, rowID int, batchStr string
 	if err != nil {
 		return nil, err
 	}
+	reloadDict := false
 	for _, r := range list {
-		if r.oldD != "" {
-			_, _ = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, description=?, updated_at=? WHERE source_id=?", r.oldT, r.oldD, ts, r.itemKey)
-		} else {
-			_, _ = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, updated_at=? WHERE source_id=?", r.oldT, ts, r.itemKey)
-		}
-		if r.storyID > 0 {
-			_, _ = tx.ExecContext(ctx, "UPDATE stories SET title=?, updated_at=? WHERE id=?", cut(r.oldT, 240), ts, r.storyID)
+		if r.scope == "dict" {
+			if r.oldT == "(thêm mới)" || r.oldT == "" {
+				_, _ = tx.ExecContext(ctx, "DELETE FROM dict_overrides WHERE story_id=? AND source_text=?", r.storyID, r.itemKey)
+			} else {
+				_, _ = tx.ExecContext(ctx, "UPDATE dict_overrides SET target_text=?, updated_at=? WHERE story_id=? AND source_text=?", r.oldT, ts, r.storyID, r.itemKey)
+			}
+			reloadDict = true
+		} else if r.scope == "catalog" {
+			if r.oldD != "" {
+				_, _ = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, description=?, updated_at=? WHERE source_id=?", r.oldT, r.oldD, ts, r.itemKey)
+			} else {
+				_, _ = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, updated_at=? WHERE source_id=?", r.oldT, ts, r.itemKey)
+			}
+			if r.storyID > 0 {
+				_, _ = tx.ExecContext(ctx, "UPDATE stories SET title=?, updated_at=? WHERE id=?", cut(r.oldT, 240), ts, r.storyID)
+			}
 		}
 		_, _ = tx.ExecContext(ctx, "UPDATE translation_history SET reverted=1 WHERE id=?", r.id)
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
+	if reloadDict {
+		loadDictOverrides(ctx, db)
+	}
 	return object{
 		"reverted": len(list),
-		"message":  fmt.Sprintf("Đã hoàn tác %d mục về bản dịch trước đó.", len(list)),
+		"message":  fmt.Sprintf("Đã hoàn tác %d mục về trạng thái trước đó.", len(list)),
 	}, nil
 }

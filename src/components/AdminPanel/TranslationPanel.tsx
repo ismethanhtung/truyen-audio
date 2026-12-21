@@ -74,6 +74,7 @@ type TestRes = {
 
 type HistoryBatch = {
   batch_id: number;
+  scope?: string;
   total: number;
   active: number;
   created_at: number;
@@ -82,12 +83,21 @@ type HistoryBatch = {
 type HistoryItem = {
   id: number;
   batch_id: number;
+  scope?: string;
   item_key: string;
   story_id: number;
   old_title: string;
   new_title: string;
   reverted: number;
   created_at: number;
+};
+
+type RecentCatalogItem = {
+  source_id: string;
+  story_id?: number;
+  title: string;
+  original_title: string;
+  updated_at: number;
 };
 
 const SAMPLES = [
@@ -144,6 +154,7 @@ export function TranslationPanel() {
   const [selectedKeys, setSelectedKeys] = useState<Record<string, boolean>>({});
   const [histBatches, setHistBatches] = useState<HistoryBatch[]>([]);
   const [histItems, setHistItems] = useState<HistoryItem[]>([]);
+  const [recentCatalog, setRecentCatalog] = useState<RecentCatalogItem[]>([]);
   const [activeBatch, setActiveBatch] = useState<string>("");
 
   // Chapter content audit state (R2)
@@ -196,12 +207,14 @@ export function TranslationPanel() {
 
   const loadHistory = useCallback(async (batchFilter = "") => {
     try {
-      const res = await request<{ batches: HistoryBatch[]; items: HistoryItem[] }>(
-        "translation/history",
-        { filter: batchFilter },
-      );
+      const res = await request<{
+        batches: HistoryBatch[];
+        items: HistoryItem[];
+        recent_catalog?: RecentCatalogItem[];
+      }>("translation/history", { filter: batchFilter });
       setHistBatches(res.batches || []);
       setHistItems(res.items || []);
+      setRecentCatalog(res.recent_catalog || []);
     } catch (e) {
       setError(errorMessage(e));
     }
@@ -1107,19 +1120,20 @@ export function TranslationPanel() {
           </section>
 
           {histItems.length > 0 && (
-            <section className="ht-card ht-sys-card">
+            <section className="ht-card ht-sys-card" style={{ marginBottom: 16 }}>
               <div className="ht-sys-head" style={{ marginBottom: 12 }}>
                 <div>
-                  <h2>Chi tiết các mục đã thay đổi (100 dòng gần nhất)</h2>
-                  <p>So sánh bản cũ và bản mới, có thể hoàn tác riêng từng dòng anh chưa ưng ý.</p>
+                  <h2>Nhật ký sửa dịch &amp; từ điển (100 thay đổi gần nhất)</h2>
+                  <p>Gồm cả thay đổi từ điển (vd: 了 → rồi), sửa chương R2 và dịch lại tiêu đề. Bấm <b>↩ Hoàn tác</b> để quay lại ngay.</p>
                 </div>
               </div>
               <div className="ht-table-wrap">
                 <table className="ht-table">
                   <thead>
                     <tr>
-                      <th>Mã</th>
-                      <th>Bản cũ (trước khi sửa)</th>
+                      <th>Loại</th>
+                      <th>Mã / Từ gốc</th>
+                      <th>Bản cũ</th>
                       <th>Bản mới (đã áp dụng)</th>
                       <th>Hoàn tác</th>
                     </tr>
@@ -1127,7 +1141,16 @@ export function TranslationPanel() {
                   <tbody>
                     {histItems.map((it) => (
                       <tr key={it.id} style={{ opacity: it.reverted ? 0.55 : 1 }}>
-                        <td style={{ whiteSpace: "nowrap", fontSize: 12 }}>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          <span className="ht-badge">
+                            {it.scope === "dict"
+                              ? "Từ điển"
+                              : it.scope === "chapters"
+                                ? "Chương R2"
+                                : "Tiêu đề"}
+                          </span>
+                        </td>
+                        <td style={{ whiteSpace: "nowrap", fontSize: 13, fontWeight: 600 }}>
                           <code>{it.item_key}</code>
                         </td>
                         <td style={{ color: "#6b7280" }}>{it.old_title}</td>
@@ -1135,6 +1158,8 @@ export function TranslationPanel() {
                         <td style={{ whiteSpace: "nowrap" }}>
                           {it.reverted ? (
                             <span className="ht-badge">Đã hoàn tác</span>
+                          ) : it.scope === "chapters" ? (
+                            <span className="ht-badge">Đã ghi R2</span>
                           ) : (
                             <button
                               type="button"
@@ -1145,6 +1170,45 @@ export function TranslationPanel() {
                               ↩ Hoàn tác
                             </button>
                           )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {recentCatalog.length > 0 && (
+            <section className="ht-card ht-sys-card">
+              <div className="ht-sys-head" style={{ marginBottom: 12 }}>
+                <div>
+                  <h2>60 tiêu đề vừa được cập nhật gần nhất trong kho nguồn</h2>
+                  <p>
+                    Đối chiếu bản gốc tiếng Trung và bản tiếng Việt hiện tại (bao gồm cả đợt dịch lại vừa chạy). Nếu thấy từ nào chưa hay, anh thêm vào <b>Từ điển &amp; Tên riêng</b> rồi dịch lại.
+                  </p>
+                </div>
+              </div>
+              <div className="ht-table-wrap">
+                <table className="ht-table">
+                  <thead>
+                    <tr>
+                      <th>Mã</th>
+                      <th>Gốc tiếng Trung</th>
+                      <th>Tiêu đề tiếng Việt hiện tại</th>
+                      <th>Cập nhật lúc</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {recentCatalog.map((r) => (
+                      <tr key={r.source_id}>
+                        <td style={{ whiteSpace: "nowrap", fontSize: 12 }}>
+                          <code>{r.source_id}</code>
+                        </td>
+                        <td style={{ fontSize: 13, color: "#6b7280" }}>{r.original_title}</td>
+                        <td style={{ fontWeight: 500 }}>{r.title}</td>
+                        <td style={{ whiteSpace: "nowrap", fontSize: 12, color: "#6b7280" }}>
+                          {new Date(r.updated_at).toLocaleString("vi-VN")}
                         </td>
                       </tr>
                     ))}
