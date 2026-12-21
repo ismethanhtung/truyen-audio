@@ -45,7 +45,10 @@ export function CatalogPanel({
   const [reload, refresh] = useState(0);
   const [result, set] = useState<Result>();
   const [error, report] = useState("");
+  const [notice, setNotice] = useState("");
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [updatingAll, setUpdatingAll] = useState(false);
   const [selected, setSelected] = useState<Record<string, string>>({});
 
   const pendingOnPage = (result?.items || []).filter((b) => !b.story);
@@ -100,6 +103,39 @@ export function CatalogPanel({
     };
   }, [page, limit, query, section, status, reload, job?.imported]);
 
+  async function handleUpdate(b: Row) {
+    if (!b.story) return;
+    setUpdatingId(b.story);
+    report("");
+    setNotice("");
+    try {
+      const res = await request<{ message: string }>("update", { id: b.story });
+      setNotice(`${b.title}: ${res.message}`);
+      refresh((n) => n + 1);
+      onChanged?.();
+    } catch (e) {
+      report(errorMessage(e));
+    } finally {
+      setUpdatingId(null);
+    }
+  }
+
+  async function handleUpdateOngoing() {
+    setUpdatingAll(true);
+    report("");
+    setNotice("");
+    try {
+      const res = await request<{ message: string }>("update/ongoing", {});
+      setNotice(res.message);
+      refresh((n) => n + 1);
+      onChanged?.();
+    } catch (e) {
+      report(errorMessage(e));
+    } finally {
+      setUpdatingAll(false);
+    }
+  }
+
   async function handleDelete(b: Row) {
     if (!b.story) return;
     if (
@@ -134,7 +170,9 @@ export function CatalogPanel({
     (!!latestFail && !job?.busy && (job?.failed || 0) > 0);
   const alertText = error
     ? error
-    : job?.busy
+    : notice
+      ? notice
+      : job?.busy
       ? (job.title ? job.title + " · " : "") + (job.stage || "Đang nhập…")
       : hasErr && latestFail
         ? `Lỗi nhập ${latestFail.source_id}: ${latestFail.note || job?.stage || "Không rõ nguyên nhân"}`
@@ -157,13 +195,23 @@ export function CatalogPanel({
             Nhấp tác giả để lọc nhanh.
           </p>
         </div>
-        <button
-          type="button"
-          id="c2Reload"
-          onClick={() => refresh((n) => n + 1)}
-        >
-          Làm mới
-        </button>
+        <div className="c2-head-actions">
+          <button
+            type="button"
+            disabled={updatingAll}
+            onClick={() => void handleUpdateOngoing()}
+            title="Kiểm tra nhanh và cập nhật chương mới cho tất cả truyện đang ra"
+          >
+            {updatingAll ? "Đang kiểm tra…" : "↻ Cập nhật đang ra"}
+          </button>
+          <button
+            type="button"
+            id="c2Reload"
+            onClick={() => refresh((n) => n + 1)}
+          >
+            Làm mới
+          </button>
+        </div>
       </div>
 
       <div className="c2-summary" aria-label="Thống kê kho">
@@ -423,15 +471,25 @@ export function CatalogPanel({
                             rel="noreferrer"
                             title="Mở trang truyện"
                           >
-                            {b.chapters ? format(b.chapters) + " chương" : "Đã lưu"}
+                            {b.chapters ? format(b.chapters) + " ch." : "Đã lưu"}
                           </a>
                           <button
                             type="button"
-                            className="ht-btn-danger"
+                            className="ht-icon-btn"
+                            disabled={updatingId === b.story}
+                            title="Cập nhật chương mới / sửa lỗi (chỉ ghi gói R2 thay đổi)"
+                            onClick={() => void handleUpdate(b)}
+                          >
+                            {updatingId === b.story ? "…" : "↻"}
+                          </button>
+                          <button
+                            type="button"
+                            className="ht-icon-btn is-danger"
                             disabled={deletingId === b.story}
+                            title="Xóa sạch truyện (giữ lại metadata trên kho nguồn)"
                             onClick={() => void handleDelete(b)}
                           >
-                            {deletingId === b.story ? "…" : "Xóa"}
+                            {deletingId === b.story ? "…" : "✕"}
                           </button>
                         </div>
                       ) : (

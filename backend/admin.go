@@ -116,6 +116,16 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result = object{"deleted": in.ID}
+	case "update":
+		if in.ID <= 0 {
+			http.Error(w, "ID truyện không hợp lệ.", 400)
+			return
+		}
+		res, e := updateBook(ctx, db, in.ID, false)
+		result, err = res, e
+	case "update/ongoing":
+		res, e := updateOngoingBooks(ctx, db)
+		result, err = res, e
 	case "users":
 		var uTerms []string
 		var uArgs []any
@@ -457,4 +467,215 @@ func deleteUser(ctx context.Context, db *sql.DB, id int) error {
 		}
 	}
 	return tx.Commit()
+}
+
+// updateBook performs an incremental update of an already-imported story:
+// - If skipUnchanged is true, skips downloading TXT when source_date and expected bytes haven't changed.
+// - Compares each chapter's source_hash against MySQL and ONLY uploads dirty 100-chapter R2 bundles
+//   and upserts changed/new chapters, preserving reading_history, shelf, and translations.
+func updateBook(ctx context.Context, db *sql.DB, storyID int, skipUnchanged bool) (object, error) {
+	var sourceID, sourceURL, oldDate string
+	var oldReceived sql.NullInt64
+	err := db.QueryRowContext(ctx,
+		`SELECT source_id, source_url, COALESCE(source_date,''), received_bytes FROM source_catalog WHERE story_id=? LIMIT 1`,
+		storyID,
+	).Scan(&sourceID, &sourceURL, &oldDate, &oldReceived)
+	if err == sql.ErrNoRows {
+		return nil, validation("Truyện này không có nguồn TXT80 để cập nhật.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	b, ok := link(sourceURL)
+	if !ok {
+		return nil, validation("Liên kết nguồn không hợp lệ.")
+	}
+	// Quick metadata check when running batch updates across many ongoing books
+	if skipUnchanged && oldReceived.Valid && oldReceived.Int64 > 0 {
+		doc, derr := document(ctx, b.URL, sourceHost+"/", true)
+		if derr == nil {
+			_, fields, _ := details(doc)
+			if fields["发布时间"] != "" && fields["发布时间"] == oldDate {
+				return object{"story": storyID, "skipped": true, "message": "Chưa có chương mới."}, nil
+			}
+		}
+	}
+
+	in, list, meta, err := fetchBook(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+
+	// Load existing chapter hashes by seq
+	existing := map[int]string{}
+	rs, err := db.QueryContext(ctx, `SELECT seq, COALESCE(source_hash,'') FROM chapters WHERE story_id=?`, storyID)
+	if err != nil {
+		return nil, err
+	}
+	for rs.Next() {
+		var seq int
+		var h string
+		if rs.Scan(&seq, &h) == nil {
+			existing[seq] = h
+		}
+	}
+	rs.Close()
+
+	// Diff chapters and determine which 100-chapter R2 bundles are dirty
+	dirtyBundles := map[int]bool{}
+	changedSeqs := make([]int, 0)
+	added, modified := 0, 0
+	hashes := make([]string, len(list))
+	for i, p := range list {
+		seq := i + 1
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetEscapeHTML(false)
+		enc.Encode([]string{p.title, p.body})
+		h := digest(bytes.TrimSpace(buf.Bytes()))
+		hashes[i] = h
+		oldHash, exists := existing[seq]
+		if !exists {
+			added++
+			changedSeqs = append(changedSeqs, seq)
+			dirtyBundles[bundleIndex(seq)] = true
+		} else if oldHash != h {
+			modified++
+			changedSeqs = append(changedSeqs, seq)
+			dirtyBundles[bundleIndex(seq)] = true
+		}
+	}
+
+	if added == 0 && modified == 0 && len(existing) == len(list) {
+		return object{
+			"story":    storyID,
+			"added":    0,
+			"modified": 0,
+			"bundles":  0,
+			"total":    len(list),
+			"message":  fmt.Sprintf("Truyện đã mới nhất (%d chương), không cần ghi lại.", len(list)),
+		}, nil
+	}
+
+	// Upload ONLY dirty 100-chapter bundles to R2
+	uploadedBundles := 0
+	if r2 != nil && len(dirtyBundles) > 0 {
+		dirtyBatch := map[int]string{}
+		for i, p := range list {
+			seq := i + 1
+			if dirtyBundles[bundleIndex(seq)] {
+				dirtyBatch[seq] = p.body
+			}
+		}
+		uploadedBundles, err = r2.PutBookChapters(ctx, int64(storyID), dirtyBatch)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	// Upsert ONLY changed/new chapters in MySQL inside a transaction
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	const batchSize = 400
+	for start := 0; start < len(changedSeqs); start += batchSize {
+		end := min(len(changedSeqs), start+batchSize)
+		placeholders := make([]string, 0, end-start)
+		args := make([]any, 0, (end-start)*8)
+		for _, seq := range changedSeqs[start:end] {
+			p := list[seq-1]
+			var num any
+			if m := heading.FindStringSubmatch(p.title); m != nil {
+				num = m[1] + m[2]
+			}
+			var dbBody any = p.body
+			if r2 != nil {
+				dbBody = nil
+			}
+			placeholders = append(placeholders, "(?,?,?,?,?,'Toàn văn','ok',?,?,?)")
+			args = append(args, fmt.Sprintf("s%dc%d", storyID, seq), storyID, seq, p.title, dbBody, hashes[seq-1], num, utf8.RuneCountInString(p.body))
+		}
+		_, err = tx.ExecContext(ctx,
+			`INSERT INTO chapters(id,story_id,seq,title,body,kind,quality,source_hash,source_number,chars) VALUES`+
+				strings.Join(placeholders, ",")+
+				` ON DUPLICATE KEY UPDATE title=VALUES(title),body=VALUES(body),source_hash=VALUES(source_hash),source_number=VALUES(source_number),chars=VALUES(chars)`,
+			args...,
+		)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if len(existing) > len(list) {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM chapters WHERE story_id=? AND seq>?", storyID, len(list)); err != nil {
+			return nil, err
+		}
+	}
+	hash := digest(in.Source)
+	if _, err = tx.ExecContext(ctx, "UPDATE stories SET status=?, updated_at=? WHERE id=?", clean(in.Status, 40), now(), storyID); err != nil {
+		return nil, err
+	}
+	if _, err = tx.ExecContext(ctx,
+		`UPDATE source_catalog SET content_hash=?, source_date=?, expected_bytes=?, received_bytes=?, import_note=?, updated_at=? WHERE source_id=?`,
+		hash, meta.date, meta.expected, len(in.Source), meta.note, now(), sourceID,
+	); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+
+	return object{
+		"story":    storyID,
+		"added":    added,
+		"modified": modified,
+		"bundles":  uploadedBundles,
+		"total":    len(list),
+		"message":  fmt.Sprintf("Đã cập nhật: +%d chương mới, %d chương sửa (%d gói R2).", added, modified, uploadedBundles),
+	}, nil
+}
+
+// updateOngoingBooks checks all imported ongoing stories and incrementally updates those with new chapters.
+func updateOngoingBooks(ctx context.Context, db *sql.DB) (object, error) {
+	rs, err := db.QueryContext(ctx,
+		`SELECT c.story_id FROM source_catalog c JOIN stories s ON s.id=c.story_id
+		 WHERE c.story_id IS NOT NULL AND COALESCE(s.status,'') != 'Hoàn thành'
+		 ORDER BY s.updated_at ASC LIMIT 200`,
+	)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int
+	for rs.Next() {
+		var id int
+		if rs.Scan(&id) == nil {
+			ids = append(ids, id)
+		}
+	}
+	rs.Close()
+
+	checked, updated, addedTotal, failed := 0, 0, 0, 0
+	for _, id := range ids {
+		checked++
+		res, e := updateBook(ctx, db, id, true)
+		if e != nil {
+			failed++
+			continue
+		}
+		if a, _ := res["added"].(int); a > 0 {
+			updated++
+			addedTotal += a
+		} else if m, _ := res["modified"].(int); m > 0 {
+			updated++
+		}
+	}
+	return object{
+		"checked": checked,
+		"updated": updated,
+		"added":   addedTotal,
+		"failed":  failed,
+		"message": fmt.Sprintf("Đã kiểm tra %d truyện đang ra: %d truyện có cập nhật (+%d chương mới), %d lỗi.", checked, updated, addedTotal, failed),
+	}, nil
 }
