@@ -66,10 +66,14 @@ export function Studio() {
       report(errorMessage(e));
     }
   }
+  useEffect(() => {
+    document.title = "Admin Studio · Thong Thả";
+  }, []);
   return (
-    <>
+    <div className="admin-shell">
       <StudioNav tab={tab} view={view} job={job} />
-        <main>
+      <main className="admin-main">
+        <div className="admin-container">
           <output id="message" role="status">
             {message}
           </output>
@@ -113,8 +117,9 @@ export function Studio() {
               }}
             />
           )}
-        </main>
-        <dialog ref={dialog}>
+        </div>
+      </main>
+      <dialog ref={dialog} className="admin-dialog">
           <h2 id="editTitle">{editing?.title}</h2>
           <textarea
             id="desc"
@@ -150,6 +155,6 @@ export function Studio() {
             </button>
           </div>
         </dialog>
-    </>
+    </div>
   );
 }

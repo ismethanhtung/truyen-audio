@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -12,24 +11,19 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
-	"sync"
-	"time"
 	"unicode/utf8"
 )
 
 type input struct {
 	ID, Page, Limit                                                                               int
-	Password, Description, Query, Section, Status, Links, Filter                                  string
+	Description, Query, Section, Status, Links, Filter                                            string
 	Rights, Priority, WithoutContent                                                              bool
 	Title, Author, Text, Encoding, Filename, OriginalTitle, OriginalAuthor, Genre, Language, Tags string
 	Source, Cover                                                                                 []byte
 }
 
-var sessions = map[string]time.Time{}
-var sessionLock sync.Mutex
 var uploads = make(chan struct{}, 1)
 var adminCover = regexp.MustCompile(`^/thanhtung/cover/(\d+)$`)
 
@@ -39,18 +33,6 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("X-Robots-Tag", "noindex, nofollow")
 	action := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/thanhtung"), "/")
-	var key string
-	if c, e := r.Cookie("story_admin"); e == nil {
-		key = c.Value
-	}
-	sessionLock.Lock()
-	for k, t := range sessions {
-		if time.Now().After(t) {
-			delete(sessions, k)
-		}
-	}
-	_, logged := sessions[key]
-	sessionLock.Unlock()
 	ctx := r.Context()
 	db := s.DB
 	if r.Method == "GET" || r.Method == "HEAD" {
@@ -58,11 +40,7 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 			s.serveSPA(w, r)
 			return
 		}
-		if logged && action == "session" {
-			w.WriteHeader(200)
-			return
-		}
-		if m := adminCover.FindStringSubmatch(r.URL.Path); logged && m != nil {
+		if m := adminCover.FindStringSubmatch(r.URL.Path); m != nil {
 			if cover(ctx, db, w, m[1]) != nil {
 				http.NotFound(w, r)
 			}
@@ -75,16 +53,8 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(405)
 		return
 	}
-	if origin := r.Header.Get("Origin"); (origin != "" && origin != "https://"+r.Host && origin != "http://"+r.Host) || r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		w.WriteHeader(403)
-		return
-	}
 	if strings.Split(r.Header.Get("Content-Type"), ";")[0] != "application/json" {
 		w.WriteHeader(415)
-		return
-	}
-	if action != "login" && !logged {
-		http.Error(w, "Phiên đăng nhập đã hết.", 401)
 		return
 	}
 	size := int64(64000)
@@ -106,30 +76,6 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	var result any
 	var err error
 	switch action {
-	case "login":
-		if !allowed(r, "admin", 10, 10*time.Minute) {
-			http.Error(w, "Thử lại sau 10 phút.", 429)
-			return
-		}
-		password := os.Getenv("ADMIN_PASSWORD")
-		if password == "" || subtle.ConstantTimeCompare([]byte(digest([]byte(password))), []byte(digest([]byte(in.Password)))) != 1 {
-			http.Error(w, "Sai mật khẩu.", 401)
-			return
-		}
-		key = secret(32)
-		sessionLock.Lock()
-		sessions[key] = time.Now().Add(8 * time.Hour)
-		sessionLock.Unlock()
-		http.SetCookie(w, &http.Cookie{Name: "story_admin", Value: key, Path: "/thanhtung", HttpOnly: true, Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https", SameSite: http.SameSiteStrictMode, MaxAge: 28800})
-		fmt.Fprint(w, "OK")
-		return
-	case "logout":
-		sessionLock.Lock()
-		delete(sessions, key)
-		sessionLock.Unlock()
-		http.SetCookie(w, &http.Cookie{Name: "story_admin", Path: "/thanhtung", MaxAge: -1, HttpOnly: true})
-		fmt.Fprint(w, "OK")
-		return
 	case "catalog2/list":
 		result, err = stored(ctx, db, in)
 	case "books":

@@ -43,7 +43,6 @@ export async function post(path: string, data: unknown = {}) {
     body: JSON.stringify(data),
   });
   if (!response.ok) {
-    if (response.status === 401 && path !== "login") location.reload();
     throw Error((await response.text()) || "Máy chủ không phản hồi.");
   }
   return response;

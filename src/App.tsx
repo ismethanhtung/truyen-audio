@@ -43,27 +43,11 @@ const Studio = lazy(() =>
     default: m.Studio,
   })),
 );
-const Login = lazy(() =>
-  import("./components/AdminPanel/Login").then((m) => ({ default: m.Login })),
-);
 
 export type PageProps = {
   attributes?: Record<string, string>;
   active?: string;
 };
-
-function AdminRoute() {
-  const [authed, setAuthed] = useState<boolean | null>(null);
-
-  useEffect(() => {
-    fetch("/thanhtung/session")
-      .then((res) => setAuthed(res.ok))
-      .catch(() => setAuthed(false));
-  }, []);
-
-  if (authed === null) return null;
-  return authed ? <Studio /> : <Login onSuccess={() => setAuthed(true)} />;
-}
 
 export function App() {
   const [path, setPath] = useState(() => window.location.pathname);
@@ -84,7 +68,7 @@ export function App() {
     if (path === "/dang-ky") return <Auth active="register" />;
     if (path === "/tai-khoan") return <Auth active="account" />;
     if (path === "/thanhtung" || path.startsWith("/thanhtung/")) {
-      return <AdminRoute />;
+      return <Studio />;
     }
     if (/^\/truyen\/[^/]+\/chuong\/\d+/.test(path)) return <ReaderView />;
     if (/^\/truyen\/[^/]+/.test(path)) return <BookView />;

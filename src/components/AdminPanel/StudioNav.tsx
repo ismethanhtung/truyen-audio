@@ -1,5 +1,13 @@
 import { Icon } from "./Icon";
-import { post, type Job } from "./client";
+import type { Job } from "./client";
+
+const NAV_ITEMS = [
+  { id: "importer", label: "Nhập tự động", icon: "download" },
+  { id: "catalog2", label: "Kho nguồn (63k+)", icon: "copy" },
+  { id: "library", label: "Thư viện truyện", icon: "book", showCount: true },
+  { id: "editor", label: "Thêm thủ công", icon: "plus" },
+] as const;
+
 export function StudioNav({
   view,
   tab,
@@ -10,68 +18,56 @@ export function StudioNav({
   job?: Job;
 }) {
   return (
-    <>
-      <header>
-        <div>
-          <strong>
-            <span className="logo" data-icon="book" />
-            Thong Thả <small>Studio</small>
-          </strong>
-          <button
-            id="logout"
-            onClick={() => post("logout").then(() => location.reload())}
-          >
-            Đăng xuất
-          </button>
+    <aside className="admin-sidebar">
+      <div className="admin-sidebar-top">
+        <div className="admin-brand">
+          <span className="admin-logo">
+            <Icon name="book" />
+          </span>
+          <div>
+            <strong>Thong Thả</strong>
+            <span className="admin-role">Admin Studio</span>
+          </div>
         </div>
-      </header>
-      <nav>
-        <small>QUẢN LÝ NỘI DUNG</small>
-        <button
-          data-view="importer"
-          className={tab === "importer" ? "active" : ""}
-          onClick={() => view("importer")}
-        >
-          <Icon name="download" />
-          Nhập truyện
-        </button>
-        <button
-          data-view="catalog2"
-          className={tab === "catalog2" ? "active" : ""}
-          onClick={() => view("catalog2")}
-        >
-          <Icon name="copy" />
-          Nhập truyện 2
-        </button>
-        <button
-          data-view="library"
-          className={tab === "library" ? "active" : ""}
-          onClick={() => view("library")}
-        >
-          <Icon name="book" />
-          Thư viện <b id="total">{job?.total ?? "–"}</b>
-        </button>
-        <button
-          data-view="editor"
-          className={tab === "editor" ? "active" : ""}
-          onClick={() => view("editor")}
-        >
-          <Icon name="plus" />
-          Thêm thủ công
-        </button>
-        <footer>
+
+        <div className="admin-nav-group">
+          <div className="admin-nav-label">QUẢN LÝ NỘI DUNG</div>
+          {NAV_ITEMS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              data-view={item.id}
+              className={"admin-nav-btn" + (tab === item.id ? " active" : "")}
+              onClick={() => view(item.id)}
+            >
+              <Icon name={item.icon} />
+              <span>{item.label}</span>
+              {"showCount" in item && item.showCount && (
+                <b className="admin-pill" id="total">
+                  {job?.total ?? "–"}
+                </b>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="admin-sidebar-bottom">
+        <div className="admin-disk">
           <Icon name="disk" />
-          <span>
-            Ổ lưu trữ
-            <br />
+          <div>
+            <div className="admin-disk-label">Ổ lưu trữ</div>
             <b id="disk">
               {job
                 ? "Còn " + (job.free / 1024 ** 3).toFixed(1) + " GiB"
-                : "Đang cập nhật"}
+                : "Đang cập nhật..."}
             </b>
-          </span>
-        </footer>
-      </nav>
-    </>
+          </div>
+        </div>
+        <a className="admin-home-link" href="/">
+          ← Về trang chủ
+        </a>
+      </div>
+    </aside>
   );
 }
