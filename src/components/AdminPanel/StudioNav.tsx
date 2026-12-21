@@ -21,6 +21,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: "QUẢN LÝ TRUYỆN",
     items: [
+      { id: "sources", label: "Quản lý nguồn", icon: "disk", keywords: "quan ly nguon source txt80 dong bo quet moi" },
       { id: "catalog2", label: "Kho nguồn (63k+)", icon: "copy", keywords: "kho nguon txt80 nhap truyen 2" },
       { id: "library", label: "Thư viện truyện", icon: "book", keywords: "thu vien danh sach truyen", showCount: true },
       { id: "importer", label: "Nhập tự động", icon: "download", keywords: "nhap tu dong hang loat" },

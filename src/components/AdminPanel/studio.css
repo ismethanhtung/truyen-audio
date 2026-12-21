@@ -1026,3 +1026,14 @@
     grid-template-columns: 1fr;
   }
 }
+
+.ht-sources-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ht-source-placeholder {
+  border-style: dashed !important;
+  background: #FCFBF9 !important;
+}

@@ -126,6 +126,15 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	case "update/ongoing":
 		res, e := updateOngoingBooks(ctx, db)
 		result, err = res, e
+	case "sources":
+		res, e := listSources(ctx, db)
+		result, err = res, e
+	case "sources/fetch-new":
+		res, e := fetchNewFromSource(ctx, db)
+		result, err = res, e
+	case "sources/update-chapters":
+		res, e := updateOngoingBooks(ctx, db)
+		result, err = res, e
 	case "users":
 		var uTerms []string
 		var uArgs []any
@@ -677,5 +686,110 @@ func updateOngoingBooks(ctx context.Context, db *sql.DB) (object, error) {
 		"added":   addedTotal,
 		"failed":  failed,
 		"message": fmt.Sprintf("Đã kiểm tra %d truyện đang ra: %d truyện có cập nhật (+%d chương mới), %d lỗi.", checked, updated, addedTotal, failed),
+	}, nil
+}
+
+func listSources(ctx context.Context, db *sql.DB) ([]object, error) {
+	stats, err := first(ctx, db, `SELECT
+		COUNT(*) AS catalog_count,
+		COUNT(story_id) AS imported_count,
+		COUNT(CASE WHEN synopsis_state='saved' THEN 1 END) AS synopses_count,
+		COUNT(CASE WHEN cover_state='clean' THEN 1 END) AS clean_covers,
+		MAX(updated_at) AS last_updated
+		FROM source_catalog`)
+	if err != nil {
+		return nil, err
+	}
+	catJob, _ := first(ctx, db, "SELECT state, source_pages, updated_at, note FROM sync_jobs WHERE job_key='catalog'")
+	synJob, _ := first(ctx, db, "SELECT state, note FROM sync_jobs WHERE job_key='synopsis'")
+	covJob, _ := first(ctx, db, "SELECT state, inserted, note FROM sync_jobs WHERE job_key='covers'")
+	txt80 := object{
+		"id":             "txt80",
+		"name":           "TXT80 (八零电子书)",
+		"host":           "www.txt80.cc",
+		"enabled":        true,
+		"catalog_count":  stats["catalog_count"],
+		"imported_count": stats["imported_count"],
+		"synopses_count": stats["synopses_count"],
+		"clean_covers":   stats["clean_covers"],
+		"last_updated":   stats["last_updated"],
+		"catalog_job":    catJob,
+		"synopsis_job":   synJob,
+		"covers_job":     covJob,
+	}
+	return []object{txt80}, nil
+}
+
+// fetchNewFromSource scans the newest pages (starting from page 1) of TXT80
+// and stops as soon as 2 consecutive pages yield 0 new stories — fetching newly
+// published books in seconds without re-crawling all 3,200 pages.
+func fetchNewFromSource(ctx context.Context, db *sql.DB) (object, error) {
+	const maxPages = 15
+	pagesScanned := 0
+	totalAdded := int64(0)
+	totalUpdated := int64(0)
+	emptyStreak := 0
+
+	for page := 1; page <= maxPages; page++ {
+		data, err := browse(ctx, nil, "all", page)
+		if err != nil {
+			if pagesScanned > 0 {
+				break
+			}
+			return nil, err
+		}
+		items, _ := data["items"].([]object)
+		if len(items) == 0 {
+			break
+		}
+		pagesScanned++
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return nil, err
+		}
+		pageAdded := int64(0)
+		for _, b := range items {
+			key := str(b["key"])
+			if len(key) <= 3 {
+				continue
+			}
+			res, e := tx.ExecContext(ctx,
+				`INSERT INTO source_catalog(source_id,source_number,section,title,original_title,author,original_author,status,source_status,cover_url,source_url,source_date,file_size,updated_at)
+				 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+				 ON DUPLICATE KEY UPDATE status=VALUES(status),source_status=VALUES(source_status),file_size=VALUES(file_size),source_date=VALUES(source_date),updated_at=VALUES(updated_at)`,
+				key, number(key[3:]), b["section"], b["title"], b["originalTitle"], b["author"], b["originalAuthor"],
+				b["status"], b["originalStatus"], b["cover"], b["url"], b["date"], b["fileSize"], now(),
+			)
+			if e != nil {
+				tx.Rollback()
+				return nil, e
+			}
+			n, _ := res.RowsAffected()
+			if n == 1 {
+				pageAdded++
+			} else if n == 2 {
+				totalUpdated++
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+		totalAdded += pageAdded
+		if pageAdded == 0 {
+			emptyStreak++
+			if emptyStreak >= 2 {
+				break
+			}
+		} else {
+			emptyStreak = 0
+		}
+	}
+	_, _ = db.ExecContext(ctx, "UPDATE sync_jobs SET note=?, updated_at=? WHERE job_key='catalog'",
+		fmt.Sprintf("Quét nhanh %d trang: +%d truyện mới", pagesScanned, totalAdded), now())
+	return object{
+		"pages":   pagesScanned,
+		"added":   totalAdded,
+		"updated": totalUpdated,
+		"message": fmt.Sprintf("Đã quét %d trang mới nhất từ TXT80: +%d truyện mới, %d truyện cập nhật metadata.", pagesScanned, totalAdded, totalUpdated),
 	}, nil
 }
