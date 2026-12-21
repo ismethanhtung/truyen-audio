@@ -153,6 +153,9 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	case "translation/dict/delete":
 		res, e := deleteDictOverride(ctx, db, in.ID)
 		result, err = res, e
+	case "translation/dict/toggle":
+		res, e := toggleDictOrRule(ctx, db, in.ID, in.Filter, in.Rights)
+		result, err = res, e
 	case "translation/test":
 		result = testTranslation(in.Text, in.ID)
 	case "translation/retranslate-catalog":

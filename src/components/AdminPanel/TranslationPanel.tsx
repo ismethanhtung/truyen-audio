@@ -57,7 +57,15 @@ type DictItem = {
   source_text: string;
   target_text: string;
   kind: string;
+  enabled: number;
   updated_at: number;
+};
+
+type RuleFlags = {
+  luat_nhan: boolean;
+  smart_le: boolean;
+  smart_de: boolean;
+  fix_spacing: boolean;
 };
 
 type StoryOpt = {
@@ -167,6 +175,12 @@ export function TranslationPanel() {
   const [scopeStory, setScopeStory] = useState(0);
   const [dictQuery, setDictQuery] = useState("");
   const [dictItems, setDictItems] = useState<DictItem[]>([]);
+  const [rules, setRules] = useState<RuleFlags>({
+    luat_nhan: true,
+    smart_le: true,
+    smart_de: true,
+    fix_spacing: true,
+  });
   const [stories, setStories] = useState<StoryOpt[]>([]);
   const [srcInput, setSrcInput] = useState("");
   const [dstInput, setDstInput] = useState("");
@@ -192,11 +206,12 @@ export function TranslationPanel() {
 
   const loadDict = useCallback(async (sid: number, q: string) => {
     try {
-      const res = await request<{ items: DictItem[]; stories: StoryOpt[] }>(
+      const res = await request<{ items: DictItem[]; stories: StoryOpt[]; rules?: RuleFlags }>(
         "translation/dict/list",
         { id: sid, query: q },
       );
       setDictItems(res.items || []);
+      if (res.rules) setRules(res.rules);
       const list = res.stories || [];
       setStories(list);
       setSelectedStoryId((prev) => (prev === 0 && list.length > 0 ? list[0].id : prev));
@@ -309,6 +324,42 @@ export function TranslationPanel() {
     try {
       await request("translation/dict/delete", { id });
       await loadDict(scopeStory, dictQuery);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleToggleRule(ruleKey: keyof RuleFlags, nextVal: boolean) {
+    setBusy(`rule-${ruleKey}`);
+    setError("");
+    setNotice("");
+    try {
+      const res = await request<{ message?: string }>("translation/dict/toggle", {
+        filter: ruleKey,
+        rights: nextVal,
+      });
+      setRules((prev) => ({ ...prev, [ruleKey]: nextVal }));
+      if (res.message) setNotice(res.message);
+      void loadAudit();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleToggleDictItem(item: DictItem) {
+    setBusy(`tog-${item.id}`);
+    setError("");
+    try {
+      await request("translation/dict/toggle", {
+        id: item.id,
+        rights: item.enabled === 0,
+      });
+      await loadDict(scopeStory, dictQuery);
+      void loadAudit();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -917,9 +968,60 @@ export function TranslationPanel() {
         </>
       )}
 
-      {/* TAB 3: DICTIONARY OVERRIDES */}
+      {/* TAB 3: DICTIONARY OVERRIDES & RULES */}
       {sub === "dict" && (
-        <section className="ht-card ht-sys-card">
+        <>
+          <section className="ht-card ht-sys-card" style={{ marginBottom: 16 }}>
+            <div className="ht-sys-head" style={{ marginBottom: 12 }}>
+              <div>
+                <h2>Quy tắc dịch nâng cao (Bật / Tắt từng quy tắc)</h2>
+                <p>
+                  Toàn bộ quy tắc xử lý ngữ cảnh đều hiển thị công khai ở đây — anh không ưng quy tắc nào có thể tắt ngay lập tức.
+                </p>
+              </div>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10 }}>
+              {(
+                [
+                  ["luat_nhan", "Luật Nhân đảo ngữ (222 mẫu)", "Đảo trật tự câu kiểu SangTacViet (vd: 在{0}面前 → trước mặt {0})"],
+                  ["smart_le", "Ngữ cảnh chữ 了", "Cuối câu → “rồi”, giữa câu sau động từ → lược bỏ tự nhiên"],
+                  ["smart_de", "Ngữ cảnh chữ 的", "Giữa câu → “của”, cuối câu → lược bỏ (không thừa chữ “Đích”)"],
+                  ["fix_spacing", "Tách khoảng trắng số–chữ", "Tự tách 100Phân → 100 Phân, 3long → 3 long"],
+                ] as const
+              ).map(([key, label, desc]) => {
+                const on = rules[key];
+                return (
+                  <label
+                    key={key}
+                    style={{
+                      display: "flex",
+                      gap: 10,
+                      alignItems: "flex-start",
+                      padding: 12,
+                      borderRadius: 10,
+                      border: on ? "1px solid #2f6f5e" : "1px solid #e2ddd3",
+                      background: on ? "#f2f8f5" : "#faf9f6",
+                      cursor: "pointer",
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={on}
+                      disabled={busy === `rule-${key}`}
+                      onChange={(e) => void handleToggleRule(key, e.target.checked)}
+                      style={{ marginTop: 3 }}
+                    />
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: 13.5 }}>{label}</div>
+                      <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{desc}</div>
+                    </div>
+                  </label>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="ht-card ht-sys-card">
           <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", marginBottom: 16 }}>
             <label style={{ fontSize: 13, fontWeight: 600 }}>Phạm vi:</label>
             <select
@@ -1014,15 +1116,25 @@ export function TranslationPanel() {
                 </thead>
                 <tbody>
                   {dictItems.map((it) => (
-                    <tr key={it.id}>
+                    <tr key={it.id} style={{ opacity: it.enabled ? 1 : 0.45 }}>
                       <td style={{ fontWeight: 600 }}>{it.source_text}</td>
-                      <td style={{ color: "#15803d", fontWeight: 500 }}>{it.target_text}</td>
+                      <td style={{ color: it.enabled ? "#15803d" : "#6b7280", fontWeight: 500 }}>
+                        {it.target_text}
+                      </td>
                       <td>
                         <span className="ht-badge">
                           {it.kind === "phrase" ? "Cụm từ" : "Tên riêng"}
                         </span>
                       </td>
                       <td style={{ whiteSpace: "nowrap" }}>
+                        <button
+                          type="button"
+                          style={{ ...ghostBtnStyle, marginRight: 6 }}
+                          disabled={busy === `tog-${it.id}`}
+                          onClick={() => void handleToggleDictItem(it)}
+                        >
+                          {it.enabled ? "Đang bật" : "Đang tắt"}
+                        </button>
                         <button
                           type="button"
                           style={{ ...ghostBtnStyle, marginRight: 6 }}
@@ -1050,6 +1162,7 @@ export function TranslationPanel() {
             </div>
           )}
         </section>
+        </>
       )}
 
       {/* TAB 4: HISTORY & UNDO */}

@@ -197,7 +197,43 @@ var (
 	dictOverridesMu sync.RWMutex
 	globalOverrides = map[string]string{}
 	storyOverrides  = map[int]map[string]string{}
+	ruleFlags       = map[string]bool{
+		"luat_nhan":   true,
+		"smart_le":    true,
+		"smart_de":    true,
+		"fix_spacing": true,
+	}
 )
+
+var defaultSeedOverrides = [][3]string{
+	{"宝可梦", "Pokémon", "name"},
+	{"火影", "Hỏa Ảnh", "name"},
+	{"火影忍者", "Naruto", "name"},
+	{"斗罗", "Đấu La", "name"},
+	{"斗罗大陆", "Đấu La Đại Lục", "name"},
+	{"全职高手", "Toàn Chức Cao Thủ", "name"},
+	{"叶修", "Diệp Tu", "name"},
+	{"千机伞", "Thiên Cơ Tán", "name"},
+	{"君莫笑", "Quân Mạc Tiếu", "name"},
+	{"原神", "Genshin Impact", "name"},
+	{"海贼王", "One Piece", "name"},
+	{"柯南", "Conan", "name"},
+	{"奥特曼", "Ultraman", "name"},
+	{"假面骑士", "Kamen Rider", "name"},
+	{"漫威", "Marvel", "name"},
+	{"小李飞刀", "Tiểu Lý Phi Đao", "name"},
+	{"恩静", "Ân Tĩnh", "name"},
+	{"仙剑", "Tiên Kiếm", "name"},
+	{"地下交通站", "Trạm Giao Thông Ngầm", "name"},
+	{"我靠", "Ta dựa vào", "phrase"},
+	{"摆烂", "nằm ườn", "phrase"},
+	{"氪金", "nạp tiền", "phrase"},
+	{"打脸", "vả mặt", "phrase"},
+	{"返现", "hoàn tiền", "phrase"},
+	{"签到", "điểm danh", "phrase"},
+	{"开局", "bắt đầu", "phrase"},
+	{"系统", "Hệ Thống", "name"},
+}
 
 func loadDictOverrides(ctx context.Context, db *sql.DB) {
 	if db == nil {
@@ -209,24 +245,53 @@ func loadDictOverrides(ctx context.Context, db *sql.DB) {
 		source_text VARCHAR(160) NOT NULL,
 		target_text VARCHAR(240) NOT NULL,
 		kind VARCHAR(16) NOT NULL DEFAULT 'name',
+		enabled TINYINT NOT NULL DEFAULT 1,
 		updated_at BIGINT NOT NULL,
 		UNIQUE KEY idx_dict_story_src (story_id, source_text),
 		KEY idx_dict_story (story_id)
 	) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci`)
-	rows, err := db.QueryContext(ctx, "SELECT story_id, source_text, target_text FROM dict_overrides")
+	// Safely add enabled column on existing tables (ignore duplicate column error)
+	_, _ = db.ExecContext(ctx, "ALTER TABLE dict_overrides ADD COLUMN enabled TINYINT NOT NULL DEFAULT 1 AFTER kind")
+
+	// Seed default custom entries once if table has 0 user rows so nothing is hidden
+	var existingCount int
+	if db.QueryRowContext(ctx, "SELECT COUNT(*) FROM dict_overrides WHERE story_id >= 0").Scan(&existingCount) == nil && existingCount == 0 {
+		ts := now()
+		for _, item := range defaultSeedOverrides {
+			_, _ = db.ExecContext(ctx,
+				"INSERT IGNORE INTO dict_overrides(story_id, source_text, target_text, kind, enabled, updated_at) VALUES(0,?,?,?,1,?)",
+				item[0], item[1], item[2], ts,
+			)
+		}
+	}
+
+	rows, err := db.QueryContext(ctx, "SELECT story_id, source_text, target_text, enabled FROM dict_overrides")
 	if err != nil {
 		return
 	}
 	defer rows.Close()
 	g := map[string]string{}
 	s := map[int]map[string]string{}
+	flags := map[string]bool{
+		"luat_nhan":   true,
+		"smart_le":    true,
+		"smart_de":    true,
+		"fix_spacing": true,
+	}
 	for rows.Next() {
-		var sid int
+		var sid, enabled int
 		var src, dst string
-		if rows.Scan(&sid, &src, &dst) == nil && src != "" && dst != "" {
+		if rows.Scan(&sid, &src, &dst, &enabled) == nil && src != "" {
+			if sid == -1 && strings.HasPrefix(src, "rule:") {
+				flags[strings.TrimPrefix(src, "rule:")] = enabled != 0
+				continue
+			}
+			if enabled == 0 || dst == "" {
+				continue
+			}
 			if sid == 0 {
 				g[src] = dst
-			} else {
+			} else if sid > 0 {
 				if s[sid] == nil {
 					s[sid] = map[string]string{}
 				}
@@ -237,6 +302,7 @@ func loadDictOverrides(ctx context.Context, db *sql.DB) {
 	dictOverridesMu.Lock()
 	globalOverrides = g
 	storyOverrides = s
+	ruleFlags = flags
 	dictOverridesMu.Unlock()
 }
 
@@ -283,6 +349,10 @@ func convertDepth(text string, storyID, depth int) string {
 	if storyID > 0 {
 		sOv = storyOverrides[storyID]
 	}
+	useLuatNhan := ruleFlags["luat_nhan"]
+	useSmartLe := ruleFlags["smart_le"]
+	useSmartDe := ruleFlags["smart_de"]
+	useFixSpacing := ruleFlags["fix_spacing"]
 	dictOverridesMu.RUnlock()
 
 	runes := []rune(text)
@@ -328,7 +398,7 @@ func convertDepth(text string, storyID, depth int) string {
 			}
 
 			// 2. Check LuatNhan pattern inversion rules (prefix + {0} + suffix)
-			if depth == 0 && len(rules) > 0 {
+			if depth == 0 && useLuatNhan && len(rules) > 0 {
 				for _, r := range rules {
 					if len(r.prefix) > 0 && len(r.suffix) > 0 && matchRunesAt(runes, i, r.prefix) {
 						startX := i + len(r.prefix)
@@ -358,7 +428,7 @@ func convertDepth(text string, storyID, depth int) string {
 			// 3. Base dictionary (Names + VietPhrase + ChinesePhienAmWords)
 			for j := maxJ; j > i; j-- {
 				// Smart context rules for 了 and 的 when falling back to single char
-				if j == i+1 && (c == '了' || c == '的') {
+				if j == i+1 && ((c == '了' && useSmartLe) || (c == '的' && useSmartDe)) {
 					atClauseEnd := i+1 >= len(runes) || runes[i+1] < 0x3400 || punctuation[runes[i+1]] != ""
 					if c == '了' {
 						if atClauseEnd {
@@ -401,8 +471,10 @@ func convertDepth(text string, storyID, depth int) string {
 	result := lines.ReplaceAllString(spaces.ReplaceAllString(out.String(), " "), "\n")
 	result = reBraceChoice.ReplaceAllString(result, "$1")
 	result = before.ReplaceAllString(after.ReplaceAllString(result, "$1"), "$1")
-	result = reDigitLetter.ReplaceAllString(result, "$1 $2")
-	result = reLetterDigit.ReplaceAllString(result, "$1 $2")
+	if useFixSpacing {
+		result = reDigitLetter.ReplaceAllString(result, "$1 $2")
+		result = reLetterDigit.ReplaceAllString(result, "$1 $2")
+	}
 	upper := true
 	return strings.Map(func(r rune) rune {
 		if strings.ContainsRune("\n.!?…“‘", r) {
