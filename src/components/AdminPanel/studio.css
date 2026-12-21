@@ -580,7 +580,9 @@
 }
 
 /* Catalog Column Widths (100% single-line!) */
-.c2-table .col-thumb { width: 46px; }
+.c2-table .col-check { width: 34px; text-align: center; }
+.c2-table .col-check input { padding: 0; margin: 0; width: 14px; height: 14px; accent-color: var(--brand-600); cursor: pointer; }
+.c2-table .col-thumb { width: 44px; }
 .c2-table .col-title { width: 34%; }
 .c2-table .col-author { width: 14%; }
 .c2-table .col-section { width: 12%; }

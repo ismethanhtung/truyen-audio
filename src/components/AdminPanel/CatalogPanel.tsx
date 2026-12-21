@@ -46,6 +46,41 @@ export function CatalogPanel({
   const [result, set] = useState<Result>();
   const [error, report] = useState("");
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [selected, setSelected] = useState<Record<string, string>>({});
+
+  const pendingOnPage = (result?.items || []).filter((b) => !b.story);
+  const selectedUrls = Object.values(selected);
+  const allPageSelected =
+    pendingOnPage.length > 0 &&
+    pendingOnPage.every((b) => Boolean(selected[b.source_id]));
+
+  function toggleOne(b: Row) {
+    setSelected((prev) => {
+      const next = { ...prev };
+      if (next[b.source_id]) delete next[b.source_id];
+      else next[b.source_id] = b.source_url;
+      return next;
+    });
+  }
+
+  function toggleAllPage() {
+    setSelected((prev) => {
+      const next = { ...prev };
+      if (allPageSelected) {
+        for (const b of pendingOnPage) delete next[b.source_id];
+      } else {
+        for (const b of pendingOnPage) next[b.source_id] = b.source_url;
+      }
+      return next;
+    });
+  }
+
+  async function importSelected() {
+    if (selectedUrls.length === 0) return;
+    const links = selectedUrls.slice(0, 200).join("\n");
+    setSelected({});
+    await command("start", { links, rights: true, priority: true });
+  }
 
   useEffect(() => {
     let live = true;
@@ -227,6 +262,16 @@ export function CatalogPanel({
             <option value="50">50 hàng</option>
             <option value="100">100 hàng</option>
           </select>
+          {selectedUrls.length > 0 && (
+            <button
+              type="button"
+              className="primary"
+              disabled={job?.busy}
+              onClick={() => void importSelected()}
+            >
+              Nhập {selectedUrls.length} truyện đã chọn
+            </button>
+          )}
         </div>
 
         <div className="c2-status-bar">
@@ -268,6 +313,15 @@ export function CatalogPanel({
           <table className="c2-table">
             <thead>
               <tr>
+                <th scope="col" className="col-check">
+                  <input
+                    type="checkbox"
+                    checked={allPageSelected}
+                    disabled={pendingOnPage.length === 0}
+                    onChange={toggleAllPage}
+                    aria-label="Chọn tất cả truyện chưa nhập trên trang"
+                  />
+                </th>
                 <th scope="col" className="col-thumb">Bìa</th>
                 <th scope="col" className="col-title">Tên truyện (Việt / Hán)</th>
                 <th scope="col" className="col-author">Tác giả</th>
@@ -290,6 +344,16 @@ export function CatalogPanel({
                   : "/truyen/" + b.source_id;
                 return (
                   <tr key={b.source_id}>
+                    <td className="col-check">
+                      {!b.story && (
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selected[b.source_id])}
+                          onChange={() => toggleOne(b)}
+                          aria-label={"Chọn " + b.title}
+                        />
+                      )}
+                    </td>
                     <td className="c2-thumb">
                       {/^https:\/\/(img|www)\.txt80\.cc\//.test(b.cover_url) ? (
                         <img

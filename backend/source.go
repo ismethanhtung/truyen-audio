@@ -72,6 +72,12 @@ func link(raw string) (sourceLink, bool) {
 var pace sync.Mutex
 var nextRequest time.Time
 
+var sourceTransport = &http.Transport{
+	MaxIdleConns:        32,
+	MaxIdleConnsPerHost: 16,
+	IdleConnTimeout:     90 * time.Second,
+}
+
 type upstreamError int
 
 func (e upstreamError) Error() string { return fmt.Sprintf("Nguồn trả HTTP %d", e) }
@@ -81,16 +87,20 @@ func fetch(ctx context.Context, raw, kind, referer string, strict bool) ([]byte,
 		return nil, validation("Địa chỉ ngoài nguồn TXT80.")
 	}
 	pace.Lock()
-	defer pace.Unlock()
-	if d := time.Until(nextRequest); d > 0 {
+	wait := time.Until(nextRequest)
+	if wait < 0 {
+		wait = 0
+	}
+	nextRequest = time.Now().Add(wait + 200*time.Millisecond)
+	pace.Unlock()
+	if wait > 0 {
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(d):
+		case <-time.After(wait):
 		}
 	}
-	nextRequest = time.Now().Add(400 * time.Millisecond)
-	client := http.Client{Timeout: 90 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
+	client := http.Client{Transport: sourceTransport, Timeout: 90 * time.Second, CheckRedirect: func(r *http.Request, via []*http.Request) error {
 		if len(via) > 3 || safeURL(r.URL.String(), kind) == "" || r.URL.Scheme != "https" || strict && (r.URL.Path != via[0].URL.Path || r.URL.RawQuery != "") {
 			return errors.New("Chuyển hướng không hợp lệ")
 		}
@@ -257,6 +267,21 @@ func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, e
 	size := strings.ToUpper(f["小说大小"])
 	v, _ := strconv.ParseFloat(capture(`([\d.]+)`, size), 64)
 	meta.expected = int(v * map[string]float64{"B": 1, "KB": 1024, "MB": 1048576, "GB": 1073741824}[capture(`([KMG]?B)`, size)])
+	// Download cover image concurrently while fetching mirrors + TXT
+	type coverRes struct {
+		data []byte
+		err  error
+	}
+	coverURL := doc.Find("img.pics3").AttrOr("src", "")
+	coverCh := make(chan coverRes, 1)
+	if coverURL != "" {
+		go func() {
+			data, err := fetch(ctx, coverURL, "cover", b.URL, false)
+			coverCh <- coverRes{data, err}
+		}()
+	} else {
+		coverCh <- coverRes{}
+	}
 	mirrors, e := document(ctx, download, b.URL, false)
 	if e != nil {
 		return fail(e)
@@ -311,13 +336,13 @@ func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, e
 		}
 		previous = n
 	}
-	if img := doc.Find("img.pics3").AttrOr("src", ""); img != "" {
-		data, err := fetch(ctx, img, "cover", b.URL, false)
-		if err == upstreamError(429) {
-			return fail(err)
+	if coverURL != "" {
+		cr := <-coverCh
+		if cr.err == upstreamError(429) {
+			return fail(cr.err)
 		}
-		if err == nil && imageOK(data) {
-			in.Cover = data
+		if cr.err == nil && imageOK(cr.data) {
+			in.Cover = cr.data
 		} else {
 			warnings = append(warnings, "Không tải được bìa")
 		}

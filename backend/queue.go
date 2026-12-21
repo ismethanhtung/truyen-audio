@@ -219,51 +219,95 @@ func processSource(db *sql.DB, b sourceLink) (outcome, error) {
 	return o, e
 }
 func runJobs(db *sql.DB, j *job) {
-	jobs.Lock()
-	defer func() { jobs.busy = false; jobs.Unlock() }()
-	for j.State == "running" {
-		if len(j.Pending) == 0 {
-			j.State = "finished"
-			j.Stage = "Đã kết thúc lô"
-			j.save(db)
-			return
-		}
-		b := j.Pending[0]
-		j.Title = b.Key
-		j.Stage = "Đang nhập"
-		jobs.Unlock()
-		o, e := processSource(db, b)
+	const workers = 3
+	var wg sync.WaitGroup
+	inFlight := map[string]bool{}
+
+	nextItem := func() (sourceLink, bool) {
 		jobs.Lock()
-		if e == nil {
-			_, e = db.Exec("REPLACE INTO import_items(run_id,source_id,url,title,story_id,outcome,chapters,received,note,updated) VALUES(?,?,?,?,?,?,?,?,?,?)", j.ID, b.Key, b.URL, o.title, o.story, o.status, o.chapters, o.size, o.note, now())
+		defer jobs.Unlock()
+		if j.State != "running" {
+			return sourceLink{}, false
 		}
-		if e != nil {
-			msg := cut(e.Error(), 240)
-			_, _ = db.Exec("REPLACE INTO import_items(run_id,source_id,url,title,story_id,outcome,chapters,received,note,updated) VALUES(?,?,?,?,?,?,?,?,?,?)", j.ID, b.Key, b.URL, o.title, o.story, "failed", 0, 0, msg, now())
-			j.State = "paused"
-			j.Stage = "Lỗi (" + b.Key + "): " + msg
-			j.save(db)
-			return
-		}
-		switch o.status {
-		case "failed":
-			j.Failed++
-		case "skipped":
-			j.Skipped++
-		default:
-			j.Imported++
-			j.Bytes += int64(o.size)
-			j.Chapters += o.chapters
-			if o.status == "review" {
-				j.Review++
+		for _, item := range j.Pending {
+			if !inFlight[item.Key] {
+				inFlight[item.Key] = true
+				j.Title = item.Key
+				j.Stage = "Đang nhập (" + item.Key + ")"
+				return item, true
 			}
 		}
-		j.Pending = j.Pending[1:]
-		j.Title = ""
-		if j.save(db) != nil {
-			j.State = "paused"
-			j.Stage = "Lỗi lưu tiến độ"
-			return
+		return sourceLink{}, false
+	}
+
+	removePending := func(key string) {
+		for i, item := range j.Pending {
+			if item.Key == key {
+				j.Pending = append(j.Pending[:i], j.Pending[i+1:]...)
+				return
+			}
 		}
 	}
+
+	worker := func() {
+		defer wg.Done()
+		for {
+			b, ok := nextItem()
+			if !ok {
+				return
+			}
+			o, e := processSource(db, b)
+			jobs.Lock()
+			delete(inFlight, b.Key)
+			if e == nil {
+				_, e = db.Exec("REPLACE INTO import_items(run_id,source_id,url,title,story_id,outcome,chapters,received,note,updated) VALUES(?,?,?,?,?,?,?,?,?,?)", j.ID, b.Key, b.URL, o.title, o.story, o.status, o.chapters, o.size, o.note, now())
+			}
+			if e != nil {
+				msg := cut(e.Error(), 240)
+				_, _ = db.Exec("REPLACE INTO import_items(run_id,source_id,url,title,story_id,outcome,chapters,received,note,updated) VALUES(?,?,?,?,?,?,?,?,?,?)", j.ID, b.Key, b.URL, o.title, o.story, "failed", 0, 0, msg, now())
+				j.State = "paused"
+				j.Stage = "Lỗi (" + b.Key + "): " + msg
+				j.save(db)
+				jobs.Unlock()
+				return
+			}
+			switch o.status {
+			case "failed":
+				j.Failed++
+			case "skipped":
+				j.Skipped++
+			default:
+				j.Imported++
+				j.Bytes += int64(o.size)
+				j.Chapters += o.chapters
+				if o.status == "review" {
+					j.Review++
+				}
+			}
+			removePending(b.Key)
+			if j.save(db) != nil {
+				j.State = "paused"
+				j.Stage = "Lỗi lưu tiến độ"
+				jobs.Unlock()
+				return
+			}
+			jobs.Unlock()
+		}
+	}
+
+	wg.Add(workers)
+	for range workers {
+		go worker()
+	}
+	wg.Wait()
+
+	jobs.Lock()
+	if j.State == "running" && len(j.Pending) == 0 {
+		j.State = "finished"
+		j.Title = ""
+		j.Stage = "Đã kết thúc lô"
+		j.save(db)
+	}
+	jobs.busy = false
+	jobs.Unlock()
 }

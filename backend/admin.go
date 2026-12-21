@@ -301,14 +301,14 @@ func insertBook(ctx context.Context, db *sql.DB, in *input, list []part, origin 
 		exec("INSERT INTO assets(hash,size,packed) VALUES(?,?,?) ON DUPLICATE KEY UPDATE size=VALUES(size)", hash, len(data), data)
 		return hash
 	}
-	hash := asset(in.Source)
+	hash := digest(in.Source)
 	var img any
 	if len(in.Cover) > 0 {
 		img = asset(in.Cover)
 	}
 	t := now()
 	exec("UPDATE stories SET original_title=?,original_author=?,genre=?,description=?,language=?,status=?,tags=?,cover_hash=?,created_at=?,updated_at=? WHERE id=?", clean(in.OriginalTitle, 300), clean(in.OriginalAuthor, 200), clean(in.Genre, 100), clean(in.Description, 15000), clean(in.Language, 24), clean(in.Status, 40), clean(in.Tags, 500), img, t, t, id)
-	const batchSize = 200
+	const batchSize = 400
 	for start := 0; start < len(list) && e == nil; start += batchSize {
 		end := min(len(list), start+batchSize)
 		placeholders := make([]string, 0, end-start)
