@@ -4,6 +4,7 @@ import { CatalogPanel } from "./CatalogPanel";
 import { UsersPanel } from "./UsersPanel";
 import { OverviewPanel } from "./OverviewPanel";
 import { SourcesPanel } from "./SourcesPanel";
+import { TranslationPanel } from "./TranslationPanel";
 import { BookTable, type Book } from "./BookTable";
 import { Editor } from "./Editor";
 import { useEffect, useRef, useState } from "react";
@@ -14,6 +15,7 @@ const VALID_TABS = new Set([
   "overview",
   "users",
   "sources",
+  "translation",
   "catalog2",
   "library",
   "importer",
@@ -105,6 +107,7 @@ export function Studio() {
           {tab === "overview" && <OverviewPanel onNavigate={view} />}
           {tab === "users" && <UsersPanel />}
           {tab === "sources" && <SourcesPanel onNavigate={view} />}
+          {tab === "translation" && <TranslationPanel />}
           {tab === "catalog2" && (
             <CatalogPanel
               job={job}

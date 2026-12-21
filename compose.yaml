@@ -59,6 +59,7 @@ services:
       - "0.0.0.0:1455:3080"
     volumes:
       - ./api:/app/api:ro
+      - ./dict:/app/dict:ro
     healthcheck:
       test: ["CMD", "/app/api", "-health"]
       interval: 10s

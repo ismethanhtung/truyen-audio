@@ -173,3 +173,14 @@ CREATE TABLE IF NOT EXISTS import_items (
   updated BIGINT,
   PRIMARY KEY (run_id, source_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS dict_overrides (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  story_id INT NOT NULL DEFAULT 0,
+  source_text VARCHAR(160) NOT NULL,
+  target_text VARCHAR(240) NOT NULL,
+  kind VARCHAR(16) NOT NULL DEFAULT 'name',
+  updated_at BIGINT NOT NULL,
+  UNIQUE KEY idx_dict_story_src (story_id, source_text),
+  KEY idx_dict_story (story_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

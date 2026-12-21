@@ -141,6 +141,26 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	case "sources/crawl/stop":
 		res, e := stopProviderCrawl(db, in.Section)
 		result, err = res, e
+	case "translation/audit":
+		res, e := auditTranslation(ctx, db)
+		result, err = res, e
+	case "translation/dict/list":
+		res, e := listDictOverrides(ctx, db, in.ID, in.Query)
+		result, err = res, e
+	case "translation/dict/save":
+		res, e := saveDictOverride(ctx, db, in.ID, in.OriginalTitle, in.Title, in.Status)
+		result, err = res, e
+	case "translation/dict/delete":
+		res, e := deleteDictOverride(ctx, db, in.ID)
+		result, err = res, e
+	case "translation/test":
+		result = testTranslation(in.Text, in.ID)
+	case "translation/retranslate-catalog":
+		res, e := retranslateCatalog(ctx, db, in.Filter)
+		result, err = res, e
+	case "translation/retranslate-story":
+		res, e := retranslateStory(ctx, db, in.ID)
+		result, err = res, e
 	case "users":
 		var uTerms []string
 		var uArgs []any

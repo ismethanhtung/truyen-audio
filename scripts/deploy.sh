@@ -10,8 +10,9 @@ EC2_DIR="${EC2_DIR:-~/truyen-audio}"
 echo "==> Cross-compiling Go backend on Mac (linux/$EC2_ARCH)..."
 (cd backend && CGO_ENABLED=0 GOOS=linux GOARCH="$EC2_ARCH" go build -trimpath -ldflags="-s -w" -o ../api .)
 
-echo "==> Uploading prebuilt binary to EC2..."
+echo "==> Uploading prebuilt binary & dictionaries to EC2..."
 rsync -az -e "ssh -i $EC2_KEY" api compose.yaml compose.sync.yaml "$EC2_HOST:$EC2_DIR/"
+rsync -az -e "ssh -i $EC2_KEY" dict/ "$EC2_HOST:$EC2_DIR/dict/"
 
 echo "==> Restarting app container on EC2 (zero docker build)..."
 ssh -i "$EC2_KEY" "$EC2_HOST" "cd $EC2_DIR && docker compose up -d --no-deps --no-build --force-recreate --wait --wait-timeout 60 app"

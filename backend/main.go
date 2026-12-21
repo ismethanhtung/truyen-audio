@@ -124,6 +124,7 @@ func run() error {
 		}
 		defer db.Close()
 		app.DB = db
+		loadDictOverrides(ctx, db)
 		if *migrateR2 {
 			ch, bundles, err := migrateChaptersToR2(ctx, db, r2)
 			if err == nil {

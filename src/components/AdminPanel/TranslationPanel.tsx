@@ -1,0 +1,822 @@
+import { useCallback, useEffect, useState } from "react";
+import { errorMessage, request } from "./client";
+
+const format = (n: number) => n.toLocaleString("vi-VN");
+
+type AuditData = {
+  total_catalog: number;
+  cjk_catalog: number;
+  brace_catalog: number;
+  spacing_catalog: number;
+  total_stories: number;
+  cjk_stories: number;
+  brace_stories: number;
+  overrides_global: number;
+  overrides_story: number;
+  dict_stats: {
+    phien_am: number;
+    vietphrase: number;
+    names: number;
+    luat_nhan: number;
+  };
+  top_missing: {
+    token: string;
+    count: number;
+    sample: string;
+    suggested: string;
+  }[];
+  samples: {
+    source_id: string;
+    story_id?: number;
+    title: string;
+    original_title: string;
+    preview_fixed: string;
+    issues: string[];
+  }[];
+};
+
+type DictItem = {
+  id: number;
+  story_id: number;
+  source_text: string;
+  target_text: string;
+  kind: string;
+  updated_at: number;
+};
+
+type StoryOpt = {
+  id: number;
+  title: string;
+  original_title: string;
+};
+
+type TestRes = {
+  converted: string;
+  issues: string[];
+  matched: { source: string; target: string; scope: string }[];
+};
+
+const SAMPLES = [
+  "斗罗，吾为魂兽共主",
+  "我在斗罗召唤宝可梦",
+  "火影：从头开始当预言家",
+  "邪神Online发648",
+  "在叶修的面前，千机伞展开了！我靠，这也太强了吧！",
+];
+
+export function TranslationPanel() {
+  const [sub, setSub] = useState<"audit" | "dict" | "sandbox" | "ai">("audit");
+  const [audit, setAudit] = useState<AuditData | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState("");
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+
+  // Dict state
+  const [scopeStory, setScopeStory] = useState(0);
+  const [dictQuery, setDictQuery] = useState("");
+  const [dictItems, setDictItems] = useState<DictItem[]>([]);
+  const [stories, setStories] = useState<StoryOpt[]>([]);
+  const [srcInput, setSrcInput] = useState("");
+  const [dstInput, setDstInput] = useState("");
+  const [kindInput, setKindInput] = useState<"name" | "phrase">("name");
+
+  // Sandbox state
+  const [testText, setTestText] = useState(SAMPLES[0]);
+  const [testStory, setTestStory] = useState(0);
+  const [testRes, setTestRes] = useState<TestRes | null>(null);
+
+  const loadAudit = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const data = await request<AuditData>("translation/audit", {});
+      setAudit(data);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const loadDict = useCallback(async (sid: number, q: string) => {
+    try {
+      const res = await request<{ items: DictItem[]; stories: StoryOpt[] }>(
+        "translation/dict/list",
+        { id: sid, query: q },
+      );
+      setDictItems(res.items || []);
+      setStories(res.stories || []);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAudit();
+    void loadDict(0, "");
+  }, [loadAudit, loadDict]);
+
+  useEffect(() => {
+    if (sub === "dict") {
+      const t = window.setTimeout(() => void loadDict(scopeStory, dictQuery), 180);
+      return () => clearTimeout(t);
+    }
+  }, [sub, scopeStory, dictQuery, loadDict]);
+
+  async function handleSaveDict(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!srcInput.trim() || !dstInput.trim()) return;
+    setBusy("save-dict");
+    setError("");
+    setNotice("");
+    try {
+      const res = await request<{ message: string }>("translation/dict/save", {
+        id: scopeStory,
+        originalTitle: srcInput.trim(),
+        title: dstInput.trim(),
+        status: kindInput,
+      });
+      setNotice(res.message);
+      setSrcInput("");
+      setDstInput("");
+      await loadDict(scopeStory, dictQuery);
+      void loadAudit();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleDeleteDict(id: number) {
+    setBusy(`del-${id}`);
+    setError("");
+    try {
+      await request("translation/dict/delete", { id });
+      await loadDict(scopeStory, dictQuery);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleRetranslateCatalog(mode: "issues" | "all") {
+    if (
+      mode === "all" &&
+      !confirm(
+        "Dịch lại tiêu đề & mô tả cho toàn bộ kho nguồn theo từ điển mới? Có thể mất 10–25 giây.",
+      )
+    ) {
+      return;
+    }
+    setBusy(`retranslate-${mode}`);
+    setError("");
+    setNotice("");
+    try {
+      const res = await request<{ updated: number; message: string }>(
+        "translation/retranslate-catalog",
+        { filter: mode },
+      );
+      setNotice(res.message);
+      await loadAudit();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function handleRetranslateStory(sid: number) {
+    if (!sid) return;
+    setBusy("retranslate-story");
+    setError("");
+    setNotice("");
+    try {
+      const res = await request<{ message: string }>(
+        "translation/retranslate-story",
+        { id: sid },
+      );
+      setNotice(res.message);
+      await loadDict(scopeStory, dictQuery);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  async function runSandbox(text = testText, sid = testStory) {
+    setBusy("test");
+    setError("");
+    try {
+      const res = await request<TestRes>("translation/test", {
+        text,
+        id: sid,
+      });
+      setTestRes(res);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function quickAddToken(token: string, suggested: string) {
+    setScopeStory(0);
+    setSrcInput(token);
+    setDstInput(suggested);
+    setSub("dict");
+  }
+
+  const totalIssues =
+    (audit?.cjk_catalog ?? 0) +
+    (audit?.brace_catalog ?? 0) +
+    (audit?.spacing_catalog ?? 0);
+
+  return (
+    <div id="translation" className="ht-page">
+      <div className="ht-page-head">
+        <div>
+          <span className="ht-kicker">CHẤT LƯỢNG DỊCH THUẬT · VIETPHRASE + LUẬT NHÂN</span>
+          <h1>Trung tâm Dịch thuật</h1>
+          <p>
+            Phát hiện lỗi sót chữ Hán, cú pháp {"{a:b}"}, quản lý từ điển hot-reload (chung &amp; theo từng truyện) và dịch lại hàng loạt.
+          </p>
+        </div>
+        <div className="ht-head-actions">
+          <button
+            type="button"
+            className="ht-btn ht-btn-primary"
+            disabled={!!busy}
+            onClick={() => void handleRetranslateCatalog("issues")}
+          >
+            {busy === "retranslate-issues"
+              ? "Đang dịch lại…"
+              : "✨ Dịch lại toàn bộ mục lỗi"}
+          </button>
+          <button
+            type="button"
+            className="ht-btn ht-btn-ghost"
+            disabled={loading}
+            onClick={() => void loadAudit()}
+          >
+            {loading ? "Đang quét…" : "↻ Quét lại"}
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-navigation pills */}
+      <div
+        style={{
+          display: "flex",
+          gap: 8,
+          flexWrap: "wrap",
+          marginBottom: 16,
+        }}
+      >
+        {(
+          [
+            ["audit", `Kiểm tra lỗi (${format(totalIssues)})`],
+            [
+              "dict",
+              `Từ điển & Tên riêng (${format((audit?.overrides_global ?? 0) + (audit?.overrides_story ?? 0))})`,
+            ],
+            ["sandbox", "Thử nghiệm dịch (Sandbox)"],
+            ["ai", "Biên tập AI · Sắp ra mắt"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            className={
+              sub === id ? "ht-btn ht-btn-primary" : "ht-btn ht-btn-ghost"
+            }
+            onClick={() => {
+              setSub(id);
+              if (id === "sandbox" && !testRes) void runSandbox();
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {(error || notice) && (
+        <div
+          className={`ht-alert ${error ? "ht-alert-error" : "ht-alert-info"}`}
+          style={{ marginBottom: 16 }}
+        >
+          {error || notice}
+        </div>
+      )}
+
+      {/* TAB 1: AUDIT */}
+      {sub === "audit" && (
+        <>
+          <div className="ht-stats" style={{ marginBottom: 16 }}>
+            <div className="ht-stat">
+              <span>Sót chữ Hán</span>
+              <strong style={{ color: (audit?.cjk_catalog ?? 0) > 0 ? "#b45309" : "#15803d" }}>
+                {format(audit?.cjk_catalog ?? 0)}
+              </strong>
+              <small>
+                Thư viện: {format(audit?.cjk_stories ?? 0)} / {format(audit?.total_stories ?? 0)} truyện
+              </small>
+            </div>
+            <div className="ht-stat">
+              <span>Lỗi cú pháp {"{a:b}"}</span>
+              <strong style={{ color: (audit?.brace_catalog ?? 0) > 0 ? "#b91c1c" : "#15803d" }}>
+                {format(audit?.brace_catalog ?? 0)}
+              </strong>
+              <small>Thư viện: {format(audit?.brace_stories ?? 0)} truyện</small>
+            </div>
+            <div className="ht-stat">
+              <span>Dính số với chữ</span>
+              <strong>{format(audit?.spacing_catalog ?? 0)}</strong>
+              <small>Vd: 3long, 648phát</small>
+            </div>
+            <div className="ht-stat">
+              <span>Từ điển lõi đang nạp</span>
+              <strong>{format(audit?.dict_stats?.phien_am ?? 0)}</strong>
+              <small>
+                Hán–Việt · {format(audit?.dict_stats?.luat_nhan ?? 0)} Luật Nhân ·{" "}
+                {format(audit?.dict_stats?.names ?? 0)} Names
+              </small>
+            </div>
+          </div>
+
+          <div className="ht-card" style={{ marginBottom: 16 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                gap: 12,
+                marginBottom: 12,
+                flexWrap: "wrap",
+              }}
+            >
+              <div>
+                <h2 style={{ margin: 0, fontSize: 16 }}>
+                  Mẫu tiêu đề phát hiện lỗi (So sánh Trước → Sau khi vá)
+                </h2>
+                <p style={{ margin: "4px 0 0", fontSize: 13, color: "#6b7280" }}>
+                  Bấm nút <strong>✨ Dịch lại toàn bộ mục lỗi</strong> ở trên để áp dụng bản dịch sạch cho toàn bộ kho nguồn &amp; thư viện.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="ht-btn ht-btn-ghost"
+                disabled={!!busy}
+                onClick={() => void handleRetranslateCatalog("all")}
+              >
+                {busy === "retranslate-all"
+                  ? "Đang dịch lại toàn kho…"
+                  : "↻ Dịch lại toàn bộ kho (77k+)"}
+              </button>
+            </div>
+
+            {!audit || audit.samples.length === 0 ? (
+              <p style={{ color: "#15803d", fontWeight: 500, margin: "8px 0" }}>
+                ✓ Tuyệt vời! Không phát hiện tiêu đề nào còn sót chữ Hán, lỗi {"{a:b}"} hay dính chữ.
+              </p>
+            ) : (
+              <div className="ht-table-wrap">
+                <table className="ht-table">
+                  <thead>
+                    <tr>
+                      <th>Mã</th>
+                      <th>Tiêu đề hiện tại (đang lỗi)</th>
+                      <th>Xem trước sau khi dịch lại</th>
+                      <th>Lỗi phát hiện</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {audit.samples.map((s) => (
+                      <tr key={s.source_id}>
+                        <td style={{ whiteSpace: "nowrap", fontSize: 12 }}>
+                          <code>{s.source_id}</code>
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 500 }}>{s.title}</div>
+                          <div style={{ fontSize: 12, color: "#6b7280" }}>
+                            {s.original_title}
+                          </div>
+                        </td>
+                        <td style={{ color: "#15803d", fontWeight: 500 }}>
+                          {s.preview_fixed}
+                        </td>
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          {s.issues.map((iss) => (
+                            <span
+                              key={iss}
+                              className="ht-badge"
+                              style={{
+                                marginRight: 4,
+                                background: "#fef2f2",
+                                color: "#b91c1c",
+                              }}
+                            >
+                              {iss}
+                            </span>
+                          ))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {audit && audit.top_missing.length > 0 && (
+            <div className="ht-card">
+              <h2 style={{ margin: "0 0 8px", fontSize: 16 }}>
+                Top cụm chữ Hán bị sót nhiều nhất trong kho
+              </h2>
+              <p style={{ margin: "0 0 12px", fontSize: 13, color: "#6b7280" }}>
+                Thêm 1 lần vào từ điển tùy biến rồi bấm <strong>Dịch lại toàn bộ mục lỗi</strong> là sạch hàng loạt truyện.
+              </p>
+              <div className="ht-table-wrap">
+                <table className="ht-table">
+                  <thead>
+                    <tr>
+                      <th>Chữ Hán</th>
+                      <th>Số truyện</th>
+                      <th>Gợi ý theo bộ mới</th>
+                      <th>Ví dụ tiêu đề</th>
+                      <th>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {audit.top_missing.map((m) => (
+                      <tr key={m.token}>
+                        <td style={{ fontSize: 15, fontWeight: 600 }}>
+                          {m.token}
+                        </td>
+                        <td>{format(m.count)}</td>
+                        <td style={{ color: "#15803d" }}>{m.suggested}</td>
+                        <td style={{ fontSize: 13, color: "#4b5563" }}>
+                          {m.sample}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="ht-btn ht-btn-ghost"
+                            onClick={() => quickAddToken(m.token, m.suggested)}
+                          >
+                            + Thêm nghĩa
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* TAB 2: DICTIONARY OVERRIDES */}
+      {sub === "dict" && (
+        <div className="ht-card">
+          <div
+            style={{
+              display: "flex",
+              gap: 12,
+              flexWrap: "wrap",
+              alignItems: "center",
+              marginBottom: 16,
+            }}
+          >
+            <label style={{ fontSize: 13, fontWeight: 600 }}>Phạm vi:</label>
+            <select
+              className="ht-select"
+              value={scopeStory}
+              onChange={(e) => setScopeStory(Number(e.target.value))}
+            >
+              <option value={0}>🌐 Từ điển chung (Áp dụng toàn hệ thống)</option>
+              {stories.map((s) => (
+                <option key={s.id} value={s.id}>
+                  📖 #{s.id} · {s.title}
+                </option>
+              ))}
+            </select>
+            {scopeStory > 0 && (
+              <button
+                type="button"
+                className="ht-btn ht-btn-ghost"
+                disabled={busy === "retranslate-story"}
+                onClick={() => void handleRetranslateStory(scopeStory)}
+              >
+                {busy === "retranslate-story"
+                  ? "Đang dịch lại…"
+                  : "↻ Dịch lại tiêu đề & mô tả truyện này"}
+              </button>
+            )}
+          </div>
+
+          <form
+            onSubmit={handleSaveDict}
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr 140px auto",
+              gap: 10,
+              marginBottom: 16,
+              alignItems: "center",
+            }}
+          >
+            <input
+              className="ht-input"
+              placeholder="Tiếng Trung (vd: 宝可梦, 千机伞, 我靠)"
+              value={srcInput}
+              onChange={(e) => setSrcInput(e.target.value)}
+            />
+            <input
+              className="ht-input"
+              placeholder="Nghĩa tiếng Việt (vd: Pokémon, Thiên Cơ Tán, Ta dựa vào)"
+              value={dstInput}
+              onChange={(e) => setDstInput(e.target.value)}
+            />
+            <select
+              className="ht-select"
+              value={kindInput}
+              onChange={(e) =>
+                setKindInput(e.target.value === "phrase" ? "phrase" : "name")
+              }
+            >
+              <option value="name">Tên riêng (Names)</option>
+              <option value="phrase">Cụm từ (Phrase)</option>
+            </select>
+            <button
+              type="submit"
+              className="ht-btn ht-btn-primary"
+              disabled={busy === "save-dict" || !srcInput.trim() || !dstInput.trim()}
+            >
+              {busy === "save-dict" ? "Đang lưu…" : "+ Lưu & Áp dụng ngay"}
+            </button>
+          </form>
+
+          <div style={{ marginBottom: 12 }}>
+            <input
+              className="ht-input"
+              style={{ maxWidth: 340 }}
+              placeholder="Lọc trong từ điển tùy biến…"
+              value={dictQuery}
+              onChange={(e) => setDictQuery(e.target.value)}
+            />
+          </div>
+
+          {dictItems.length === 0 ? (
+            <p style={{ color: "#6b7280", fontSize: 13 }}>
+              Chưa có mục từ điển tùy biến nào trong phạm vi này. Thêm ở ô bên trên — có hiệu lực tức thì không cần khởi động lại máy chủ.
+            </p>
+          ) : (
+            <div className="ht-table-wrap">
+              <table className="ht-table">
+                <thead>
+                  <tr>
+                    <th>Tiếng Trung</th>
+                    <th>Nghĩa tiếng Việt</th>
+                    <th>Loại</th>
+                    <th>Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dictItems.map((it) => (
+                    <tr key={it.id}>
+                      <td style={{ fontWeight: 600 }}>{it.source_text}</td>
+                      <td style={{ color: "#15803d", fontWeight: 500 }}>
+                        {it.target_text}
+                      </td>
+                      <td>
+                        <span className="ht-badge">
+                          {it.kind === "phrase" ? "Cụm từ" : "Tên riêng"}
+                        </span>
+                      </td>
+                      <td style={{ whiteSpace: "nowrap" }}>
+                        <button
+                          type="button"
+                          className="ht-btn ht-btn-ghost"
+                          style={{ marginRight: 6 }}
+                          onClick={() => {
+                            setSrcInput(it.source_text);
+                            setDstInput(it.target_text);
+                            setKindInput(it.kind === "phrase" ? "phrase" : "name");
+                          }}
+                        >
+                          Sửa
+                        </button>
+                        <button
+                          type="button"
+                          className="ht-btn ht-btn-ghost"
+                          disabled={busy === `del-${it.id}`}
+                          onClick={() => void handleDeleteDict(it.id)}
+                        >
+                          Xóa
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB 3: SANDBOX */}
+      {sub === "sandbox" && (
+        <div className="ht-card">
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+            {SAMPLES.map((s) => (
+              <button
+                key={s}
+                type="button"
+                className="ht-btn ht-btn-ghost"
+                style={{ fontSize: 12 }}
+                onClick={() => {
+                  setTestText(s);
+                  void runSandbox(s, testStory);
+                }}
+              >
+                {s.length > 26 ? s.slice(0, 26) + "…" : s}
+              </button>
+            ))}
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr 1fr",
+              gap: 16,
+            }}
+          >
+            <div>
+              <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                Văn bản gốc tiếng Trung
+              </label>
+              <textarea
+                className="ht-input"
+                rows={7}
+                style={{ width: "100%", fontFamily: "inherit" }}
+                value={testText}
+                onChange={(e) => setTestText(e.target.value)}
+                placeholder="Dán tiêu đề hoặc đoạn văn tiếng Trung để kiểm tra bản dịch…"
+              />
+              <div style={{ display: "flex", gap: 10, marginTop: 10, alignItems: "center" }}>
+                <select
+                  className="ht-select"
+                  value={testStory}
+                  onChange={(e) => setTestStory(Number(e.target.value))}
+                >
+                  <option value={0}>Dùng từ điển chung</option>
+                  {stories.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      Kèm Glossary #{s.id} · {s.title}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="ht-btn ht-btn-primary"
+                  disabled={busy === "test"}
+                  onClick={() => void runSandbox()}
+                >
+                  {busy === "test" ? "Đang dịch…" : "▶ Dịch thử ngay"}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                Kết quả dịch (VietPhrase + Luật Nhân + Từ điển tùy biến)
+              </label>
+              <div
+                style={{
+                  minHeight: 158,
+                  padding: 14,
+                  borderRadius: 10,
+                  background: "#f8faf9",
+                  border: "1px solid #e2e8e5",
+                  whiteSpace: "pre-wrap",
+                  lineHeight: 1.65,
+                }}
+              >
+                {testRes ? testRes.converted : "Bấm “Dịch thử ngay” để xem kết quả."}
+              </div>
+              {testRes && (
+                <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {testRes.issues.length === 0 ? (
+                    <span
+                      className="ht-badge"
+                      style={{ background: "#dcfce7", color: "#15803d" }}
+                    >
+                      ✓ Sạch lỗi (không sót chữ Hán, không rác cú pháp)
+                    </span>
+                  ) : (
+                    testRes.issues.map((iss) => (
+                      <span
+                        key={iss}
+                        className="ht-badge"
+                        style={{ background: "#fef2f2", color: "#b91c1c" }}
+                      >
+                        ⚠ {iss}
+                      </span>
+                    ))
+                  )}
+                  {testRes.matched.map((m) => (
+                    <span key={m.source} className="ht-badge">
+                      {m.scope === "story" ? "📖" : "🌐"} {m.source} → {m.target}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: AI POLISH ROADMAP (PLACEHOLDER) */}
+      {sub === "ai" && (
+        <div className="ht-card">
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 12,
+              flexWrap: "wrap",
+              gap: 8,
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: 17 }}>
+                Tầng 2 · Biên tập mượt bằng AI (LLM Polish)
+              </h2>
+              <p style={{ margin: "4px 0 0", fontSize: 13, color: "#6b7280" }}>
+                Kết hợp văn bản gốc + bản VietPhrase + Glossary tên riêng của truyện để biên tập văn phong tiểu thuyết Việt mượt mà (đặc biệt tối ưu cho Truyện Audio).
+              </p>
+            </div>
+            <span
+              className="ht-badge"
+              style={{
+                background: "#fef3c7",
+                color: "#92400e",
+                fontWeight: 600,
+                padding: "6px 12px",
+              }}
+            >
+              ⏳ Tương lai sẽ phát triển
+            </span>
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))",
+              gap: 12,
+              opacity: 0.65,
+              pointerEvents: "none",
+              marginTop: 16,
+            }}
+          >
+            <div className="ht-stat">
+              <span>Nhà cung cấp AI</span>
+              <strong>Gemini Flash / DeepSeek</strong>
+              <small>Chưa kích hoạt · sẽ hỗ trợ API key tùy chọn</small>
+            </div>
+            <div className="ht-stat">
+              <span>Phạm vi áp dụng</span>
+              <strong>Theo yêu cầu (On-demand)</strong>
+              <small>Ưu tiên tiêu đề, mô tả &amp; truyện Audio nổi bật</small>
+            </div>
+            <div className="ht-stat">
+              <span>Giữ nhất quán tên riêng</span>
+              <strong>Tự động nạp Glossary</strong>
+              <small>Đọc từ điển riêng của truyện để không lệch tên</small>
+            </div>
+          </div>
+
+          <div
+            style={{
+              marginTop: 16,
+              padding: 14,
+              borderRadius: 10,
+              background: "#f8faf9",
+              border: "1px dashed #cbd5e1",
+              fontSize: 13,
+              color: "#475569",
+            }}
+          >
+            <strong>Lộ trình Tầng 2 (chưa bật để tiết kiệm thời gian &amp; chi phí):</strong>{" "}
+            Khi sẵn sàng, chỉ cần nhập API Key tại đây để bật nút <em>“Biên tập mượt bằng AI”</em> cho từng bộ truyện hoặc từng chương nghe audio mà không cần đổi cấu trúc cơ sở dữ liệu.
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
