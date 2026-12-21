@@ -1,33 +1,11 @@
 import { AccountCard } from "./AccountCard";
 import { Topbar } from "../Topbar/Topbar";
 import type { PageProps } from "../../App";
-export function Auth({ attributes, active }: PageProps) {
+import "./account.css";
+export function Auth({ active }: PageProps) {
   return (
-    <html lang="vi" {...attributes}>
-      <head>
-        <meta charSet="utf-8" />
-        <meta
-          name="viewport"
-          content="width=device-width,initial-scale=1,viewport-fit=cover"
-        />
-        <meta name="robots" content="noindex" />
-        <title>Tài khoản · Thong Thả</title>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Caveat:wght@600;700&amp;display=swap"
-        />
-        <link rel="stylesheet" href="/account/account.css" />
-        <script type="module" src="/account/account.js" />
-        <link rel="stylesheet" href="/shared/topbar.css" />
-      </head>
-      <body>
-        <div className="backdrop" aria-hidden="true">
+    <>
+      <div className="backdrop" aria-hidden="true">
           <video
             id="ambient"
             muted
@@ -71,7 +49,6 @@ export function Auth({ attributes, active }: PageProps) {
             Tạm dừng nền
           </button>
         </footer>
-      </body>
-    </html>
+    </>
   );
 }

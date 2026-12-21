@@ -1,4 +1,4 @@
-package httpapi
+package main
 
 import (
 	"context"
@@ -175,14 +175,14 @@ func processSource(db *sql.DB, b sourceLink) (outcome, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 	var stored int64
-	if e := db.QueryRowContext(ctx, "SELECT COALESCE(SUM(received),0) FROM txt80_sources").Scan(&stored); e != nil {
+	if e := db.QueryRowContext(ctx, "SELECT COALESCE(SUM(received_bytes),0) FROM source_catalog").Scan(&stored); e != nil {
 		return outcome{}, e
 	}
 	if space() < (3<<30)+32*stored {
 		return outcome{}, errors.New("Không đủ dung lượng dự phòng")
 	}
 	o := outcome{status: "skipped", title: b.Key}
-	e := db.QueryRowContext(ctx, "SELECT s.id,s.title FROM txt80_sources t JOIN stories s ON s.id=t.story WHERE source_id=?", b.Key).Scan(&o.story, &o.title)
+	e := db.QueryRowContext(ctx, "SELECT s.id,s.title FROM source_catalog c JOIN stories s ON s.id=c.story_id WHERE c.source_id=?", b.Key).Scan(&o.story, &o.title)
 	if e == nil {
 		o.note = "Đã có mã nguồn này"
 		return o, nil
@@ -235,7 +235,7 @@ func runJobs(db *sql.DB, j *job) {
 		o, e := processSource(db, b)
 		jobs.Lock()
 		if e == nil {
-			_, e = db.Exec("REPLACE INTO import_items(run_id,source_id,url,title,story,outcome,chapters,received,note,updated) VALUES(?,?,?,?,?,?,?,?,?,?)", j.ID, b.Key, b.URL, o.title, o.story, o.status, o.chapters, o.size, o.note, now())
+			_, e = db.Exec("REPLACE INTO import_items(run_id,source_id,url,title,story_id,outcome,chapters,received,note,updated) VALUES(?,?,?,?,?,?,?,?,?,?)", j.ID, b.Key, b.URL, o.title, o.story, o.status, o.chapters, o.size, o.note, now())
 		}
 		if e != nil {
 			j.State = "paused"

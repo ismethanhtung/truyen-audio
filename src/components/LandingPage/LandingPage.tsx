@@ -3,7 +3,8 @@ import { artwork } from "../../constants/home";
 import { useBooks, cover, genre, format } from "../../lib/api";
 import { Topbar } from "../Topbar/Topbar";
 import type { PageProps } from "../../App";
-export function LandingPage({ attributes, active }: PageProps) {
+import "./styles.css";
+export function LandingPage({ active }: PageProps) {
   const { data: books = [], error } = useBooks();
   const [slide, show] = useState(2),
     [page, turn] = useState(0),
@@ -38,32 +39,8 @@ export function LandingPage({ attributes, active }: PageProps) {
     };
   }, []);
   return (
-    <html lang="vi" {...attributes}>
-      <head>
-        <meta charSet="utf-8" />
-        <meta name="viewport" content="width=1440" />
-        <title>Thong Thả · Đọc và nghe truyện miễn phí</title>
-        <meta
-          name="description"
-          content="Thong Thả - Đọc và nghe truyện online miễn phí."
-        />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-        <link
-          rel="stylesheet"
-          href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&amp;display=swap"
-        />
-        <link rel="stylesheet" href="/fanqie/styles.css" />
-        <link rel="stylesheet" href="/shared/topbar.css" />
-
-        <script type="module" src="/assets/site.js" />
-      </head>
-      <body>
-        <Topbar page="home" active={active} />
+    <>
+      <Topbar page="home" active={active} />
 
         <div className="muye">
           <div className="muye-home-wrapper">
@@ -733,7 +710,6 @@ export function LandingPage({ attributes, active }: PageProps) {
             </div>
           </a>
         </div>
-      </body>
-    </html>
+    </>
   );
 }

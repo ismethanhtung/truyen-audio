@@ -52,6 +52,7 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:3080:3080"
+      - "0.0.0.0:1455:3080"
     healthcheck:
       test: ["CMD", "/app/api", "-health"]
       interval: 10s

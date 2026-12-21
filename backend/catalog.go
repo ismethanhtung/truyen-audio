@@ -1,4 +1,4 @@
-package httpapi
+package main
 
 import (
 	"context"
@@ -9,16 +9,15 @@ import (
 	"unicode"
 )
 
-const booksSelect = `SELECT s.id,s.title,s.author,m.genre,m.description,m.language,m.status,m.tags,
-    m.original_title,m.original_author,m.created_at,m.updated_at,
-    (i.cover_hash IS NOT NULL OR i.cover IS NOT NULL) hasCover,
-    count(p.id) total,count(p.active_audio) audioCount,coalesce(sum(p.chars),0) chars,
-    sum(CASE WHEN p.quality!='ok' THEN 1 ELSE 0 END) issues,
-    coalesce(stats.read_count,0) AS ` + "`reads`" + `,coalesce(stats.listens,0) listens,
-    (SELECT title FROM pages WHERE story=s.id AND published=1 ORDER BY seq DESC LIMIT 1) latest
-    FROM stories s LEFT JOIN book_metadata m ON m.story=s.id
-    LEFT JOIN story_imports i ON i.story=s.id LEFT JOIN book_stats stats ON stats.story=s.id
-    LEFT JOIN pages p ON p.story=s.id AND p.published=1`
+const booksSelect = `SELECT s.id,s.title,s.author,s.genre,s.description,s.language,s.status,s.tags,
+    s.original_title,s.original_author,s.created_at,s.updated_at,
+    (s.cover_hash IS NOT NULL OR s.cover IS NOT NULL) hasCover,
+    count(c.id) total,count(c.active_audio) audioCount,coalesce(sum(c.chars),0) chars,
+    sum(CASE WHEN c.quality!='ok' THEN 1 ELSE 0 END) issues,
+    s.read_count AS ` + "`reads`" + `,s.listens,
+    (SELECT title FROM chapters WHERE story_id=s.id AND published=1 ORDER BY seq DESC LIMIT 1) latest
+    FROM stories s
+    LEFT JOIN chapters c ON c.story_id=s.id AND c.published=1`
 const booksQuery = booksSelect + " GROUP BY s.id ORDER BY s.id=2 DESC,s.id DESC"
 const bookQuery = booksSelect + " WHERE s.id=? GROUP BY s.id"
 
@@ -77,8 +76,8 @@ type story struct {
 }
 
 func stories(ctx context.Context, db *sql.DB) ([]story, error) {
-	rs, err := db.QueryContext(ctx, `SELECT s.id,s.title,s.author,p.id,p.title,p.seq,p.active_audio,p.kind
- FROM stories s LEFT JOIN pages p ON p.story=s.id AND p.published=1 ORDER BY s.id,p.seq`)
+	rs, err := db.QueryContext(ctx, `SELECT s.id,s.title,s.author,c.id,c.title,c.seq,c.active_audio,c.kind
+ FROM stories s LEFT JOIN chapters c ON c.story_id=s.id AND c.published=1 ORDER BY s.id,c.seq`)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +107,7 @@ func stories(ctx context.Context, db *sql.DB) ([]story, error) {
 
 func cover(ctx context.Context, db *sql.DB, w http.ResponseWriter, id string) error {
 	var img []byte
-	err := db.QueryRowContext(ctx, "SELECT COALESCE(a.packed,i.cover) FROM story_imports i LEFT JOIN assets a ON i.cover_hash=a.hash WHERE i.story=?", id).Scan(&img)
+	err := db.QueryRowContext(ctx, "SELECT COALESCE(a.packed,s.cover) FROM stories s LEFT JOIN assets a ON s.cover_hash=a.hash WHERE s.id=?", id).Scan(&img)
 	if err != nil {
 		return err
 	}
@@ -129,7 +128,7 @@ func cover(ctx context.Context, db *sql.DB, w http.ResponseWriter, id string) er
 func book(ctx context.Context, db *sql.DB, path string, vietnamese bool) (any, error) {
 	if match := chapterPath.FindStringSubmatch(path); match != nil {
 		list, err := rows(ctx, db, `SELECT id AS page,seq AS id,title,body,active_audio AS audio,quality,source_hash
- FROM pages WHERE story=? AND seq=? AND published=1`, match[1], match[2])
+ FROM chapters WHERE story_id=? AND seq=? AND published=1`, match[1], match[2])
 		if err != nil {
 			return nil, err
 		}
@@ -153,7 +152,7 @@ func book(ctx context.Context, db *sql.DB, path string, vietnamese bool) (any, e
 		return nil, sql.ErrNoRows
 	}
 	chapters, err := rows(ctx, db, `SELECT seq AS id,title,active_audio AS audio,quality,source_number
- FROM pages WHERE story=? AND published=1 ORDER BY seq`, id)
+ FROM chapters WHERE story_id=? AND published=1 ORDER BY seq`, id)
 	if err != nil {
 		return nil, err
 	}

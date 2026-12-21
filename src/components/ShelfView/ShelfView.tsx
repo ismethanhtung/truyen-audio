@@ -8,7 +8,8 @@ import {
 } from "../../lib/api";
 import { Topbar } from "../Topbar/Topbar";
 import type { PageProps } from "../../App";
-export function ShelfView({ attributes, active }: PageProps) {
+import "./shelf.css";
+export function ShelfView({ active }: PageProps) {
   const { items, set, ready, error, signed } = usePositions();
   const { data: books = [], error: bookError } = useBooks();
   const [recent, toggle] = useState(false),
@@ -17,18 +18,8 @@ export function ShelfView({ attributes, active }: PageProps) {
     history = items.filter((x) => x.seq);
   const list = recent ? history : saved;
   return (
-    <html lang="vi" {...attributes}>
-      <head>
-        <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <title>Tủ truyện · Thong Thả</title>
-        <link rel="stylesheet" href="/shared/topbar.css" />
-        <link rel="stylesheet" href="/shelf/shelf.css" />
-
-        <script type="module" src="/assets/site.js" />
-      </head>
-      <body>
-        <Topbar page="shelf" active={active} />
+    <>
+      <Topbar page="shelf" active={active} />
         <main className="shelf-wrap">
           <header className="shelf-heading">
             <nav aria-label="Đường dẫn">
@@ -127,7 +118,6 @@ export function ShelfView({ attributes, active }: PageProps) {
           </div>
         </main>
         <footer className="shelf-footer">Thong Thả · Đọc và nghe truyện</footer>
-      </body>
-    </html>
+    </>
   );
 }

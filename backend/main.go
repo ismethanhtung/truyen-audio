@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/go-sql-driver/mysql"
-	"truyen-audio/internal/httpapi"
 )
 
 func env(key, fallback string) string {
@@ -95,7 +94,7 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	app := httpapi.Server{}
+	app := Server{DistDir: env("DIST_DIR", "dist")}
 	host, port := env("HOST", "127.0.0.1"), "3080"
 	if *dev {
 		port = "3090"
@@ -111,7 +110,7 @@ func run() error {
 		if err != nil {
 			return err
 		}
-		app.Remote = httpapi.Remote(target)
+		app.Remote = Remote(target)
 	} else if driver == "mysql" {
 		mode = "mysql"
 		db, err := database()
@@ -122,10 +121,9 @@ func run() error {
 		app.DB = db
 		if *syncMode != "" {
 			if *syncMode == "backfill" {
-				// Both workers share the immutable dictionary and the upstream rate limiter.
 				completed := make(chan error, 2)
-				for _, mode := range []string{"legacy", "synopsis"} {
-					go func() { completed <- httpapi.Sync(ctx, db, mode) }()
+				for _, m := range []string{"legacy", "synopsis"} {
+					go func(m string) { completed <- Sync(ctx, db, m) }(m)
 				}
 				first := <-completed
 				if first != nil {
@@ -133,16 +131,11 @@ func run() error {
 				}
 				return errors.Join(first, <-completed)
 			}
-			return httpapi.Sync(ctx, db, *syncMode)
+			return Sync(ctx, db, *syncMode)
 		}
 	} else {
 		return errors.New("invalid DB_DRIVER")
 	}
-	assets, err := httpapi.ReadAssets(".generated/routes.json")
-	if err != nil {
-		return err
-	}
-	app.Assets = assets
 	listener, err := net.Listen("tcp", net.JoinHostPort(host, env("PORT", port)))
 	if err != nil {
 		return err
@@ -161,6 +154,7 @@ func run() error {
 	}
 	return err
 }
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatal(err)

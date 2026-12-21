@@ -1,4 +1,4 @@
-package httpapi
+package main
 
 import (
 	"bytes"
@@ -31,7 +31,9 @@ type sourceInfo struct {
 	expected                int
 }
 
-const originSQL = "INSERT INTO txt80_sources(source_id,url,story,content_hash,original_description,source_date,expected,received,note) VALUES(?,?,?,?,?,?,?,?,?)"
+const originSQL = `INSERT INTO source_catalog(source_id,source_number,section,title,original_title,author,original_author,status,source_status,cover_url,source_url,source_date,file_size,story_id,content_hash,original_description,expected_bytes,received_bytes,import_note,updated_at)
+VALUES(?,0,'qita','','','','','','','',?,'','',?,?,?,?,?,?,UNIX_TIMESTAMP()*1000)
+ON DUPLICATE KEY UPDATE source_url=VALUES(source_url),story_id=VALUES(story_id),content_hash=VALUES(content_hash),original_description=VALUES(original_description),source_date=VALUES(source_date),expected_bytes=VALUES(expected_bytes),received_bytes=VALUES(received_bytes),import_note=VALUES(import_note),updated_at=VALUES(updated_at)`
 
 func (o sourceInfo) args(id int64, hash string, n int) []any {
 	return []any{o.Key, o.URL, id, hash, o.description, o.date, o.expected, n, o.note}
@@ -205,7 +207,7 @@ func browse(ctx context.Context, db *sql.DB, section string, page int) (object, 
 	for _, b := range result["items"].([]object) {
 		var id int
 		var note sql.NullString
-		err := db.QueryRowContext(ctx, "SELECT t.story,t.note FROM txt80_sources t JOIN stories s ON s.id=t.story WHERE source_id=?", b["key"]).Scan(&id, &note)
+		err := db.QueryRowContext(ctx, "SELECT c.story_id,COALESCE(c.import_note,'') FROM source_catalog c JOIN stories s ON s.id=c.story_id WHERE c.source_id=?", b["key"]).Scan(&id, &note)
 		if err == nil {
 			b["savedStory"] = id
 			b["needsReview"] = note.String != ""

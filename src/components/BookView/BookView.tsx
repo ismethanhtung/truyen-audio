@@ -36,6 +36,7 @@ const known: Record<string, string[]> = {
 };
 import { Topbar } from "../Topbar/Topbar";
 import type { PageProps } from "../../App";
+import "./book.css";
 export function BookView({ attributes, active }: PageProps) {
   const [id, setId] = useState(""),
     [query, search] = useState(""),
@@ -69,23 +70,8 @@ export function BookView({ attributes, active }: PageProps) {
     (_, i) => matches.slice(i * 96, i * 96 + 96),
   );
   return (
-    <html lang="vi" {...attributes}>
-      <head>
-        <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta
-          name="description"
-          content="Thông tin, giới thiệu và mục lục truyện trên Thong Thả."
-        />
-        <title>Chi tiết truyện · Thong Thả</title>
-        <link rel="stylesheet" href="/novel/book.css" />
-
-        <link rel="stylesheet" href="/shared/topbar.css" />
-
-        <script type="module" src="/assets/site.js" />
-      </head>
-      <body>
-        <a className="skip" href="#main">
+    <>
+      <a className="skip" href="#main">
           Đến nội dung
         </a>
         <Topbar page="library" active={active} />
@@ -293,7 +279,6 @@ export function BookView({ attributes, active }: PageProps) {
           )}
         </main>
         <footer>Thong Thả · Đọc và nghe truyện</footer>
-      </body>
-    </html>
+      </>
   );
 }

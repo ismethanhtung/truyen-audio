@@ -1,4 +1,4 @@
-package httpapi
+package main
 
 import (
 	"context"
@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -41,9 +40,9 @@ func proxyError(w http.ResponseWriter, r *http.Request, _ error) {
 }
 
 type Server struct {
-	DB     *sql.DB
-	Remote http.Handler
-	Assets map[string]string
+	DB      *sql.DB
+	Remote  http.Handler
+	DistDir string
 }
 
 var audioPath = regexp.MustCompile("^/api/audio/([0-9]+)$")
@@ -59,15 +58,7 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if !strings.HasPrefix(path, "/api/") && !strings.HasPrefix(path, "/test/chapters/") {
-		if file, ok := s.Assets[path]; ok && (r.Method == "GET" || r.Method == "HEAD") {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			if strings.HasSuffix(path, "/") {
-				r.URL.Path = path + "index"
-			}
-			http.ServeFile(w, r, file)
-			return
-		}
+	if !strings.HasPrefix(path, "/api/") {
 		s.view(w, r)
 		return
 	}
@@ -93,21 +84,6 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vi := r.URL.Query().Get("lang") == "vi"
-	if path == "/api/convert" {
-		seq := r.URL.Query().Get("chapter")
-		if !validID(seq) {
-			failure(w, 400, "Chương không hợp lệ")
-			return
-		}
-		path = "/api/books/2/" + seq
-		vi = true
-	}
-	if m := oldChapter.FindStringSubmatch(path); m != nil {
-		path = "/api/books/2/" + m[1]
-	}
-	if path == "/test/chapters/index.json" {
-		path = "/api/books/2"
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	var err error
@@ -145,14 +121,14 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case pagePath.MatchString(path):
-		var pages []map[string]any
-		pages, err = rows(ctx, s.DB, "SELECT * FROM pages WHERE id=?", pagePath.FindStringSubmatch(path)[1])
-		if err == nil && len(pages) == 0 {
+		var chapters []map[string]any
+		chapters, err = rows(ctx, s.DB, "SELECT * FROM chapters WHERE id=?", pagePath.FindStringSubmatch(path)[1])
+		if err == nil && len(chapters) == 0 {
 			jsonResponse(w, 404, struct{}{})
 			return
 		}
 		if err == nil {
-			result = pages[0]
+			result = chapters[0]
 		}
 	default:
 		http.NotFound(w, r)
@@ -173,14 +149,4 @@ func jsonResponse(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(value)
-}
-
-func ReadAssets(path string) (map[string]string, error) {
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	var files map[string]string
-	err = json.Unmarshal(b, &files)
-	return files, err
 }

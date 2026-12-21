@@ -5,7 +5,8 @@ import { BookTable, type Book } from "./BookTable";
 import { Editor } from "./Editor";
 import { useEffect, useRef, useState } from "react";
 import { post, request, type Job, errorMessage } from "./client";
-export function Studio({ css, script }: { css: string; script: string }) {
+import "./studio.css";
+export function Studio() {
   const [tab, setTab] = useState("importer"),
     [job, setJob] = useState<Job>(),
     [books, setBooks] = useState<Book[]>([]),
@@ -66,15 +67,8 @@ export function Studio({ css, script }: { css: string; script: string }) {
     }
   }
   return (
-    <html lang="vi">
-      <head>
-        <meta charSet="utf-8" />
-        <meta name="viewport" content="width=device-width,initial-scale=1" />
-        <title>Thư viện · Thong Thả Studio</title>
-        <style>{css}</style>
-      </head>
-      <body>
-        <StudioNav tab={tab} view={view} job={job} />
+    <>
+      <StudioNav tab={tab} view={view} job={job} />
         <main>
           <output id="message" role="status">
             {message}
@@ -156,8 +150,6 @@ export function Studio({ css, script }: { css: string; script: string }) {
             </button>
           </div>
         </dialog>
-        <script type="module">{script}</script>
-      </body>
-    </html>
+    </>
   );
 }

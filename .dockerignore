@@ -1,11 +1,9 @@
 *
 !package*.json
 !tsconfig.json
-!go.mod
-!go.sum
-!cmd/
-!internal/
+!vite.config.ts
+!index.html
+!backend/
 !src/
 !public/
 !dict/
-!scripts/

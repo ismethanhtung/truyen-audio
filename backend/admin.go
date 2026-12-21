@@ -1,4 +1,4 @@
-package httpapi
+package main
 
 import (
 	"bytes"
@@ -147,7 +147,7 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Mô tả cần có 1–15.000 ký tự.", 400)
 			return
 		}
-		res, e := db.ExecContext(ctx, "UPDATE book_metadata SET description=?,updated_at=? WHERE story=?", clean(in.Description, 15000), now(), in.ID)
+		res, e := db.ExecContext(ctx, "UPDATE stories SET description=?,updated_at=? WHERE id=?", clean(in.Description, 15000), now(), in.ID)
 		if e != nil {
 			respond(w, nil, e)
 			return
@@ -322,9 +322,7 @@ func insertBook(ctx context.Context, db *sql.DB, in *input, list []part, origin 
 		img = asset(in.Cover)
 	}
 	t := now()
-	exec("INSERT INTO imports(story,filename,encoding,source_hash,imported_at,total) VALUES(?,?,?,?,?,?)", id, clean(in.Filename, 512), in.Encoding, hash, t, len(list))
-	exec("INSERT INTO story_imports(story,cover_hash) VALUES(?,?)", id, img)
-	exec("INSERT INTO book_metadata VALUES(?,?,?,?,?,?,?,?,?,?)", id, clean(in.OriginalTitle, 300), clean(in.OriginalAuthor, 200), clean(in.Genre, 100), clean(in.Description, 15000), clean(in.Language, 24), clean(in.Status, 40), clean(in.Tags, 500), t, t)
+	exec("UPDATE stories SET original_title=?,original_author=?,genre=?,description=?,language=?,status=?,tags=?,cover_hash=?,created_at=?,updated_at=? WHERE id=?", clean(in.OriginalTitle, 300), clean(in.OriginalAuthor, 200), clean(in.Genre, 100), clean(in.Description, 15000), clean(in.Language, 24), clean(in.Status, 40), clean(in.Tags, 500), img, t, t, id)
 	for i, p := range list {
 		if e != nil {
 			break
@@ -337,7 +335,7 @@ func insertBook(ctx context.Context, db *sql.DB, in *input, list []part, origin 
 		encoder := json.NewEncoder(&b)
 		encoder.SetEscapeHTML(false)
 		encoder.Encode([]string{p.title, p.body})
-		exec("INSERT INTO pages(id,story,seq,title,body,kind,quality,source_hash,source_number,chars) VALUES(?,?,?,?,?,'Toàn văn','ok',?,?,?)", fmt.Sprintf("s%dc%d", id, i+1), id, i+1, p.title, p.body, digest(bytes.TrimSpace(b.Bytes())), num, utf8.RuneCountInString(p.body))
+		exec("INSERT INTO chapters(id,story_id,seq,title,body,kind,quality,source_hash,source_number,chars) VALUES(?,?,?,?,?,'Toàn văn','ok',?,?,?)", fmt.Sprintf("s%dc%d", id, i+1), id, i+1, p.title, p.body, digest(bytes.TrimSpace(b.Bytes())), num, utf8.RuneCountInString(p.body))
 	}
 	if origin != nil {
 		exec(originSQL, origin.args(id, hash, len(in.Source))...)

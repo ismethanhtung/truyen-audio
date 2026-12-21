@@ -1,4 +1,4 @@
-package httpapi
+package main
 
 import (
 	"context"
@@ -105,7 +105,7 @@ func (s Server) account(w http.ResponseWriter, r *http.Request) {
 	state := func(key string) {
 		out := object{"clientId": client, "items": []any{}}
 		if uid > 0 {
-			items, err := rows(ctx, db, `SELECT s.*,p.seq FROM shelf s LEFT JOIN pages p ON p.id=s.page AND p.published=1 WHERE s.user=? ORDER BY s.updated DESC`, uid)
+			items, err := rows(ctx, db, `SELECT s.*,c.seq FROM shelf s LEFT JOIN chapters c ON c.id=s.chapter_id AND c.published=1 WHERE s.user_id=? ORDER BY s.updated DESC`, uid)
 			if err != nil {
 				respond(w, nil, err)
 				return
@@ -119,7 +119,7 @@ func (s Server) account(w http.ResponseWriter, r *http.Request) {
 		jsonResponse(w, 200, out)
 	}
 	if action == "me" || action == "shelf" {
-		err := db.QueryRowContext(ctx, "SELECT users.id,email FROM sessions JOIN users ON users.id=sessions.user WHERE token=? AND expires>?", hash, now()).Scan(&uid, &email)
+		err := db.QueryRowContext(ctx, "SELECT users.id,email FROM sessions JOIN users ON users.id=sessions.user_id WHERE token=? AND expires>?", hash, now()).Scan(&uid, &email)
 		if err != nil && err != sql.ErrNoRows {
 			respond(w, nil, err)
 			return
@@ -244,7 +244,7 @@ func (s Server) account(w http.ResponseWriter, r *http.Request) {
 	key := secret(32)
 	_, err := db.ExecContext(ctx, "DELETE FROM sessions WHERE expires<=?", now())
 	if err == nil {
-		_, err = db.ExecContext(ctx, "INSERT INTO sessions(token,user,expires) VALUES(?,?,?)", digest([]byte(key)), uid, now()+7*86400000)
+		_, err = db.ExecContext(ctx, "INSERT INTO sessions(token,user_id,expires) VALUES(?,?,?)", digest([]byte(key)), uid, now()+7*86400000)
 	}
 	if err != nil {
 		respond(w, nil, err)
@@ -271,27 +271,27 @@ func updateShelf(ctx context.Context, db *sql.DB, user int, in credentials) erro
 		if err = tx.QueryRowContext(ctx, "SELECT id FROM stories WHERE id=?", in.Story).Scan(&id); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO shelf(user,story,saved,updated) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE saved=VALUES(saved),updated=VALUES(updated)`, user, in.Story, *in.Saved, t)
+		_, err = tx.ExecContext(ctx, `INSERT INTO shelf(user_id,story_id,saved,updated) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE saved=VALUES(saved),updated=VALUES(updated)`, user, in.Story, *in.Saved, t)
 	} else {
 		var audio sql.NullInt64
-		if err = tx.QueryRowContext(ctx, "SELECT active_audio FROM pages WHERE id=? AND story=? AND published=1 AND quality='ok'", in.Page, in.Story).Scan(&audio); err != nil {
+		if err = tx.QueryRowContext(ctx, "SELECT active_audio FROM chapters WHERE id=? AND story_id=? AND published=1 AND quality='ok'", in.Page, in.Story).Scan(&audio); err != nil {
 			return err
 		}
 		if !audio.Valid && in.Seconds > 0 {
 			return sql.ErrNoRows
 		}
 		var sec float64
-		err = tx.QueryRowContext(ctx, "SELECT seconds FROM reading_history WHERE user=? AND page=?", user, in.Page).Scan(&sec)
+		err = tx.QueryRowContext(ctx, "SELECT seconds FROM reading_history WHERE user_id=? AND chapter_id=?", user, in.Page).Scan(&sec)
 		fresh := err == sql.ErrNoRows
 		if err != nil && !fresh {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO reading_history(user,page,updated,paragraph,seconds) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE updated=VALUES(updated),paragraph=VALUES(paragraph),seconds=VALUES(seconds)`, user, in.Page, t, in.Paragraph, in.Seconds)
+		_, err = tx.ExecContext(ctx, `INSERT INTO reading_history(user_id,chapter_id,updated,paragraph,seconds) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE updated=VALUES(updated),paragraph=VALUES(paragraph),seconds=VALUES(seconds)`, user, in.Page, t, in.Paragraph, in.Seconds)
 		if err == nil {
-			_, err = tx.ExecContext(ctx, `INSERT INTO shelf(user,story,page,seconds,updated,paragraph) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE page=VALUES(page),seconds=VALUES(seconds),updated=VALUES(updated),paragraph=VALUES(paragraph)`, user, in.Story, in.Page, in.Seconds, t, in.Paragraph)
+			_, err = tx.ExecContext(ctx, `INSERT INTO shelf(user_id,story_id,chapter_id,seconds,updated,paragraph) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE chapter_id=VALUES(chapter_id),seconds=VALUES(seconds),updated=VALUES(updated),paragraph=VALUES(paragraph)`, user, in.Story, in.Page, in.Seconds, t, in.Paragraph)
 		}
 		if err == nil {
-			_, err = tx.ExecContext(ctx, `INSERT INTO book_stats(story,read_count,listens) VALUES(?,?,?) ON DUPLICATE KEY UPDATE read_count=read_count+VALUES(read_count),listens=listens+VALUES(listens)`, in.Story, fresh, in.Seconds > 0 && sec == 0)
+			_, err = tx.ExecContext(ctx, `UPDATE stories SET read_count=read_count+?,listens=listens+? WHERE id=?`, fresh, in.Seconds > 0 && sec == 0, in.Story)
 		}
 	}
 	if err != nil {

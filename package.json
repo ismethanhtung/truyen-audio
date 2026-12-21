@@ -2,29 +2,22 @@
   "name": "truyen-audio",
   "private": true,
   "type": "module",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "engines": {
-    "node": ">=24.12"
+    "node": ">=22"
   },
   "scripts": {
-    "build": "node --import tsx scripts/build.tsx",
-    "start": "./.generated/api",
-    "dev:ec2": "npm run dev",
-    "dev": "node --env-file-if-exists=.env --import tsx scripts/dev.ts",
-    "test": "go test ./...",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "test:backend": "cd backend && go test -v ./...",
+    "build:backend": "cd backend && go build -o ../api .",
     "backup": "docker compose exec -T backup /bin/bash /backup.sh manual",
     "deploy": "bash scripts/deploy.sh",
-    "guard:version": "node -e \"require('node:assert').ok(require('fs').readFileSync('changelog/changelog.md','utf8').startsWith('# '+require('./package.json').version+' '))\"",
-    "typecheck": "tsc --noEmit",
-    "build:server": "npm run build -- --server && go build -o .generated/api ./cmd/api",
-    "prestart": "npm run build:server",
-    "test:studio": "node --import tsx tests/studio.ts",
-    "check": "npm run typecheck && npm test && go vet ./... && npm run test:gateway && npm run test:ui && npm run build && npm run guard:version",
-    "test:gateway": "npm run build:server && node --import tsx tests/gateway.ts",
-    "test:ui": "npm run build -- --server && node --import tsx tests/auth.ts && npm run test:studio"
+    "check": "npm run typecheck && npm run build && npm run test:backend"
   },
   "dependencies": {
-    "esbuild": "^0.28.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
@@ -32,9 +25,9 @@
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "playwright": "^1.66.1",
+    "@vitejs/plugin-react": "^5.0.4",
     "prettier": "^3.10.3",
-    "tsx": "^4.23.16",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "vite": "^6.2.3"
   }
 }

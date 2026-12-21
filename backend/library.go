@@ -1,4 +1,4 @@
-package httpapi
+package main
 
 import (
 	"context"
@@ -87,15 +87,15 @@ func library(ctx context.Context, db *sql.DB, p url.Values) (object, error) {
 }
 func sourceBook(ctx context.Context, db *sql.DB, key string) (object, error) {
 	var id int
-	e := db.QueryRowContext(ctx, "SELECT s.id FROM txt80_sources t JOIN stories s ON s.id=t.story WHERE t.source_id=?", key).Scan(&id)
+	e := db.QueryRowContext(ctx, "SELECT story_id FROM source_catalog WHERE source_id=? AND story_id IS NOT NULL", key).Scan(&id)
 	if e == nil {
 		return object{"canonicalId": id}, nil
 	}
 	if e != sql.ErrNoRows {
 		return nil, e
 	}
-	row, e := first(ctx, db, `SELECT c.title,c.author,c.section,c.status,c.cover_url,c.source_url,COALESCE(d.state,'pending') descriptionState,d.description
- FROM studio_source_catalog c LEFT JOIN studio_source_synopses d USING(source_id) WHERE c.source_id=?`, key)
+	row, e := first(ctx, db, `SELECT title,author,section,status,cover_url,source_url,synopsis_state AS descriptionState,COALESCE(description,'') AS description
+ FROM source_catalog WHERE source_id=?`, key)
 	if e != nil {
 		return nil, e
 	}
@@ -123,7 +123,7 @@ func stored(ctx context.Context, db *sql.DB, in input) (object, error) {
 	var terms []string
 	var args []any
 	if in.WithoutContent {
-		terms = append(terms, "NOT EXISTS (SELECT 1 FROM txt80_sources t JOIN stories s ON s.id=t.story WHERE t.source_id=c.source_id COLLATE utf8mb4_0900_as_cs)")
+		terms = append(terms, "c.story_id IS NULL")
 	}
 	if in.Section != "all" && sections[in.Section] != "" {
 		terms = append(terms, "c.section=?")
@@ -146,7 +146,7 @@ func stored(ctx context.Context, db *sql.DB, in input) (object, error) {
 	}
 	clause := where(terms)
 	var n int
-	if e := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM studio_source_catalog c"+clause, args...).Scan(&n); e != nil {
+	if e := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM source_catalog c"+clause, args...).Scan(&n); e != nil {
 		return nil, e
 	}
 	page, pages := paginate(n, in.Page, limit)
@@ -154,8 +154,8 @@ func stored(ctx context.Context, db *sql.DB, in input) (object, error) {
 	if e != nil {
 		return nil, e
 	}
-	progress, _ := first(ctx, db, "SELECT * FROM studio_source_sync WHERE id=1")
-	syn, _ := first(ctx, db, `SELECT sync.state,sync.note,totals.checked,totals.saved FROM studio_synopsis_sync sync CROSS JOIN (SELECT COUNT(*) checked,COUNT(CASE WHEN state='saved' THEN 1 END) saved FROM studio_source_synopses) totals WHERE sync.id=1`)
-	items, e := rows(ctx, db, `SELECT c.*,s.id AS story FROM studio_source_catalog c LEFT JOIN txt80_sources t ON t.source_id=c.source_id COLLATE utf8mb4_0900_as_cs LEFT JOIN stories s ON s.id=t.story`+clause+" ORDER BY c.source_number DESC,c.source_id DESC LIMIT ? OFFSET ?", append(args, limit, (page-1)*limit)...)
+	progress, _ := first(ctx, db, "SELECT * FROM sync_jobs WHERE job_key='catalog'")
+	syn, _ := first(ctx, db, `SELECT sync.state,sync.note,totals.checked,totals.saved FROM sync_jobs sync CROSS JOIN (SELECT COUNT(CASE WHEN synopsis_state!='pending' THEN 1 END) checked,COUNT(CASE WHEN synopsis_state='saved' THEN 1 END) saved FROM source_catalog) totals WHERE sync.job_key='synopsis'`)
+	items, e := rows(ctx, db, `SELECT c.*,c.story_id AS story FROM source_catalog c`+clause+" ORDER BY c.source_number DESC,c.source_id DESC LIMIT ? OFFSET ?", append(args, limit, (page-1)*limit)...)
 	return object{"progress": progress, "counts": counts, "synopses": syn, "total": n, "page": page, "pages": pages, "limit": limit, "sections": sections, "items": items}, e
 }

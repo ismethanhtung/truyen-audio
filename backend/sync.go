@@ -1,4 +1,4 @@
-package httpapi
+package main
 
 import (
 	"context"
@@ -49,13 +49,12 @@ func Sync(ctx context.Context, db *sql.DB, mode string) error {
 }
 func syncSection(ctx context.Context, db *sql.DB, genre string) (err error) {
 	legacy := genre != "all"
-	table, where := "studio_source_sync", "id=1"
+	jobKey := "catalog"
 	if legacy {
-		table = "studio_legacy_catalog_sync"
-		where = "section='" + genre + "'"
-		_, err = db.ExecContext(ctx, "INSERT IGNORE INTO studio_legacy_catalog_sync(section) VALUES(?)", genre)
+		jobKey = "legacy:" + genre
+		_, err = db.ExecContext(ctx, "INSERT IGNORE INTO sync_jobs(job_key) VALUES(?)", jobKey)
 	} else {
-		_, err = db.ExecContext(ctx, "INSERT IGNORE INTO studio_source_sync(id) VALUES(1)")
+		_, err = db.ExecContext(ctx, "INSERT IGNORE INTO sync_jobs(job_key,next_page) VALUES('catalog',1)")
 	}
 	if err != nil {
 		return err
@@ -63,12 +62,12 @@ func syncSection(ctx context.Context, db *sql.DB, genre string) (err error) {
 	var page sql.NullInt64
 	var last int
 	var state string
-	err = db.QueryRowContext(ctx, "SELECT next_page,source_pages,state FROM "+table+" WHERE "+where).Scan(&page, &last, &state)
+	err = db.QueryRowContext(ctx, "SELECT next_page,source_pages,state FROM sync_jobs WHERE job_key=?", jobKey).Scan(&page, &last, &state)
 	if err != nil || state == "finished" {
 		return err
 	}
 	mark := func(state, note string) error {
-		_, e := db.Exec("UPDATE "+table+" SET state=?,note=?,updated_at=? WHERE "+where, state, note, now())
+		_, e := db.Exec("UPDATE sync_jobs SET state=?,note=?,updated_at=? WHERE job_key=?", state, note, now(), jobKey)
 		return e
 	}
 	if err = mark("running", ""); err != nil {
@@ -111,7 +110,7 @@ func syncSection(ctx context.Context, db *sql.DB, genre string) (err error) {
 		}
 		added := int64(0)
 		for _, b := range data["items"].([]object) {
-			query := "INSERT IGNORE INTO studio_source_catalog(source_id,source_number,section,title,original_title,author,original_author,status,source_status,cover_url,source_url,source_date,file_size,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+			query := "INSERT IGNORE INTO source_catalog(source_id,source_number,section,title,original_title,author,original_author,status,source_status,cover_url,source_url,source_date,file_size,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
 			if !legacy {
 				query += " ON DUPLICATE KEY UPDATE status=VALUES(status),source_status=VALUES(source_status),file_size=VALUES(file_size),cover_url=VALUES(cover_url),updated_at=VALUES(updated_at)"
 			}
@@ -125,10 +124,10 @@ func syncSection(ctx context.Context, db *sql.DB, genre string) (err error) {
 		}
 		if legacy {
 			current--
-			_, err = tx.ExecContext(ctx, "UPDATE studio_legacy_catalog_sync SET source_pages=?,next_page=?,inserted=inserted+?,updated_at=? WHERE section=?", last, current, added, now(), genre)
+			_, err = tx.ExecContext(ctx, "UPDATE sync_jobs SET source_pages=?,next_page=?,inserted=inserted+?,updated_at=? WHERE job_key=?", last, current, added, now(), jobKey)
 		} else {
 			current++
-			_, err = tx.ExecContext(ctx, "UPDATE studio_source_sync SET next_page=?,source_pages=?,source_total=?,updated_at=? WHERE id=1", current, last, data["total"], now())
+			_, err = tx.ExecContext(ctx, "UPDATE sync_jobs SET next_page=?,source_pages=?,source_total=?,updated_at=? WHERE job_key='catalog'", current, last, data["total"], now())
 		}
 		if err != nil {
 			tx.Rollback()
@@ -141,12 +140,12 @@ func syncSection(ctx context.Context, db *sql.DB, genre string) (err error) {
 	return mark("finished", "")
 }
 func syncDescriptions(ctx context.Context, db *sql.DB) (err error) {
-	_, err = db.ExecContext(ctx, "INSERT IGNORE INTO studio_synopsis_sync(id,state,updated_at) VALUES(1,'ready',0)")
+	_, err = db.ExecContext(ctx, "INSERT IGNORE INTO sync_jobs(job_key,state,updated_at) VALUES('synopsis','ready',0)")
 	if err != nil {
 		return err
 	}
 	mark := func(state, note string) error {
-		_, e := db.Exec("UPDATE studio_synopsis_sync SET state=?,note=?,updated_at=? WHERE id=1", state, note, now())
+		_, e := db.Exec("UPDATE sync_jobs SET state=?,note=?,updated_at=? WHERE job_key='synopsis'", state, note, now())
 		return e
 	}
 	defer func() {
@@ -160,7 +159,7 @@ func syncDescriptions(ctx context.Context, db *sql.DB) (err error) {
 	normalize := func(v string) string { return strings.ToLower(strings.Join(strings.Fields(norm.NFKC.String(v)), "")) }
 	for {
 		var ready string
-		if err = db.QueryRowContext(ctx, "SELECT state FROM studio_source_sync WHERE id=1").Scan(&ready); err != nil {
+		if err = db.QueryRowContext(ctx, "SELECT state FROM sync_jobs WHERE job_key='catalog'").Scan(&ready); err != nil {
 			return err
 		}
 		if ready == "paused" {
@@ -172,13 +171,13 @@ func syncDescriptions(ctx context.Context, db *sql.DB) (err error) {
 			}
 			continue
 		}
-		pending, e := rows(ctx, db, `SELECT c.source_id,c.source_url,c.original_title,c.original_author FROM studio_source_catalog c LEFT JOIN studio_source_synopses d USING(source_id) WHERE d.source_id IS NULL ORDER BY c.source_number DESC,c.source_id DESC LIMIT 60`)
+		pending, e := rows(ctx, db, `SELECT source_id,source_url,original_title,original_author FROM source_catalog WHERE synopsis_state='pending' ORDER BY source_number DESC,source_id DESC LIMIT 60`)
 		if e != nil {
 			return e
 		}
 		if len(pending) == 0 {
 			var n int
-			if err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM studio_legacy_catalog_sync WHERE section<>'priority' AND state IN ('ready','running')").Scan(&n); err != nil {
+			if err = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sync_jobs WHERE job_key LIKE 'legacy:%' AND state IN ('ready','running')").Scan(&n); err != nil {
 				return err
 			}
 			if n == 0 {
@@ -213,7 +212,7 @@ func syncDescriptions(ctx context.Context, db *sql.DB) (err error) {
 					state = "saved"
 				}
 			}
-			if _, err = db.ExecContext(ctx, "INSERT INTO studio_source_synopses(source_id,description,state,checked_at) VALUES(?,?,?,?)", b.Key, desc, state, now()); err != nil {
+			if _, err = db.ExecContext(ctx, "UPDATE source_catalog SET description=?,synopsis_state=?,synopsis_checked_at=? WHERE source_id=?", desc, state, now(), b.Key); err != nil {
 				return err
 			}
 		}

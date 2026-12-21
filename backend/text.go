@@ -1,4 +1,4 @@
-package httpapi
+package main
 
 import (
 	"bufio"
@@ -188,7 +188,7 @@ func titleVI(title string) string {
 }
 func translate(ctx context.Context, db *sql.DB, c object) (any, error) {
 	var title, body, engine, version string
-	err := db.QueryRowContext(ctx, `SELECT title,body,engine,version FROM translations WHERE page=? AND source_hash=? AND engine IN ('edited','ai','vietphrase') ORDER BY FIELD(engine,'edited','ai','vietphrase'),created_at DESC,version DESC LIMIT 1`, c["page"], c["source_hash"]).Scan(&title, &body, &engine, &version)
+	err := db.QueryRowContext(ctx, `SELECT title,body,engine,version FROM translations WHERE chapter_id=? AND source_hash=? AND engine IN ('edited','ai','vietphrase') ORDER BY FIELD(engine,'edited','ai','vietphrase'),created_at DESC,version DESC LIMIT 1`, c["page"], c["source_hash"]).Scan(&title, &body, &engine, &version)
 	if err == sql.ErrNoRows {
 		words, e := dictionary()
 		if e != nil {

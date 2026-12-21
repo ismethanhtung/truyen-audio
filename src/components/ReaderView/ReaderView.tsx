@@ -2,6 +2,7 @@ import { TranslationAudit } from "./TranslationAudit";
 import { base, chapterLabel } from "../../lib/api";
 import { useReader } from "./useReader";
 import type { PageProps } from "../../App";
+import "./reader.css";
 export function ReaderView({ attributes, active }: PageProps) {
   const {
     story,
@@ -29,20 +30,8 @@ export function ReaderView({ attributes, active }: PageProps) {
     report,
   } = useReader();
   return (
-    <html lang="vi" {...attributes}>
-      <head>
-        <meta charSet="utf-8" />
-        <meta
-          name="viewport"
-          content="width=device-width,initial-scale=1,viewport-fit=cover"
-        />
-        <title>Đọc truyện · Thong Thả</title>
-        <link rel="stylesheet" href="/novel/reader.css" />
-
-        <script type="module" src="/assets/site.js" />
-      </head>
-      <body>
-        <a className="skip" href="#reader">
+    <>
+      <a className="skip" href="#reader">
           Đến nội dung chương
         </a>
         <header className="reader-nav">
@@ -382,7 +371,6 @@ export function ReaderView({ attributes, active }: PageProps) {
         >
           {message}
         </div>
-      </body>
-    </html>
+      </>
   );
 }

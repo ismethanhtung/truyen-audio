@@ -1,0 +1,170 @@
+CREATE TABLE IF NOT EXISTS assets (
+  hash CHAR(64) PRIMARY KEY,
+  size BIGINT NOT NULL,
+  packed LONGBLOB NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS stories (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  title VARCHAR(255) NOT NULL,
+  author VARCHAR(200) NOT NULL,
+  original_title TEXT,
+  original_author TEXT,
+  genre VARCHAR(100),
+  description TEXT,
+  language VARCHAR(24),
+  status VARCHAR(40),
+  tags TEXT,
+  cover LONGBLOB,
+  cover_hash CHAR(64),
+  read_count INT NOT NULL DEFAULT 0,
+  listens INT NOT NULL DEFAULT 0,
+  created_at BIGINT,
+  updated_at BIGINT,
+  UNIQUE KEY uq_story_title_author (title, author),
+  FOREIGN KEY (cover_hash) REFERENCES assets(hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS chapters (
+  id VARCHAR(96) PRIMARY KEY,
+  story_id INT NOT NULL,
+  seq INT NOT NULL,
+  title TEXT,
+  body LONGTEXT,
+  source TEXT,
+  kind VARCHAR(128),
+  published TINYINT NOT NULL DEFAULT 1,
+  quality VARCHAR(32) NOT NULL DEFAULT 'ok',
+  source_hash CHAR(64),
+  source_number VARCHAR(255),
+  chars INT,
+  active_audio INT,
+  UNIQUE KEY uq_published_order (story_id, (IF(published = 1, seq, NULL))),
+  KEY idx_chapter_order (story_id, published, seq),
+  FOREIGN KEY (story_id) REFERENCES stories(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS chapter_audio (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  chapter_id VARCHAR(96) NOT NULL,
+  voice VARCHAR(160) NOT NULL,
+  asset CHAR(64) NOT NULL,
+  mime VARCHAR(100) NOT NULL,
+  source_hash CHAR(64) NOT NULL,
+  created_at BIGINT NOT NULL,
+  UNIQUE KEY uq_chapter_voice_source (chapter_id, voice, source_hash),
+  FOREIGN KEY (chapter_id) REFERENCES chapters(id),
+  FOREIGN KEY (asset) REFERENCES assets(hash)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS translations (
+  chapter_id VARCHAR(96) NOT NULL,
+  source_hash CHAR(64) NOT NULL,
+  engine VARCHAR(32) NOT NULL,
+  version CHAR(64) NOT NULL,
+  title TEXT NOT NULL,
+  body LONGTEXT NOT NULL,
+  created_at BIGINT NOT NULL,
+  PRIMARY KEY (chapter_id, source_hash, engine, version),
+  FOREIGN KEY (chapter_id) REFERENCES chapters(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS users (
+  id INT PRIMARY KEY AUTO_INCREMENT,
+  email VARCHAR(254) UNIQUE NOT NULL,
+  hash VARCHAR(256),
+  google VARCHAR(255) UNIQUE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token CHAR(64) PRIMARY KEY,
+  user_id INT NOT NULL,
+  expires BIGINT NOT NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS shelf (
+  user_id INT NOT NULL,
+  story_id INT NOT NULL,
+  saved TINYINT NOT NULL DEFAULT 0,
+  chapter_id VARCHAR(96),
+  seconds DOUBLE NOT NULL DEFAULT 0,
+  paragraph INT NOT NULL DEFAULT 0,
+  updated BIGINT,
+  PRIMARY KEY (user_id, story_id),
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  FOREIGN KEY (story_id) REFERENCES stories(id),
+  FOREIGN KEY (chapter_id) REFERENCES chapters(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS reading_history (
+  user_id INT NOT NULL,
+  chapter_id VARCHAR(96) NOT NULL,
+  updated BIGINT NOT NULL,
+  paragraph INT NOT NULL DEFAULT 0,
+  seconds DOUBLE NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, chapter_id),
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  FOREIGN KEY (chapter_id) REFERENCES chapters(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS source_catalog (
+  source_id VARCHAR(16) NOT NULL PRIMARY KEY,
+  source_number BIGINT UNSIGNED NOT NULL,
+  section VARCHAR(24) NOT NULL,
+  title VARCHAR(750) NOT NULL,
+  original_title VARCHAR(250) NOT NULL,
+  author VARCHAR(480) NOT NULL,
+  original_author VARCHAR(160) NOT NULL,
+  status VARCHAR(80) NOT NULL,
+  source_status VARCHAR(80) NOT NULL,
+  cover_url VARCHAR(1200) NOT NULL,
+  source_url VARCHAR(300) NOT NULL,
+  source_date VARCHAR(10) NOT NULL,
+  file_size VARCHAR(32) NOT NULL,
+  description TEXT,
+  synopsis_state ENUM('pending', 'saved', 'missing', 'gone') NOT NULL DEFAULT 'pending',
+  synopsis_checked_at BIGINT NOT NULL DEFAULT 0,
+  story_id INT NULL,
+  content_hash CHAR(64) NULL,
+  original_description TEXT NULL,
+  expected_bytes BIGINT NULL,
+  received_bytes BIGINT NULL,
+  import_note TEXT NULL,
+  updated_at BIGINT NOT NULL,
+  KEY by_number (source_number, source_id),
+  KEY by_section (section, source_number, source_id),
+  KEY by_story (story_id),
+  KEY by_synopsis (synopsis_state, source_number),
+  FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS sync_jobs (
+  job_key VARCHAR(48) NOT NULL PRIMARY KEY,
+  next_page INT NULL,
+  source_pages INT NOT NULL DEFAULT 0,
+  source_total INT NOT NULL DEFAULT 0,
+  inserted INT NOT NULL DEFAULT 0,
+  state VARCHAR(20) NOT NULL DEFAULT 'ready',
+  note VARCHAR(300) NOT NULL DEFAULT '',
+  updated_at BIGINT NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS import_runs (
+  run_id BIGINT PRIMARY KEY,
+  snapshot MEDIUMTEXT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS import_items (
+  run_id BIGINT NOT NULL,
+  source_id VARCHAR(64) NOT NULL,
+  url TEXT,
+  title TEXT,
+  story_id INT,
+  outcome VARCHAR(16),
+  chapters INT,
+  received BIGINT,
+  note TEXT,
+  updated BIGINT,
+  PRIMARY KEY (run_id, source_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
