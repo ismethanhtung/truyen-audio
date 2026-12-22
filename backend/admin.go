@@ -141,6 +141,15 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	case "sources/crawl/stop":
 		res, e := stopProviderCrawl(db, in.Section)
 		result, err = res, e
+	case "sources/embed":
+		res, e := EmbedURL(ctx, db, in.Links)
+		result, err = res, e
+	case "sources/migrate":
+		res, e := migrateToMultiSource(ctx, db)
+		result, err = res, e
+	case "sources/health-check":
+		res, e := CheckSourcesHealth(ctx, db, int64(in.ID))
+		result, err = res, e
 	case "translation/audit":
 		res, e := auditTranslation(ctx, db)
 		result, err = res, e
@@ -766,6 +775,20 @@ func listSources(ctx context.Context, db *sql.DB) ([]object, error) {
 	for _, r := range grouped {
 		byProvider[str(r["source_provider"])] = r
 	}
+
+	// Also aggregate Tier-0/1/2 stats from novel_sources + source_chapters
+	nsGrouped, _ := rows(ctx, db, `SELECT provider,
+		COUNT(*) AS mirrors_count,
+		COUNT(CASE WHEN health='active' THEN 1 END) AS active_mirrors,
+		COUNT(CASE WHEN health IN ('dead','blocked','mismatch') THEN 1 END) AS dead_mirrors,
+		COALESCE(SUM(chapter_count), 0) AS total_chapters,
+		MAX(updated_at) AS last_updated
+		FROM novel_sources GROUP BY provider`)
+	nsByProvider := map[string]map[string]any{}
+	for _, r := range nsGrouped {
+		nsByProvider[str(r["provider"])] = r
+	}
+
 	catJob, _ := first(ctx, db, "SELECT state, source_pages, updated_at, note FROM sync_jobs WHERE job_key='catalog'")
 	synJob, _ := first(ctx, db, "SELECT state, note FROM sync_jobs WHERE job_key='synopsis'")
 	covJob, _ := first(ctx, db, "SELECT state, inserted, note FROM sync_jobs WHERE job_key='covers'")
@@ -773,17 +796,24 @@ func listSources(ctx context.Context, db *sql.DB) ([]object, error) {
 	out := make([]object, 0, len(providerRegistry))
 	for _, p := range providerRegistry {
 		st := byProvider[p.ID]
+		ns := nsByProvider[p.ID]
 		item := object{
-			"id":             p.ID,
-			"name":           p.Name,
-			"host":           p.Host,
-			"kind":           p.Kind,
-			"note":           p.Note,
-			"enabled":        p.Enabled,
-			"catalog_count":  0,
-			"imported_count": 0,
-			"synopses_count": 0,
-			"clean_covers":   0,
+			"id":              p.ID,
+			"name":            p.Name,
+			"host":            p.Host,
+			"kind":            p.Kind,
+			"note":            p.Note,
+			"enabled":         p.Enabled,
+			"pull_supported":  p.PullSupported,
+			"crawl_supported": p.CrawlSupported,
+			"default_health":  p.DefaultHealth,
+			"catalog_count":   0,
+			"imported_count":  0,
+			"synopses_count":  0,
+			"clean_covers":    0,
+			"mirrors_count":   0,
+			"active_mirrors":  0,
+			"dead_mirrors":    0,
 		}
 		if st != nil {
 			item["catalog_count"] = st["catalog_count"]
@@ -792,11 +822,20 @@ func listSources(ctx context.Context, db *sql.DB) ([]object, error) {
 			item["clean_covers"] = st["clean_covers"]
 			item["last_updated"] = st["last_updated"]
 		}
+		if ns != nil {
+			item["mirrors_count"] = ns["mirrors_count"]
+			item["active_mirrors"] = ns["active_mirrors"]
+			item["dead_mirrors"] = ns["dead_mirrors"]
+			if st == nil {
+				item["catalog_count"] = ns["mirrors_count"]
+				item["last_updated"] = ns["last_updated"]
+			}
+		}
 		if p.ID == "txt80" {
 			item["catalog_job"] = catJob
 			item["synopsis_job"] = synJob
 			item["covers_job"] = covJob
-		} else if p.Enabled {
+		} else if p.CrawlSupported {
 			cj, _ := first(ctx, db, "SELECT state, next_page, inserted, note FROM sync_jobs WHERE job_key=?", "crawl:"+p.ID)
 			providerCrawls.Lock()
 			_, liveRunning := providerCrawls.cancels[p.ID]

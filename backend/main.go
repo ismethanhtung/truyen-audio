@@ -80,6 +80,7 @@ func run() error {
 	health := flag.Bool("health", false, "probe local API")
 	syncMode := flag.String("sync", "", "catalog, legacy, synopsis, covers or backfill")
 	migrateR2 := flag.Bool("migrate-r2", false, "move existing MySQL chapter bodies to Cloudflare R2")
+	migrateMulti := flag.Bool("migrate-multisource", false, "create & populate 3-tier novels/novel_sources/source_chapters tables + seed Kiếm Lai")
 	dev := flag.Bool("dev", false, "use the remote API on loopback")
 	flag.Parse()
 	r2 = initR2FromEnv()
@@ -124,7 +125,17 @@ func run() error {
 		}
 		defer db.Close()
 		app.DB = db
+		if serr := ensureMultiSourceSchema(ctx, db); serr != nil {
+			log.Printf("ensureMultiSourceSchema warning: %v", serr)
+		}
 		loadDictOverrides(ctx, db)
+		if *migrateMulti {
+			res, merr := migrateToMultiSource(ctx, db)
+			if merr == nil {
+				log.Printf("Multi-source migration done: %v", res["message"])
+			}
+			return merr
+		}
 		if *migrateR2 {
 			ch, bundles, err := migrateChaptersToR2(ctx, db, r2)
 			if err == nil {

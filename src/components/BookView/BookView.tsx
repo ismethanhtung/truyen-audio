@@ -44,18 +44,32 @@ import type { PageProps } from "../../App";
 import "./book.css";
 export function BookView({ attributes, active }: PageProps) {
   const [id, setId] = useState(""),
+    [sourceId, setSourceId] = useState<number>(0),
+    [refreshTick, setRefreshTick] = useState(0),
     [query, search] = useState(""),
     [reverse, sort] = useState(false),
     [copied, copy] = useState(false),
     [shelfBusy, setShelfBusy] = useState(false),
     [shelfMsg, setShelfMsg] = useState("");
-  useEffect(() => setId(location.pathname.split("/")[2]), []);
+  useEffect(() => {
+    setId(location.pathname.split("/")[2]);
+    const s = Number(new URLSearchParams(location.search).get("source") || 0);
+    if (s > 0) setSourceId(s);
+  }, []);
   const isNumeric = /^\d+$/.test(id);
-  const { data: b, error } = useData<Book>(
-    id && !demo
-      ? base + (isNumeric ? "/api/books/" : "/api/library/") + id
-      : "",
-  );
+  const bookUrl = (() => {
+    if (!id || demo) return "";
+    if (!isNumeric) return base + "/api/library/" + id;
+    const qs = new URLSearchParams();
+    if (sourceId > 0) qs.set("source", String(sourceId));
+    if (refreshTick > 0) {
+      qs.set("refresh", "1");
+      qs.set("t", String(refreshTick));
+    }
+    const qStr = qs.toString();
+    return base + "/api/books/" + id + (qStr ? "?" + qStr : "");
+  })();
+  const { data: b, error } = useData<Book>(bookUrl);
   const { data: related = [] } = useData<Book[]>(
     isNumeric && !demo ? base + "/api/books/" + id + "/related" : "",
   );
@@ -65,6 +79,31 @@ export function BookView({ attributes, active }: PageProps) {
     ? positions.find((p) => p.story === numericId)
     : undefined;
   const isSaved = !!pos?.saved;
+
+  function selectSource(sid: number) {
+    setSourceId(sid);
+    setRefreshTick(0);
+    const u = new URL(location.href);
+    u.searchParams.set("source", String(sid));
+    history.replaceState(null, "", u.pathname + u.search);
+  }
+
+  const activeSid = sourceId || b?.activeSourceId || 0;
+  const sources = b?.sources || [];
+  const healthBadge = (h: string) => {
+    switch (h) {
+      case "vip_only":
+        return "VIP";
+      case "blocked":
+        return "Chặn bot";
+      case "dead":
+        return "Nguồn chết";
+      case "mismatch":
+        return "Sai ID";
+      default:
+        return "";
+    }
+  };
 
   async function toggleShelf() {
     if (!numericId || shelfBusy) return;
@@ -87,7 +126,8 @@ export function BookView({ attributes, active }: PageProps) {
   }, [b]);
   const chapters = b?.chapters || [],
     last = chapters.at(-1);
-  const href = (seq: number) => "/truyen/" + id + "/chuong/" + seq;
+  const href = (seq: number) =>
+    "/truyen/" + id + "/chuong/" + seq + (activeSid ? "?source=" + activeSid : "");
   const number = /^\d+$/.test(query);
   let matches = chapters.filter((c) =>
     number
@@ -133,7 +173,7 @@ export function BookView({ attributes, active }: PageProps) {
                   <div className="hero-grid">
                     <div className="cover" id="book-cover" aria-hidden="true">
                       {cover(b) ? (
-                        <img src={cover(b)} alt="" />
+                        <img src={cover(b)} alt="" referrerPolicy="no-referrer" />
                       ) : (
                         <span>{b.title?.[0]}</span>
                       )}
@@ -182,7 +222,9 @@ export function BookView({ attributes, active }: PageProps) {
                           href={
                             pos?.seq
                               ? href(pos.seq) +
-                                (pos.paragraph ? "?p=" + pos.paragraph : "")
+                                (pos.paragraph
+                                  ? (activeSid ? "&p=" : "?p=") + pos.paragraph
+                                  : "")
                               : href(chapters[0]?.id || 1)
                           }
                         >
@@ -258,6 +300,64 @@ export function BookView({ attributes, active }: PageProps) {
                 </div>
               </section>
               <div className="wrap content">
+                {sources.length > 0 && (
+                  <section className="sources-strip" aria-labelledby="sources-heading">
+                    <div className="sources-head">
+                      <h2 id="sources-heading">
+                        Nguồn truyện{" "}
+                        <span className="sources-count">{sources.length} nguồn</span>
+                      </h2>
+                      {b.originalTitle && (
+                        <span className="orig-title-tag" title="Tên gốc chữ Hán dùng để gom nhóm tự động">
+                          Gốc: {b.originalTitle}
+                        </span>
+                      )}
+                    </div>
+                    <div className="sources-pills" role="list">
+                      {sources.map((s) => {
+                        const isCur = s.id === activeSid;
+                        const badge = healthBadge(s.health);
+                        return (
+                          <button
+                            key={s.id}
+                            type="button"
+                            className={
+                              "source-pill is-" +
+                              s.health +
+                              (isCur ? " is-selected" : "")
+                            }
+                            aria-pressed={isCur}
+                            title={s.healthNote || s.sourceUrl}
+                            onClick={() => selectSource(s.id)}
+                          >
+                            <span className="source-dot" aria-hidden="true" />
+                            <span className="source-name">{s.name}</span>
+                            {s.chapterCount > 0 && (
+                              <span className="source-ch">({format(s.chapterCount)})</span>
+                            )}
+                            {badge && <span className="source-badge">{badge}</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {b.activeSource &&
+                      (b.activeSource.health !== "active" ||
+                        b.activeSource.tocError ||
+                        b.activeSource.healthNote) && (
+                        <p
+                          className={
+                            "source-status-note is-" +
+                            (b.activeSource.tocError ? "dead" : b.activeSource.health)
+                          }
+                        >
+                          <strong>{b.activeSource.name}:</strong>{" "}
+                          {b.activeSource.tocError || b.activeSource.healthNote}
+                          {b.activeSource.health !== "active" &&
+                            " · Bạn hãy chọn một nguồn màu xanh (như PTWXZ, Qimao, TXT80) để đọc miễn phí."}
+                        </p>
+                      )}
+                  </section>
+                )}
                 <section
                   className="synopsis"
                   aria-labelledby="synopsis-heading"
@@ -281,23 +381,38 @@ export function BookView({ attributes, active }: PageProps) {
                     <div
                       className="toc-tools"
                       id="toc-tools"
-                      hidden={chapters.length < 2}
                     >
-                      <input
-                        type="search"
-                        id="chapter-search"
-                        onChange={(e) => search(e.target.value.trim())}
-                        placeholder="Tìm số hoặc tên chương"
-                        aria-label="Tìm số hoặc tên chương"
-                      />
-                      <button
-                        type="button"
-                        id="reverse"
-                        aria-pressed={reverse}
-                        onClick={() => sort(!reverse)}
-                      >
-                        {reverse ? "Thứ tự ↓" : "Thứ tự ↑"}
-                      </button>
+                      {b.activeSource &&
+                        (b.activeSource.health === "active" ||
+                          b.activeSource.health === "vip_only") && (
+                          <button
+                            type="button"
+                            id="refresh-toc"
+                            title="Kiểm tra và tải lại chương mới nhất từ nguồn"
+                            onClick={() => setRefreshTick((n) => n + 1)}
+                          >
+                            ↻ Làm mới mục lục
+                          </button>
+                        )}
+                      {chapters.length >= 2 && (
+                        <>
+                          <input
+                            type="search"
+                            id="chapter-search"
+                            onChange={(e) => search(e.target.value.trim())}
+                            placeholder="Tìm số hoặc tên chương"
+                            aria-label="Tìm số hoặc tên chương"
+                          />
+                          <button
+                            type="button"
+                            id="reverse"
+                            aria-pressed={reverse}
+                            onClick={() => sort(!reverse)}
+                          >
+                            {reverse ? "Thứ tự ↓" : "Thứ tự ↑"}
+                          </button>
+                        </>
+                      )}
                     </div>
                   </div>
                   <div id="chapter-groups">
@@ -348,7 +463,7 @@ export function BookView({ attributes, active }: PageProps) {
                         <a key={rb.id} href={"/truyen/" + rb.id} className="related-card">
                           <div className="related-cover">
                             {cover(rb) ? (
-                              <img src={cover(rb)} alt="" loading="lazy" />
+                              <img src={cover(rb)} alt="" loading="lazy" referrerPolicy="no-referrer" />
                             ) : (
                               <span>{rb.title?.[0]}</span>
                             )}

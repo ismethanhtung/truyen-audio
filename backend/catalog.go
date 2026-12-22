@@ -108,8 +108,31 @@ func stories(ctx context.Context, db *sql.DB) ([]story, error) {
 }
 
 func cover(ctx context.Context, db *sql.DB, w http.ResponseWriter, id string) error {
+	// 1. Prefer clean HD CDN cover_url from novels (proxied with 7-day Cloudflare Edge Cache -> 0 MB EC2 storage)
+	var coverURL string
+	var legacyID sql.NullInt64
+	if db.QueryRowContext(ctx, "SELECT COALESCE(cover_url,''), legacy_story_id FROM novels WHERE id=?", id).Scan(&coverURL, &legacyID) == nil && coverURL != "" {
+		if safe := safeURL(coverURL, "cover"); safe != "" {
+			if raw, code, err := httpGetBytes(ctx, safe, ""); err == nil && code == 200 && len(raw) > 200 {
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				mime := http.DetectContentType(raw)
+				if !strings.HasPrefix(mime, "image/") {
+					mime = "image/jpeg"
+				}
+				w.Header().Set("Content-Type", mime)
+				w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
+				w.Write(raw)
+				return nil
+			}
+		}
+	}
+	// 2. Fallback to legacy local blob in stories/assets
+	lookupID := id
+	if legacyID.Valid && legacyID.Int64 > 0 {
+		lookupID = strconv.FormatInt(legacyID.Int64, 10)
+	}
 	var img []byte
-	err := db.QueryRowContext(ctx, "SELECT COALESCE(a.packed,s.cover) FROM stories s LEFT JOIN assets a ON s.cover_hash=a.hash WHERE s.id=?", id).Scan(&img)
+	err := db.QueryRowContext(ctx, "SELECT COALESCE(a.packed,s.cover) FROM stories s LEFT JOIN assets a ON s.cover_hash=a.hash WHERE s.id=?", lookupID).Scan(&img)
 	if err != nil {
 		return err
 	}

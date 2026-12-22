@@ -16,6 +16,7 @@ export type ReaderFont = "sans" | "serif";
 export function useReader() {
   const [story, setStory] = useState(0),
     [seq, select] = useState(0),
+    [sourceId, setSourceId] = useState(0),
     [vi, setVi] = useState(true),
     [inspect, setInspect] = useState(false),
     [rev, bumpRev] = useState(0);
@@ -30,17 +31,23 @@ export function useReader() {
   const { items, set, ready, signed, error } = usePositions();
   const item = items.find((x) => x.story === story);
   const path = story ? base + "/api/books/" + story : "";
-  const { data: book } = useData<Book>(path);
-  const { data: chapter, error: loadError } = useData<Chapter>(
-    path && seq
-      ? path +
-          "/" +
-          seq +
-          (vi
-            ? "?lang=vi" + (inspect ? "&tokens=1&v=" + rev : "")
-            : "")
-      : "",
-  );
+  const bookUrl = path ? path + (sourceId ? "?source=" + sourceId : "") : "";
+  const { data: book } = useData<Book>(bookUrl);
+  const chUrl = (() => {
+    if (!path || !seq) return "";
+    const qs = new URLSearchParams();
+    if (sourceId) qs.set("source", String(sourceId));
+    if (vi) {
+      qs.set("lang", "vi");
+      if (inspect) {
+        qs.set("tokens", "1");
+        qs.set("v", String(rev));
+      }
+    }
+    const qStr = qs.toString();
+    return path + "/" + seq + (qStr ? "?" + qStr : "");
+  })();
+  const { data: chapter, error: loadError } = useData<Chapter>(chUrl);
   const chapters = book?.chapters || [];
   const index = chapters.findIndex((c) => c.id === seq);
   const dialog = (name: string) =>
@@ -48,8 +55,12 @@ export function useReader() {
   function go(next: number, lang = vi) {
     if (!next) return;
     dialog("toc")?.close();
+    const qs = new URLSearchParams();
+    if (sourceId) qs.set("source", String(sourceId));
+    if (!lang) qs.set("lang", "zh");
+    const qStr = qs.toString();
     const dest =
-      "/truyen/" + story + "/chuong/" + next + (lang ? "" : "?lang=zh");
+      "/truyen/" + story + "/chuong/" + next + (qStr ? "?" + qStr : "");
     history.replaceState(null, "", dest);
     link(location.href);
     select(next);
@@ -64,7 +75,10 @@ export function useReader() {
     const paths = location.pathname.split("/");
     setStory(Number(paths[2]));
     select(Number(paths[4]));
-    setVi(new URLSearchParams(location.search).get("lang") !== "zh");
+    const sp = new URLSearchParams(location.search);
+    const sid = Number(sp.get("source") || 0);
+    if (sid > 0) setSourceId(sid);
+    setVi(sp.get("lang") !== "zh");
     const savedTheme = localStorage.getItem("thongtha-reader-theme");
     if (savedTheme === "dark" || savedTheme === "sepia" || savedTheme === "light") {
       setMode(savedTheme);
@@ -186,6 +200,7 @@ export function useReader() {
   return {
     story,
     seq,
+    sourceId,
     go,
     vi,
     inspect,

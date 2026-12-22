@@ -4,11 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -82,6 +84,38 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("CDN-Cache-Control", "no-store")
 		s.account(w, r)
 		return
+	case "/api/embed":
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("CDN-Cache-Control", "no-store")
+		if r.Method != "POST" {
+			w.WriteHeader(405)
+			return
+		}
+		if !allowed(r, "embed", 30, time.Minute) {
+			failure(w, 429, "Bạn đang nhúng hơi nhanh, vui lòng thử lại sau một phút.")
+			return
+		}
+		var body struct {
+			URL string `json:"url"`
+		}
+		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil || strings.TrimSpace(body.URL) == "" {
+			failure(w, 400, "Vui lòng dán đường link truyện hợp lệ.")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+		defer cancel()
+		res, err := EmbedURL(ctx, s.DB, body.URL)
+		if err != nil {
+			var v validation
+			if errors.As(err, &v) {
+				failure(w, 400, string(v))
+				return
+			}
+			failure(w, 502, err.Error())
+			return
+		}
+		jsonResponse(w, 200, res)
+		return
 	}
 	if r.Method != "GET" && r.Method != "HEAD" {
 		w.WriteHeader(405)
@@ -107,7 +141,10 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		result, err = stories(ctx, s.DB)
 	case path == "/api/books":
 		setEdgeCache(w, 60, 300, 600)
-		result, err = rows(ctx, s.DB, booksQuery)
+		result, err = ListFeaturedBooks(ctx, s.DB)
+		if err != nil {
+			result, err = rows(ctx, s.DB, booksQuery)
+		}
 	case path == "/api/dict/lookup":
 		w.Header().Set("Cache-Control", "no-store")
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -120,19 +157,52 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			setEdgeCache(w, 300, 3600, 86400)
 		}
-		result, err = book(ctx, s.DB, path, vi, withTokens)
+		m := chapterPath.FindStringSubmatch(path)
+		nid, _ := strconv.ParseInt(m[1], 10, 64)
+		sq, _ := strconv.Atoi(m[2])
+		prefSrc, _ := strconv.ParseInt(r.URL.Query().Get("source"), 10, 64)
+		result, err = GetNovelChapter(ctx, s.DB, nid, sq, prefSrc, vi, withTokens)
+		if err == sql.ErrNoRows {
+			result, err = book(ctx, s.DB, path, vi, withTokens)
+		}
 	case relatedPath.MatchString(path):
 		setEdgeCache(w, 120, 600, 1800)
-		result, err = relatedBooks(ctx, s.DB, relatedPath.FindStringSubmatch(path)[1])
+		nid, _ := strconv.ParseInt(relatedPath.FindStringSubmatch(path)[1], 10, 64)
+		result, err = RelatedNovels(ctx, s.DB, nid)
+		if err != nil {
+			result, err = relatedBooks(ctx, s.DB, relatedPath.FindStringSubmatch(path)[1])
+		}
 	case bookPath.MatchString(path):
-		setEdgeCache(w, 60, 300, 600)
-		result, err = book(ctx, s.DB, path, vi, false)
+		forceRefresh := r.URL.Query().Get("refresh") == "1"
+		if forceRefresh {
+			w.Header().Set("Cache-Control", "no-store")
+		} else {
+			setEdgeCache(w, 60, 300, 600)
+		}
+		nid, _ := strconv.ParseInt(bookPath.FindStringSubmatch(path)[1], 10, 64)
+		prefSrc, _ := strconv.ParseInt(r.URL.Query().Get("source"), 10, 64)
+		result, err = GetNovelDetail(ctx, s.DB, nid, prefSrc, forceRefresh)
+		if err == sql.ErrNoRows {
+			result, err = book(ctx, s.DB, path, vi, false)
+		}
 	case path == "/api/library", sourcePath.MatchString(path):
 		setEdgeCache(w, 30, 120, 300)
 		if path == "/api/library" {
-			result, err = library(ctx, s.DB, r.URL.Query())
+			result, err = ListUnifiedLibrary(ctx, s.DB, r.URL.Query())
+			if err != nil {
+				result, err = library(ctx, s.DB, r.URL.Query())
+			}
 		} else {
-			result, err = sourceBook(ctx, s.DB, strings.TrimPrefix(path, "/api/library/"))
+			key := strings.TrimPrefix(path, "/api/library/")
+			var canonicalNovelID int64
+			if qerr := s.DB.QueryRowContext(ctx, `
+				SELECT ns.novel_id FROM novel_sources ns
+				WHERE ns.external_id=? OR CONCAT(ns.provider,'_',ns.external_id)=?
+				LIMIT 1`, key, key).Scan(&canonicalNovelID); qerr == nil && canonicalNovelID > 0 {
+				result = object{"canonicalId": canonicalNovelID}
+			} else {
+				result, err = sourceBook(ctx, s.DB, key)
+			}
 		}
 	case audioPath.MatchString(path):
 		setEdgeCache(w, 86400, 604800, 86400)

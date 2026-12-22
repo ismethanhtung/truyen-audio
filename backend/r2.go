@@ -32,11 +32,16 @@ type r2Client struct {
 	mu    sync.RWMutex
 	cache map[string]map[int]string
 	order []string
+
+	lazyMu    sync.RWMutex
+	lazyCache map[string]string
+	lazyOrder []string
 }
 
 const (
-	r2BundleSize = 100
-	r2CacheMax   = 24 // 24 bundles = up to 2,400 hot chapters in RAM
+	r2BundleSize  = 100
+	r2CacheMax    = 24  // 24 bundles = up to 2,400 hot chapters in RAM
+	r2LazyMax     = 512 // 512 hot Pull-on-Read single chapters (~4 MB RAM)
 )
 
 var r2 *r2Client
@@ -62,7 +67,8 @@ func initR2FromEnv() *r2Client {
 			},
 			Timeout: 45 * time.Second,
 		},
-		cache: make(map[string]map[int]string, r2CacheMax),
+		cache:     make(map[string]map[int]string, r2CacheMax),
+		lazyCache: make(map[string]string, r2LazyMax),
 	}
 }
 
@@ -79,6 +85,61 @@ func bundleKey(storyID int64, chunk int) string {
 
 func legacyChapterKey(storyID int64, seq int) string {
 	return fmt.Sprintf("chapters/%d/%d.txt.gz", storyID, seq)
+}
+
+func lazyChapterKey(provider, extID string, seq int) string {
+	return fmt.Sprintf("lazy/%s/%s/%d.txt.gz", provider, extID, seq)
+}
+
+func (c *r2Client) lazyCacheGet(key string) (string, bool) {
+	c.lazyMu.RLock()
+	v, ok := c.lazyCache[key]
+	c.lazyMu.RUnlock()
+	return v, ok
+}
+
+func (c *r2Client) lazyCacheSet(key, val string) {
+	c.lazyMu.Lock()
+	defer c.lazyMu.Unlock()
+	if _, exists := c.lazyCache[key]; !exists {
+		if len(c.lazyOrder) >= r2LazyMax {
+			evict := c.lazyOrder[0]
+			c.lazyOrder = c.lazyOrder[1:]
+			delete(c.lazyCache, evict)
+		}
+		c.lazyOrder = append(c.lazyOrder, key)
+	}
+	c.lazyCache[key] = val
+}
+
+// GetLazyChapter checks RAM LRU then Cloudflare R2 for a Pull-on-Read chapter.
+func (c *r2Client) GetLazyChapter(ctx context.Context, provider, extID string, seq int) (string, error) {
+	key := lazyChapterKey(provider, extID, seq)
+	if body, ok := c.lazyCacheGet(key); ok {
+		return body, nil
+	}
+	raw, err := c.getRaw(ctx, key)
+	if err != nil {
+		return "", err
+	}
+	decoded, derr := gunzipData(raw)
+	if derr != nil {
+		decoded = raw
+	}
+	text := string(decoded)
+	c.lazyCacheSet(key, text)
+	return text, nil
+}
+
+// PutLazyChapter gzips and stores a single Pull-on-Read chapter on Cloudflare R2 + RAM LRU.
+func (c *r2Client) PutLazyChapter(ctx context.Context, provider, extID string, seq int, rawBody string) error {
+	key := lazyChapterKey(provider, extID, seq)
+	c.lazyCacheSet(key, rawBody)
+	gz, err := gzipData([]byte(rawBody))
+	if err != nil {
+		return err
+	}
+	return c.putRaw(ctx, key, gz, "text/plain; charset=utf-8")
 }
 
 func gzipData(raw []byte) ([]byte, error) {

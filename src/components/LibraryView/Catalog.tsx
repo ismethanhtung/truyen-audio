@@ -4,9 +4,11 @@ import {
   base,
   cover,
   demo,
+  embedNovelUrl,
   format,
   genre,
   local,
+  looksLikeNovelUrl,
   norm,
   useBooks,
   useData,
@@ -70,6 +72,9 @@ function Card({
           {b.pending
             ? "Chưa có chương"
             : format(b.total ?? b.chapters?.length ?? 0) + " chương"}{" "}
+          {(b.sourceCount ?? 0) > 1 && (
+            <span className={k + "-badge"}>{b.sourceCount} nguồn</span>
+          )}{" "}
           {b.audioCount > 0 && <span className={k + "-badge"}>Có audio</span>}
         </p>
         {b.description && (
@@ -194,12 +199,14 @@ function SearchBox({
 }) {
   const [text, set] = useState(query),
     [recent, remember] = useState<string[]>([]),
-    [open, toggle] = useState(false);
+    [open, toggle] = useState(false),
+    [embedding, setEmbedding] = useState(false),
+    [embedError, setEmbedError] = useState("");
   const { data = [] } = useBooks();
   useEffect(() => {
     set(query);
     const history = local<string[]>("thongtha-search-recent", []);
-    const list = query
+    const list = query && !looksLikeNovelUrl(query)
       ? [query, ...history.filter((x) => x !== query)].slice(0, 8)
       : history;
     remember(list);
@@ -208,9 +215,26 @@ function SearchBox({
   const choices = [...new Set(data.flatMap((b) => [b.title, b.author]))]
     .filter((v) => norm(v).includes(norm(text)))
     .slice(0, 6);
-  const submit = (v: string) => {
+  const isUrl = looksLikeNovelUrl(text);
+  const submit = async (v: string) => {
+    const trimmed = v.trim();
     toggle(false);
-    onSearch(v.trim());
+    setEmbedError("");
+    if (looksLikeNovelUrl(trimmed)) {
+      setEmbedding(true);
+      try {
+        const res = await embedNovelUrl(trimmed);
+        location.href = res.url || "/truyen/" + res.novelId;
+      } catch (e) {
+        setEmbedError(
+          e instanceof Error ? e.message : "Không nhúng được liên kết này.",
+        );
+      } finally {
+        setEmbedding(false);
+      }
+      return;
+    }
+    onSearch(trimmed);
   };
   return (
     <>
@@ -220,7 +244,7 @@ function SearchBox({
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          submit(text);
+          void submit(text);
         }}
       >
         <span className="search-box-icon" />
@@ -228,11 +252,12 @@ function SearchBox({
           type="search"
           autoComplete="off"
           id="bigSearchInput"
-          aria-label="Tìm truyện"
+          aria-label="Tìm truyện hoặc dán link truyện Trung"
           value={text}
-          placeholder="Nhập tên truyện hoặc tác giả"
+          placeholder="Nhập tên truyện, tác giả hoặc dán link truyện Trung (PTWXZ, Qimao, Tadu, Zongheng…)"
           onChange={(e) => {
             set(e.target.value);
+            setEmbedError("");
             toggle(true);
           }}
           onKeyDown={(e) => {
@@ -247,30 +272,43 @@ function SearchBox({
           type="button"
           onClick={() => {
             set("");
-            submit("");
+            setEmbedError("");
+            void submit("");
           }}
         >
           ×
         </button>
-        <button className="search-box-btn">Tìm kiếm</button>
+        <button className="search-box-btn" disabled={embedding}>
+          {embedding ? "Đang nhúng…" : isUrl ? "Nhúng truyện" : "Tìm kiếm"}
+        </button>
         <div
           className="search-suggest"
           id="searchSuggest"
           role="listbox"
-          hidden={!open || !text || !choices.length}
+          hidden={!open || !text || isUrl || !choices.length}
         >
           {choices.map((v) => (
             <button
               type="button"
               role="option"
               key={v}
-              onClick={() => submit(v)}
+              onClick={() => void submit(v)}
             >
               {v}
             </button>
           ))}
         </div>
       </form>
+      {isUrl && !embedError && (
+        <p style={{ marginTop: 8, fontSize: 12.5, color: "#1f5e4d" }}>
+          Phát hiện liên kết truyện Trung — bấm <b>Nhúng truyện</b> (hoặc Enter) để tự động lấy metadata & mở trang đọc ngay.
+        </p>
+      )}
+      {embedError && (
+        <p style={{ marginTop: 8, fontSize: 12.5, color: "#b91c1c" }} role="alert">
+          {embedError}
+        </p>
+      )}
       {!!recent.length && (
         <div className="search-recent">
           <div className="sr-head">
@@ -287,7 +325,7 @@ function SearchBox({
           </div>
           <div className="sr-chips">
             {recent.map((v) => (
-              <button key={v} className="sr-chip" onClick={() => submit(v)}>
+              <button key={v} className="sr-chip" onClick={() => void submit(v)}>
                 {v}
               </button>
             ))}

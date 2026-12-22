@@ -20,25 +20,7 @@ import (
 	"github.com/PuerkitoBio/goquery"
 )
 
-type providerDef struct {
-	ID      string
-	Name    string
-	Host    string
-	Kind    string
-	Note    string
-	Enabled bool
-}
-
-var providerRegistry = []providerDef{
-	{ID: "txt80", Name: "TXT80 (八零电子书)", Host: "www.txt80.cc", Kind: "TXT trọn bộ", Note: "Kho TXT lớn >63k bộ, hỗ trợ nhập & cập nhật chương lên R2.", Enabled: true},
-	{ID: "txt520", Name: "TXT520", Host: "www.txt520.com", Kind: "TXT trọn bộ", Note: "Kho TXT >52k bộ có sẵn mô tả chi tiết & dung lượng.", Enabled: true},
-	{ID: "zxcs", Name: "Tri Hiên Tàng Thư (ZXCS)", Host: "www.zxcs.click", Kind: "TXT tinh hiệu", Note: "Bản 精校版 đã hiệu đính sạch, ảnh bìa gốc không watermark.", Enabled: true},
-	{ID: "tadu", Name: "Tháp Độc (Tadu)", Host: "www.tadu.com", Kind: "Chính chủ miễn phí", Note: "Nền tảng chính chủ miễn phí, ảnh bìa gốc HD + mô tả đầy đủ.", Enabled: true},
-	{ID: "ptwxz", Name: "Phiêu Thiên (PTWXZ)", Host: "www.ptwxz.com", Kind: "Theo chương", Note: "Nguồn đọc theo chương HTML cho truyện đang ra.", Enabled: true},
-	{ID: "ixdzs", Name: "Ái Hạ (ixdzs8)", Host: "www.ixdzs8.com", Kind: "TXT / Web", Note: "Tạm khóa: trang đang bật bảo vệ JS challenge.", Enabled: false},
-	{ID: "wanbentxt", Name: "WanbenTXT", Host: "www.wanbentxt.com", Kind: "TXT full", Note: "Tạm khóa: trang đang bật bảo vệ JS challenge.", Enabled: false},
-	{ID: "qishuta", Name: "Kỳ Thư Tháp (Qishuta)", Host: "www.qishuta.org", Kind: "TXT trọn bộ", Note: "Tạm khóa: trang đang bật bảo vệ JS challenge.", Enabled: false},
-}
+// providerDef & providerRegistry are defined in provider_interface.go (25+ live & archived sources).
 
 func fetchExternalDoc(ctx context.Context, rawURL string) (*goquery.Document, error) {
 	client := &http.Client{Transport: sourceTransport, Timeout: 20 * time.Second}
@@ -157,7 +139,13 @@ func upsertCatalogEntries(ctx context.Context, db *sql.DB, entries []catalogEntr
 			updated++
 		}
 	}
-	return added, updated, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return added, updated, err
+	}
+	for _, e := range entries {
+		SyncCatalogEntryToNovels(ctx, db, e)
+	}
+	return added, updated, nil
 }
 
 var reDigits = regexp.MustCompile(`\d+`)
@@ -410,6 +398,71 @@ func scanPTWXZ(ctx context.Context, db *sql.DB) (object, error) {
 	}, nil
 }
 
+func scanQimao(ctx context.Context, db *sql.DB) (object, error) {
+	var all []catalogEntry
+	pages := 0
+	reQimaoID := regexp.MustCompile(`/shuku/(\d+)/?`)
+	for p := 1; p <= 3; p++ {
+		u := fmt.Sprintf("https://www.qimao.com/shuku/a-a-a-a-a-a-a-click-%d/", p)
+		doc, err := fetchExternalDoc(ctx, u)
+		if err != nil {
+			continue
+		}
+		pages++
+		seen := map[string]bool{}
+		doc.Find("a[href*='/shuku/']").Each(func(_ int, a *goquery.Selection) {
+			href := strings.TrimSpace(a.AttrOr("href", ""))
+			m := reQimaoID.FindStringSubmatch(href)
+			if m == nil || seen[m[1]] {
+				return
+			}
+			rawTitle := strings.TrimSpace(a.AttrOr("title", ""))
+			if rawTitle == "" {
+				rawTitle = strings.TrimSpace(a.Text())
+			}
+			if rawTitle == "" || utf8.RuneCountInString(rawTitle) > 60 {
+				return
+			}
+			seen[m[1]] = true
+			card := a.Closest("li")
+			author := strings.TrimSpace(card.Find(".s-txt a, .author, em a").First().Text())
+			desc := strings.TrimSpace(card.Find(".s-des, p.intro").First().Text())
+			coverSrc := strings.TrimSpace(card.Find("img").First().AttrOr("data-src", ""))
+			if coverSrc == "" {
+				coverSrc = strings.TrimSpace(card.Find("img").First().AttrOr("src", ""))
+			}
+			if strings.HasPrefix(coverSrc, "//") {
+				coverSrc = "https:" + coverSrc
+			}
+			idNum, _ := strconv.ParseInt(m[1], 10, 64)
+			all = append(all, catalogEntry{
+				SourceID:       "qimao_" + m[1],
+				Provider:       "qimao",
+				Number:         idNum,
+				Section:        "xuanhuan",
+				OriginalTitle:  rawTitle,
+				OriginalAuthor: author,
+				Status:         "Đang ra",
+				SourceStatus:   "正版免费",
+				CoverURL:       coverSrc,
+				CoverClean:     coverSrc != "",
+				SourceURL:      fmt.Sprintf("https://www.qimao.com/shuku/%s/", m[1]),
+				Description:    desc,
+			})
+		})
+	}
+	added, updated, err := upsertCatalogEntries(ctx, db, all)
+	if err != nil {
+		return nil, err
+	}
+	return object{
+		"pages":   pages,
+		"added":   added,
+		"updated": updated,
+		"message": fmt.Sprintf("Qimao: đã quét %d trang (%d truyện) → +%d truyện mới, %d cập nhật (kèm ảnh bìa HD, chưa tải chương).", pages, len(all), added, updated),
+	}, nil
+}
+
 func fetchNewByProvider(ctx context.Context, db *sql.DB, providerID string) (object, error) {
 	switch providerID {
 	case "", "txt80":
@@ -418,6 +471,8 @@ func fetchNewByProvider(ctx context.Context, db *sql.DB, providerID string) (obj
 		return scanTXT520(ctx, db)
 	case "zxcs":
 		return scanZXCS(ctx, db)
+	case "qimao":
+		return scanQimao(ctx, db)
 	case "tadu":
 		return scanTadu(ctx, db)
 	case "ptwxz":
@@ -888,7 +943,7 @@ var providerCrawls = struct {
 
 func startProviderCrawl(db *sql.DB, providerID string) (object, error) {
 	switch providerID {
-	case "txt520", "zxcs", "tadu", "ptwxz":
+	case "txt520", "zxcs", "tadu", "ptwxz", "qimao":
 	default:
 		return nil, validation("Nguồn này không hỗ trợ quét toàn bộ kho từ bảng điều khiển.")
 	}
@@ -1157,6 +1212,63 @@ func runFullProviderCrawl(ctx context.Context, db *sql.DB, providerID, jobKey st
 				if wait(ctx, 350*time.Millisecond) != nil {
 					return
 				}
+			}
+		}
+
+	case "qimao":
+		reQimaoID := regexp.MustCompile(`/shuku/(\d+)/?`)
+		for p := 1; p <= 200; p++ {
+			if ctx.Err() != nil {
+				return
+			}
+			u := fmt.Sprintf("https://www.qimao.com/shuku/a-a-a-a-a-a-a-click-%d/", p)
+			doc, err := fetchExternalDoc(ctx, u)
+			if err != nil {
+				break
+			}
+			var entries []catalogEntry
+			seen := map[string]bool{}
+			doc.Find("a[href*='/shuku/']").Each(func(_ int, a *goquery.Selection) {
+				href := strings.TrimSpace(a.AttrOr("href", ""))
+				m := reQimaoID.FindStringSubmatch(href)
+				if m == nil || seen[m[1]] {
+					return
+				}
+				rawTitle := strings.TrimSpace(a.AttrOr("title", ""))
+				if rawTitle == "" {
+					rawTitle = strings.TrimSpace(a.Text())
+				}
+				if rawTitle == "" || utf8.RuneCountInString(rawTitle) > 60 {
+					return
+				}
+				seen[m[1]] = true
+				card := a.Closest("li")
+				author := strings.TrimSpace(card.Find(".s-txt a, .author, em a").First().Text())
+				desc := strings.TrimSpace(card.Find(".s-des, p.intro").First().Text())
+				coverSrc := strings.TrimSpace(card.Find("img").First().AttrOr("data-src", ""))
+				if coverSrc == "" {
+					coverSrc = strings.TrimSpace(card.Find("img").First().AttrOr("src", ""))
+				}
+				if strings.HasPrefix(coverSrc, "//") {
+					coverSrc = "https:" + coverSrc
+				}
+				idNum, _ := strconv.ParseInt(m[1], 10, 64)
+				entries = append(entries, catalogEntry{
+					SourceID: "qimao_" + m[1], Provider: "qimao", Number: idNum, Section: "xuanhuan",
+					OriginalTitle: rawTitle, OriginalAuthor: author, Status: "Đang ra", SourceStatus: "正版免费",
+					CoverURL: coverSrc, CoverClean: coverSrc != "",
+					SourceURL: fmt.Sprintf("https://www.qimao.com/shuku/%s/", m[1]), Description: desc,
+				})
+			})
+			if len(entries) == 0 {
+				break
+			}
+			added, _, _ := upsertCatalogEntries(ctx, db, entries)
+			totalPages++
+			totalAdded += added
+			mark("running", fmt.Sprintf("Qimao trang %d · +%d truyện mới", p, totalAdded))
+			if wait(ctx, 400*time.Millisecond) != nil {
+				return
 			}
 		}
 	}

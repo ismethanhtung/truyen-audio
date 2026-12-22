@@ -1,4 +1,16 @@
 import { useEffect, useState } from "react";
+export type NovelSource = {
+  id: number;
+  provider: string;
+  name: string;
+  externalId: string;
+  sourceUrl: string;
+  chapterCount: number;
+  health: "active" | "vip_only" | "blocked" | "dead" | "mismatch" | string;
+  healthNote?: string;
+  pullable?: boolean;
+  tocFetchedAt?: number;
+};
 export type Chapter = {
   id: number;
   page: string;
@@ -8,6 +20,10 @@ export type Chapter = {
   quality?: string;
   source_number?: string;
   engine?: string;
+  sourceId?: number;
+  provider?: string;
+  cached?: boolean;
+  note?: string;
   tokens?: [string, string][][];
 };
 export type Book = {
@@ -21,8 +37,21 @@ export type Book = {
   hasCover?: number;
   cover?: string;
   total: number;
+  bestTotal?: number;
   audioCount: number;
   reads: number;
+  sourceCount?: number;
+  sources?: NovelSource[];
+  activeSourceId?: number;
+  activeSource?: {
+    id: number;
+    provider: string;
+    name: string;
+    health: string;
+    healthNote?: string;
+    tocFetchedAt?: number;
+    tocError?: string;
+  };
   latest?: string;
   updated_at?: number;
   pending?: boolean;
@@ -75,12 +104,9 @@ export const genre = (b: Book) =>
       ? "Truyện ngắn"
       : "Chưa phân loại");
 export const cover = (b: Book) =>
-  b.cover ||
-  (b.hasCover
+  (b.cover || b.hasCover) && /^\d+$/.test(String(b.id))
     ? base + "/api/books/" + b.id + "/cover"
-    : b.id === 2
-      ? "/kiem.png"
-      : "");
+    : b.cover || (b.id === 2 ? "/kiem.png" : "");
 export const isPrologue = (c: Pick<Chapter, "title">) =>
   /^(mở đầu|lời mở đầu|lời nói đầu|văn án|tiết tử|tự chương|tự|dẫn tử|序章|序言|序幕|序|楔子|引子|简介|前言)/iu.test(
     c.title.trim(),
@@ -169,6 +195,26 @@ export function useData<T>(url: string) {
     return () => controller.abort();
   }, [url]);
   return value.url === url ? value : { url };
+}
+export const looksLikeNovelUrl = (s: string) =>
+  /^(?:https?:\/\/)?(?:www\.|book\.|m\.|b\.)?[a-z0-9.-]+\.(?:com|cn|cc|net|org|tw|click|info|pro|vip)\/\S+/i.test(
+    s.trim(),
+  );
+export function embedNovelUrl(url: string) {
+  return json<{
+    novelId: number;
+    sourceId: number;
+    provider: string;
+    title: string;
+    chapters: number;
+    health: string;
+    existed?: boolean;
+    url: string;
+  }>(base + "/api/embed", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url: url.trim() }),
+  });
 }
 export function useBooks() {
   return useData<Book[]>(demo ? "/stories.json" : base + "/api/books");

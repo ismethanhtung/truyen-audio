@@ -184,3 +184,65 @@ CREATE TABLE IF NOT EXISTS dict_overrides (
   UNIQUE KEY idx_dict_story_src (story_id, source_text),
   KEY idx_dict_story (story_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- 3-Tier Multi-Source Architecture (Metadata -> Lazy TOC -> Pull-on-Read R2 Cache)
+CREATE TABLE IF NOT EXISTS novels (
+  id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  original_title VARCHAR(255) NOT NULL,
+  original_author VARCHAR(160) NOT NULL DEFAULT '',
+  title VARCHAR(300) NOT NULL,
+  author VARCHAR(200) NOT NULL DEFAULT '',
+  genre VARCHAR(64) NOT NULL DEFAULT 'Khác',
+  status VARCHAR(32) NOT NULL DEFAULT 'Đang ra',
+  original_description TEXT,
+  description TEXT,
+  cover_url VARCHAR(1024) NOT NULL DEFAULT '',
+  cover_source VARCHAR(24) NOT NULL DEFAULT '',
+  best_chapter_count INT NOT NULL DEFAULT 0,
+  source_count SMALLINT NOT NULL DEFAULT 0,
+  read_count INT NOT NULL DEFAULT 0,
+  audio_count INT NOT NULL DEFAULT 0,
+  legacy_story_id INT NULL,
+  created_at BIGINT NOT NULL,
+  updated_at BIGINT NOT NULL,
+  UNIQUE KEY uq_novel_orig_title (original_title(190)),
+  UNIQUE KEY uq_novel_legacy_story (legacy_story_id),
+  KEY idx_novel_title (title(100)),
+  KEY idx_novel_author (author(100)),
+  KEY idx_novel_genre_reads (genre, read_count DESC, id DESC),
+  KEY idx_novel_chapters (best_chapter_count DESC, id DESC)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS novel_sources (
+  id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  novel_id BIGINT UNSIGNED NOT NULL,
+  provider VARCHAR(24) NOT NULL,
+  external_id VARCHAR(64) NOT NULL,
+  source_url VARCHAR(512) NOT NULL,
+  cover_url VARCHAR(1024) NOT NULL DEFAULT '',
+  chapter_count INT NOT NULL DEFAULT 0,
+  latest_chapter_title VARCHAR(255) NOT NULL DEFAULT '',
+  health ENUM('active','vip_only','blocked','dead','mismatch') NOT NULL DEFAULT 'active',
+  health_note VARCHAR(255) NOT NULL DEFAULT '',
+  legacy_story_id INT NULL,
+  toc_fetched_at BIGINT NOT NULL DEFAULT 0,
+  last_checked_at BIGINT NOT NULL DEFAULT 0,
+  updated_at BIGINT NOT NULL,
+  UNIQUE KEY uq_provider_ext (provider, external_id),
+  KEY idx_ns_novel_order (novel_id, health, chapter_count DESC),
+  KEY idx_ns_provider (provider, updated_at DESC),
+  FOREIGN KEY (novel_id) REFERENCES novels(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS source_chapters (
+  id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  source_id BIGINT UNSIGNED NOT NULL,
+  seq INT NOT NULL,
+  external_chapter_id VARCHAR(128) NOT NULL,
+  original_title VARCHAR(255) NOT NULL,
+  r2_cached TINYINT NOT NULL DEFAULT 0,
+  chars INT NOT NULL DEFAULT 0,
+  UNIQUE KEY uq_sc_source_seq (source_id, seq),
+  KEY idx_sc_ext (source_id, external_chapter_id),
+  FOREIGN KEY (source_id) REFERENCES novel_sources(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

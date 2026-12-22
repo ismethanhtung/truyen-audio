@@ -43,7 +43,7 @@ func (o sourceInfo) args(id int64, hash string, n int) []any {
 	return []any{o.Key, o.URL, o.date, id, hash, o.description, o.expected, n, o.note}
 }
 
-var hosts = map[string]string{"html": " www.txt80.cc txt80.cc ", "cover": " img.txt80.cc www.txt80.cc img-tailor.11222.cn www.zxcs.click media3.tadu.com www.ptwxz.com www.piaotia.com ", "txt": " d.txt80.la d.txt80.com d.txt80.cc d.txt02.com d.txt02.cc www.txt80.cc "}
+var hosts = map[string]string{"html": " www.txt80.cc txt80.cc ", "cover": " img.txt80.cc www.txt80.cc img-tailor.11222.cn www.zxcs.click media3.tadu.com www.ptwxz.com www.piaotia.com static.zongheng.com cdn.qimao.com bookcover.yuewen.com ", "txt": " d.txt80.la d.txt80.com d.txt80.cc d.txt02.com d.txt02.cc www.txt80.cc "}
 
 func safeURL(raw, kind string) string {
 	if strings.TrimSpace(raw) == "" {

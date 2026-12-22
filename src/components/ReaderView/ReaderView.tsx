@@ -10,6 +10,7 @@ export function ReaderView({ attributes, active }: PageProps) {
   const {
     story,
     seq,
+    sourceId,
     go,
     vi,
     inspect,
@@ -57,7 +58,7 @@ export function ReaderView({ attributes, active }: PageProps) {
         </a>
         <header className="reader-nav">
           <nav className="nav-inner" aria-label="Điều hướng trang đọc">
-            <a id="bookLink" href={"/truyen/" + story}>
+            <a id="bookLink" href={"/truyen/" + story + (sourceId ? "?source=" + sourceId : "")}>
               <svg
                 viewBox="0 0 24 24"
                 fill="none"
@@ -176,7 +177,20 @@ export function ReaderView({ attributes, active }: PageProps) {
                     </p>
                   ))
                 ) : (
-                  <p className="empty">Chương này chưa có nội dung.</p>
+                  <p className="empty">
+                    {chapter.note || "Chương này chưa có nội dung."}
+                    {chapter.note && (
+                      <>
+                        {" "}
+                        <a
+                          href={"/truyen/" + story}
+                          style={{ color: "#ed642a", fontWeight: 600, textDecoration: "underline" }}
+                        >
+                          Quay lại chọn nguồn khác →
+                        </a>
+                      </>
+                    )}
+                  </p>
                 ))}
             </div>
           </article>
