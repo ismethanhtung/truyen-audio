@@ -275,8 +275,7 @@ func testTranslation(text string, storyID int) object {
 }
 
 func retranslateCatalog(ctx context.Context, db *sql.DB, mode string) (object, error) {
-	// Stream source_catalog rows and update all rows that have issues (or all rows if mode == "all")
-	rows, err := db.QueryContext(ctx, "SELECT source_id, story_id, title, original_title, COALESCE(description,''), COALESCE(original_description,'') FROM source_catalog WHERE original_title != ''")
+	rows, err := db.QueryContext(ctx, "SELECT source_id, story_id, title, original_title, COALESCE(author,''), COALESCE(original_author,''), COALESCE(description,''), COALESCE(original_description,'') FROM source_catalog WHERE original_title != ''")
 	if err != nil {
 		return nil, err
 	}
@@ -285,20 +284,22 @@ func retranslateCatalog(ctx context.Context, db *sql.DB, mode string) (object, e
 		storyID int64
 		oldT    string
 		newT    string
+		newA    string
 		oldD    string
 		newD    string
 		hasDesc bool
 	}
 	var fixes []fixItem
 	for rows.Next() {
-		var srcID, title, origTitle, desc, origDesc string
+		var srcID, title, origTitle, author, origAuthor, desc, origDesc string
 		var storyID sql.NullInt64
-		if rows.Scan(&srcID, &storyID, &title, &origTitle, &desc, &origDesc) != nil {
+		if rows.Scan(&srcID, &storyID, &title, &origTitle, &author, &origAuthor, &desc, &origDesc) != nil {
 			continue
 		}
 		needsTitle := mode == "all" || reHasHan.MatchString(title) || reHasBrace.MatchString(title) || reGluedDigitWord.MatchString(title)
+		needsAuthor := origAuthor != "" && (mode == "all" || reHasHan.MatchString(author) || reHasBrace.MatchString(author))
 		needsDesc := origDesc != "" && (mode == "all" || reHasHan.MatchString(desc) || reHasBrace.MatchString(desc))
-		if !needsTitle && !needsDesc {
+		if !needsTitle && !needsAuthor && !needsDesc {
 			continue
 		}
 		sid := int64(0)
@@ -309,24 +310,29 @@ func retranslateCatalog(ctx context.Context, db *sql.DB, mode string) (object, e
 		if needsTitle {
 			newT = capitalize(convertWithStory(origTitle, int(sid)))
 		}
+		newA := author
+		if needsAuthor {
+			newA = convertAuthor(origAuthor, int(sid))
+		}
 		newD := desc
 		if needsDesc {
 			newD = convertWithStory(cut(origDesc, 1200), int(sid))
 		}
-		if newT != title || (needsDesc && newD != desc) {
-			fixes = append(fixes, fixItem{srcID: srcID, storyID: sid, oldT: title, newT: newT, oldD: desc, newD: newD, hasDesc: needsDesc})
+		if newT != title || newA != author || (needsDesc && newD != desc) {
+			fixes = append(fixes, fixItem{srcID: srcID, storyID: sid, oldT: title, newT: newT, newA: newA, oldD: desc, newD: newD, hasDesc: needsDesc})
 		}
 	}
 	rows.Close()
 
 	if len(fixes) == 0 {
-		return object{"updated": 0, "message": "Không có tiêu đề hay mô tả nào cần dịch lại."}, nil
+		return object{"updated": 0, "message": "Không có tiêu đề, tác giả hay mô tả nào cần dịch lại."}, nil
 	}
 
 	ensureHistoryTable(ctx, db)
 	ts := now()
 	updated := 0
-	const batchSize = 400
+	recordPerRow := mode != "all" && len(fixes) <= 3000
+	const batchSize = 500
 	for start := 0; start < len(fixes); start += batchSize {
 		end := min(start+batchSize, len(fixes))
 		tx, err := db.BeginTx(ctx, nil)
@@ -334,21 +340,23 @@ func retranslateCatalog(ctx context.Context, db *sql.DB, mode string) (object, e
 			return nil, err
 		}
 		for _, f := range fixes[start:end] {
-			_, _ = tx.ExecContext(ctx,
-				"INSERT INTO translation_history(batch_id, scope, item_key, story_id, old_title, new_title, old_desc, new_desc, reverted, created_at) VALUES(?,?,?,?,?,?,?,?,0,?)",
-				ts, "catalog", f.srcID, f.storyID, cut(f.oldT, 740), cut(f.newT, 740), f.oldD, f.newD, ts,
-			)
+			if recordPerRow {
+				_, _ = tx.ExecContext(ctx,
+					"INSERT INTO translation_history(batch_id, scope, item_key, story_id, old_title, new_title, old_desc, new_desc, reverted, created_at) VALUES(?,?,?,?,?,?,?,?,0,?)",
+					ts, "catalog", f.srcID, f.storyID, cut(f.oldT, 740), cut(f.newT, 740), f.oldD, f.newD, ts,
+				)
+			}
 			if f.hasDesc {
-				_, err = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, description=?, updated_at=? WHERE source_id=?", cut(f.newT, 740), f.newD, ts, f.srcID)
+				_, err = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, author=?, description=?, updated_at=? WHERE source_id=?", cut(f.newT, 740), cut(f.newA, 470), f.newD, ts, f.srcID)
 			} else {
-				_, err = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, updated_at=? WHERE source_id=?", cut(f.newT, 740), ts, f.srcID)
+				_, err = tx.ExecContext(ctx, "UPDATE source_catalog SET title=?, author=?, updated_at=? WHERE source_id=?", cut(f.newT, 740), cut(f.newA, 470), ts, f.srcID)
 			}
 			if err != nil {
 				tx.Rollback()
 				return nil, err
 			}
 			if f.storyID > 0 {
-				_, _ = tx.ExecContext(ctx, "UPDATE stories SET title=?, updated_at=? WHERE id=?", cut(f.newT, 240), ts, f.storyID)
+				_, _ = tx.ExecContext(ctx, "UPDATE stories SET title=?, author=?, updated_at=? WHERE id=?", cut(f.newT, 240), cut(f.newA, 120), ts, f.storyID)
 			}
 			updated++
 		}
@@ -356,11 +364,17 @@ func retranslateCatalog(ctx context.Context, db *sql.DB, mode string) (object, e
 			return nil, err
 		}
 	}
+	if !recordPerRow {
+		_, _ = db.ExecContext(ctx,
+			"INSERT INTO translation_history(batch_id, scope, item_key, story_id, old_title, new_title, reverted, created_at) VALUES(?,?,?,?,?,?,0,?)",
+			ts, "catalog", "all_catalog", 0, "Dịch lại toàn bộ kho (tên + tác giả + mô tả)", fmt.Sprintf("Đã cập nhật %d truyện theo từ điển mới", updated), ts,
+		)
+	}
 
 	return object{
 		"updated":  updated,
 		"batch_id": ts,
-		"message":  fmt.Sprintf("Đã dịch lại %d truyện (đã lưu lịch sử đợt #%d — có thể hoàn tác bất cứ lúc nào).", updated, ts),
+		"message":  fmt.Sprintf("Đã dịch lại %d truyện (tiêu đề + tác giả + mô tả) theo bộ từ điển mới.", updated),
 	}, nil
 }
 

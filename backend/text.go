@@ -298,6 +298,50 @@ func convert(text string) string {
 	return convertWithStory(text, 0)
 }
 
+// convertAuthor translates Chinese author pen names properly:
+// uses custom overrides first, then Hán-Việt Title Case for pure Han pen names (e.g. 耳根 -> Nhĩ Căn),
+// falling back to VietPhrase for mixed/long names.
+func convertAuthor(raw string, storyID int) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "Đang cập nhật"
+	}
+	if !hasHan(raw) {
+		return raw
+	}
+	dictOverridesMu.RLock()
+	if storyID > 0 && storyOverrides[storyID] != nil {
+		if v, ok := storyOverrides[storyID][raw]; ok && v != "" {
+			dictOverridesMu.RUnlock()
+			return v
+		}
+	}
+	if v, ok := globalOverrides[raw]; ok && v != "" {
+		dictOverridesMu.RUnlock()
+		return v
+	}
+	dictOverridesMu.RUnlock()
+
+	runes := []rune(raw)
+	allHan := len(runes) >= 2 && len(runes) <= 6
+	if allHan {
+		for _, r := range runes {
+			if !unicode.Is(unicode.Han, r) {
+				allHan = false
+				break
+			}
+		}
+	}
+	if allHan {
+		if dict, err := dictionary(); err == nil {
+			if _, hvTitle := dict.HanViet(raw); hvTitle != "" {
+				return hvTitle
+			}
+		}
+	}
+	return capitalize(convertWithStory(raw, storyID))
+}
+
 func convertWithStory(text string, storyID int) string {
 	if !hasHan(text) && !strings.ContainsAny(text, "：，。“”{") {
 		return text

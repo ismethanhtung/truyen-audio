@@ -105,7 +105,7 @@ func upsertCatalogEntries(ctx context.Context, db *sql.DB, entries []catalogEntr
 			e.Title = capitalize(convert(e.OriginalTitle))
 		}
 		if e.Author == "" && e.OriginalAuthor != "" {
-			e.Author = convert(e.OriginalAuthor)
+			e.Author = convertAuthor(e.OriginalAuthor, 0)
 		}
 		if e.Author == "" {
 			e.Author = "Đang cập nhật"
@@ -492,7 +492,7 @@ func fetchTXT520Book(ctx context.Context, b sourceLink) (input, []part, *sourceI
 	in.OriginalTitle = rawTitle
 	in.OriginalAuthor = rawAuthor
 	in.Title = capitalize(convert(rawTitle))
-	in.Author = convert(rawAuthor)
+	in.Author = convertAuthor(rawAuthor, 0)
 	if in.Author == "" {
 		in.Author = "Đang cập nhật"
 	}
@@ -713,7 +713,7 @@ func fetchTaduBook(ctx context.Context, b sourceLink) (input, []part, *sourceInf
 	in.OriginalTitle = rawTitle
 	in.OriginalAuthor = rawAuthor
 	in.Title = capitalize(convert(rawTitle))
-	in.Author = convert(rawAuthor)
+	in.Author = convertAuthor(rawAuthor, 0)
 	if in.Author == "" {
 		in.Author = "Đang cập nhật"
 	}
@@ -863,7 +863,7 @@ func fetchPTWXZBook(ctx context.Context, b sourceLink) (input, []part, *sourceIn
 	in.OriginalTitle = rawTitle
 	in.OriginalAuthor = rawAuthor
 	in.Title = capitalize(convert(rawTitle))
-	in.Author = convert(rawAuthor)
+	in.Author = convertAuthor(rawAuthor, 0)
 	if in.Author == "" {
 		in.Author = "Đang cập nhật"
 	}

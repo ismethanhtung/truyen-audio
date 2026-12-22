@@ -299,7 +299,7 @@ func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, e
 	in.OriginalTitle = title
 	in.OriginalAuthor = f["小说作者"]
 	in.Title = capitalize(convert(title))
-	in.Author = convert(in.OriginalAuthor)
+	in.Author = convertAuthor(in.OriginalAuthor, 0)
 	in.Genre = sections[b.Section]
 	in.Description = convert(cut(desc, 10000))
 	in.Status = sourceStatus(f["小说状态"])
@@ -383,9 +383,10 @@ func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, e
 		warnings = append(warnings, "Kiểm tra dung lượng")
 	}
 	previous := 0
+	placeholderCount := 0
 	for _, c := range list {
 		if placeholder.MatchString(c.body) {
-			return fail(validation("Chương không đủ nội dung."))
+			placeholderCount++
 		}
 		m := heading.FindStringSubmatch(c.title)
 		n := 0
@@ -396,6 +397,12 @@ func fetchBook(ctx context.Context, b sourceLink) (input, []part, *sourceInfo, e
 			warnings = append(warnings, "Kiểm tra "+cut(c.title, 50))
 		}
 		previous = n
+	}
+	if placeholderCount > 0 && placeholderCount*10 > len(list) {
+		return fail(validation(fmt.Sprintf("Quá nhiều chương chưa có nội dung (%d/%d).", placeholderCount, len(list))))
+	}
+	if placeholderCount > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d chương đang giữ chỗ", placeholderCount))
 	}
 	if coverURL != "" {
 		cr := <-coverCh
