@@ -4,64 +4,16 @@
   "buildCommand": "npm run build",
   "rewrites": [
     {
-      "source": "/api/me",
-      "destination": "https://truyen-api.thanhtung.xyz/api/me"
+      "source": "/api/:path*",
+      "destination": "https://truyen-api.thanhtung.xyz/api/:path*"
     },
     {
-      "source": "/api/login",
-      "destination": "https://truyen-api.thanhtung.xyz/api/login"
+      "source": "/thanhtung/:path*",
+      "destination": "https://truyen-api.thanhtung.xyz/thanhtung/:path*"
     },
     {
-      "source": "/api/register",
-      "destination": "https://truyen-api.thanhtung.xyz/api/register"
-    },
-    {
-      "source": "/api/logout",
-      "destination": "https://truyen-api.thanhtung.xyz/api/logout"
-    },
-    {
-      "source": "/api/google",
-      "destination": "https://truyen-api.thanhtung.xyz/api/google"
-    },
-    {
-      "source": "/api/shelf",
-      "destination": "https://truyen-api.thanhtung.xyz/api/shelf"
-    },
-    {
-      "source": "/thu-vien",
-      "destination": "/thu-vien/index.html"
-    },
-    {
-      "source": "/bang-xep-hang",
-      "destination": "/bang-xep-hang/index.html"
-    },
-    {
-      "source": "/tim-kiem",
-      "destination": "/tim-kiem/index.html"
-    },
-    {
-      "source": "/tu-truyen",
-      "destination": "/shelf/index.html"
-    },
-    {
-      "source": "/dang-nhap",
-      "destination": "/account/index.html"
-    },
-    {
-      "source": "/dang-ky",
-      "destination": "/account/index.html"
-    },
-    {
-      "source": "/tai-khoan",
-      "destination": "/account/index.html"
-    },
-    {
-      "source": "/truyen/:id/chuong/:chapter",
-      "destination": "/novel/reader.html"
-    },
-    {
-      "source": "/truyen/:id",
-      "destination": "/novel/index.html"
+      "source": "/((?!assets/|fanqie/|account/|test/|favicon|kiem\\.png).*)",
+      "destination": "/index.html"
     }
   ],
   "redirects": [

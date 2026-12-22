@@ -9,6 +9,8 @@ import {
   isPrologue,
   norm,
   useData,
+  usePositions,
+  savePosition,
   format,
   demo,
 } from "../../lib/api";
@@ -37,19 +39,47 @@ const known: Record<string, string[]> = {
   ],
 };
 import { Topbar } from "../Topbar/Topbar";
+import { Footer } from "../Footer/Footer";
 import type { PageProps } from "../../App";
 import "./book.css";
 export function BookView({ attributes, active }: PageProps) {
   const [id, setId] = useState(""),
     [query, search] = useState(""),
     [reverse, sort] = useState(false),
-    [copied, copy] = useState(false);
+    [copied, copy] = useState(false),
+    [shelfBusy, setShelfBusy] = useState(false),
+    [shelfMsg, setShelfMsg] = useState("");
   useEffect(() => setId(location.pathname.split("/")[2]), []);
+  const isNumeric = /^\d+$/.test(id);
   const { data: b, error } = useData<Book>(
     id && !demo
-      ? base + (id.startsWith("txt") ? "/api/library/" : "/api/books/") + id
+      ? base + (isNumeric ? "/api/books/" : "/api/library/") + id
       : "",
   );
+  const { data: related = [] } = useData<Book[]>(
+    isNumeric && !demo ? base + "/api/books/" + id + "/related" : "",
+  );
+  const { items: positions, set: setPositions } = usePositions();
+  const numericId = isNumeric ? Number(id) : 0;
+  const pos = numericId
+    ? positions.find((p) => p.story === numericId)
+    : undefined;
+  const isSaved = !!pos?.saved;
+
+  async function toggleShelf() {
+    if (!numericId || shelfBusy) return;
+    setShelfBusy(true);
+    setShelfMsg("");
+    try {
+      const next = !isSaved;
+      setPositions(await savePosition({ story: numericId, saved: next }));
+      setShelfMsg(next ? "Đã lưu vào tủ truyện." : "Đã bỏ khỏi tủ truyện.");
+    } catch {
+      setShelfMsg("Không thể cập nhật tủ truyện.");
+    } finally {
+      setShelfBusy(false);
+    }
+  }
   useEffect(() => {
     if (b?.canonicalId) location.replace("/truyen/" + b.canonicalId);
     else if (b?.title) document.title = b.title + " · Thong Thả";
@@ -115,17 +145,28 @@ export function BookView({ attributes, active }: PageProps) {
                         id="book-tags"
                         aria-label="Thông tin truyện"
                       >
-                        {[genre(b), b.status, b.audioCount ? "Có audio" : ""]
-                          .filter(Boolean)
-                          .map((tag) => (
-                            <li key={tag}>{tag}</li>
-                          ))}
+                        {genre(b) && (
+                          <li>
+                            <a href={"/thu-vien?genre=" + encodeURIComponent(genre(b))}>
+                              {genre(b)}
+                            </a>
+                          </li>
+                        )}
+                        {b.status && <li>{b.status}</li>}
+                        {b.audioCount > 0 && <li>Có audio</li>}
                       </ul>
                       <p className="stat">
                         <strong id="book-count">
                           {format(chapters.length)}
                         </strong>
                         <span>chương</span>
+                        {b.reads > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <strong>{format(b.reads)}</strong>
+                            <span>lượt đọc</span>
+                          </>
+                        )}
                       </p>
                       <p className="latest" hidden={!last} id="latest">
                         <span>Chương mới nhất:</span>{" "}
@@ -138,10 +179,30 @@ export function BookView({ attributes, active }: PageProps) {
                           className="pill primary"
                           id="read-first"
                           hidden={!last}
-                          href={href(chapters[0]?.id || 1)}
+                          href={
+                            pos?.seq
+                              ? href(pos.seq) +
+                                (pos.paragraph ? "?p=" + pos.paragraph : "")
+                              : href(chapters[0]?.id || 1)
+                          }
                         >
-                          Bắt đầu đọc
+                          {pos?.seq
+                            ? `Đọc tiếp · Ch. ${pos.seq}`
+                            : "Bắt đầu đọc"}
                         </a>
+                        {isNumeric && (
+                          <button
+                            className={
+                              "pill " + (isSaved ? "saved-pill" : "secondary")
+                            }
+                            type="button"
+                            disabled={shelfBusy}
+                            aria-pressed={isSaved}
+                            onClick={() => void toggleShelf()}
+                          >
+                            {isSaved ? "✓ Đã lưu tủ" : "+ Lưu tủ truyện"}
+                          </button>
+                        )}
                         <a className="pill secondary" href="#muc-luc">
                           Xem mục lục
                         </a>
@@ -170,17 +231,28 @@ export function BookView({ attributes, active }: PageProps) {
                       </div>
                     </div>
                     <aside className="author" aria-label="Tác giả">
-                      <div
-                        className="avatar"
-                        id="author-avatar"
-                        aria-hidden="true"
+                      <a
+                        className="author-link"
+                        href={"/tim-kiem?q=" + encodeURIComponent(b.author || "")}
+                        title={"Xem các truyện của " + b.author}
                       >
-                        {b.author?.[0]}
-                      </div>
-                      <p className="author-line">
-                        <span>Tác giả</span>
-                        <strong id="author-name">{b.author}</strong>
-                      </p>
+                        <div
+                          className="avatar"
+                          id="author-avatar"
+                          aria-hidden="true"
+                        >
+                          {b.author?.[0]}
+                        </div>
+                        <p className="author-line">
+                          <span>Tác giả</span>
+                          <strong id="author-name">{b.author}</strong>
+                        </p>
+                      </a>
+                      {shelfMsg && (
+                        <p className="shelf-toast" role="status">
+                          {shelfMsg}
+                        </p>
+                      )}
                     </aside>
                   </div>
                 </div>
@@ -263,6 +335,37 @@ export function BookView({ attributes, active }: PageProps) {
                         ))}
                   </div>
                 </section>
+                {related.length > 0 && (
+                  <section className="related-section" aria-labelledby="related-heading">
+                    <div className="toc-head">
+                      <h2 id="related-heading">Truyện cùng thể loại</h2>
+                      <a className="related-more" href={"/thu-vien?genre=" + encodeURIComponent(genre(b))}>
+                        Xem thêm ›
+                      </a>
+                    </div>
+                    <div className="related-grid">
+                      {related.map((rb) => (
+                        <a key={rb.id} href={"/truyen/" + rb.id} className="related-card">
+                          <div className="related-cover">
+                            {cover(rb) ? (
+                              <img src={cover(rb)} alt="" loading="lazy" />
+                            ) : (
+                              <span>{rb.title?.[0]}</span>
+                            )}
+                          </div>
+                          <div className="related-info">
+                            <strong>{rb.title}</strong>
+                            <small>{rb.author}</small>
+                            <span>
+                              {format(rb.total || 0)} chương
+                              {rb.reads > 0 ? ` · ${format(rb.reads)} đọc` : ""}
+                            </span>
+                          </div>
+                        </a>
+                      ))}
+                    </div>
+                  </section>
+                )}
               </div>
               <nav className="quick-tools" aria-label="Lối tắt">
                 <a href="/thu-vien">
@@ -287,7 +390,7 @@ export function BookView({ attributes, active }: PageProps) {
             </div>
           )}
         </main>
-        <footer>Thong Thả · Đọc và nghe truyện</footer>
+        <Footer />
       </>
   );
 }

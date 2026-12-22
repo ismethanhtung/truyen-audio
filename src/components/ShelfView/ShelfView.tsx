@@ -7,6 +7,7 @@ import {
   format,
 } from "../../lib/api";
 import { Topbar } from "../Topbar/Topbar";
+import { Footer } from "../Footer/Footer";
 import type { PageProps } from "../../App";
 import "./shelf.css";
 export function ShelfView({ active }: PageProps) {
@@ -62,6 +63,10 @@ export function ShelfView({ active }: PageProps) {
                 const b = books.find((b) => b.id === item.story);
                 if (!b) return null;
                 const url = "/truyen/" + b.id;
+                const pct =
+                  b.total > 0 && item.seq
+                    ? Math.min(100, Math.round((item.seq / b.total) * 100))
+                    : 0;
                 return (
                   <article className="shelf-row" key={item.story}>
                     <a href={url} className="shelf-cover">
@@ -69,10 +74,18 @@ export function ShelfView({ active }: PageProps) {
                       {cover(b) && <img src={cover(b)} alt="" />}
                     </a>
                     <div className="shelf-item-text">
-                      <strong>{b.title}</strong>
+                      <strong>
+                        <a href={url}>{b.title}</a>
+                      </strong>
                       <small>
                         {b.author} · {format(b.total || 0)} chương
+                        {pct > 0 ? ` · Đã đọc ${pct}%` : ""}
                       </small>
+                      {pct > 0 && (
+                        <div className="shelf-progress" aria-hidden="true">
+                          <span style={{ width: pct + "%" }} />
+                        </div>
+                      )}
                       <a
                         href={
                           item.seq
@@ -84,7 +97,7 @@ export function ShelfView({ active }: PageProps) {
                         }
                       >
                         {item.seq
-                          ? "Đọc tiếp · Chương " + item.seq
+                          ? "Đọc tiếp · Chương " + format(item.seq)
                           : "Xem truyện"}
                       </a>
                     </div>
@@ -117,7 +130,7 @@ export function ShelfView({ active }: PageProps) {
             )}
           </div>
         </main>
-        <footer className="shelf-footer">Thong Thả · Đọc và nghe truyện</footer>
+        <Footer />
     </>
   );
 }

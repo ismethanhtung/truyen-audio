@@ -84,11 +84,11 @@ export function Topbar({ page, active }: { page: string; active?: string }) {
           >
             Bảng xếp hạng
           </a>
-          <a className="tt-extra" href="/#writerList">
-            Khu tác giả
+          <a className="tt-extra" href="/thu-vien?format=audio">
+            Truyện audio
           </a>
-          <a className="tt-extra" href="/#copyright">
-            Bản quyền
+          <a className="tt-extra" href="/tim-kiem">
+            Tìm kiếm
           </a>
         </nav>
         <form

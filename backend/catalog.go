@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -141,6 +142,13 @@ func book(ctx context.Context, db *sql.DB, path string, vietnamese, withTokens b
 			chapter["body"] = ""
 		} else {
 			sid, _ := strconv.Atoi(match[1])
+			if !withTokens && sid > 0 {
+				go func(id int) {
+					qCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+					defer cancel()
+					_, _ = db.ExecContext(qCtx, "UPDATE stories SET reads=COALESCE(reads,0)+1 WHERE id=?", id)
+				}(sid)
+			}
 			if str(chapter["body"]) == "" && r2 != nil {
 				sq, _ := strconv.Atoi(match[2])
 				if body, rerr := r2.GetChapter(ctx, int64(sid), sq); rerr == nil {
@@ -203,6 +211,21 @@ func book(ctx context.Context, db *sql.DB, path string, vietnamese, withTokens b
 	}
 	list[0]["chapters"] = chapters
 	return list[0], nil
+}
+
+func relatedBooks(ctx context.Context, db *sql.DB, id string) (any, error) {
+	var g string
+	_ = db.QueryRowContext(ctx, "SELECT COALESCE(genre,'') FROM stories WHERE id=?", id).Scan(&g)
+	return rows(ctx, db, `SELECT s.id, s.title, s.author, s.genre, s.status, s.reads,
+		(s.cover IS NOT NULL AND LENGTH(s.cover) > 0) AS hasCover,
+		COUNT(DISTINCT c.id) AS total,
+		COUNT(DISTINCT CASE WHEN c.active_audio IS NOT NULL THEN c.id END) AS audioCount
+		FROM stories s
+		LEFT JOIN chapters c ON c.story_id=s.id AND c.published=1
+		WHERE s.id != ?
+		GROUP BY s.id
+		ORDER BY (s.genre = ?) DESC, s.reads DESC, s.id DESC
+		LIMIT 6`, id, g)
 }
 
 func hasHan(value any) bool {

@@ -48,6 +48,7 @@ type Server struct {
 
 var audioPath = regexp.MustCompile("^/api/audio/([0-9]+)$")
 var coverPath = regexp.MustCompile("^/api/books/([0-9]+)/cover$")
+var relatedPath = regexp.MustCompile("^/api/books/([0-9]+)/related$")
 var chapterPath = regexp.MustCompile("^/api/books/([0-9]+)/([0-9]+)$")
 var bookPath = regexp.MustCompile("^/api/books/([0-9]+)$")
 var pagePath = regexp.MustCompile("^/api/pages/([a-z0-9]+)$")
@@ -120,6 +121,9 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			setEdgeCache(w, 300, 3600, 86400)
 		}
 		result, err = book(ctx, s.DB, path, vi, withTokens)
+	case relatedPath.MatchString(path):
+		setEdgeCache(w, 120, 600, 1800)
+		result, err = relatedBooks(ctx, s.DB, relatedPath.FindStringSubmatch(path)[1])
 	case bookPath.MatchString(path):
 		setEdgeCache(w, 60, 300, 600)
 		result, err = book(ctx, s.DB, path, vi, false)

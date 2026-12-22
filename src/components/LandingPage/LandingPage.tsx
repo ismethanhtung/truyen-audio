@@ -1,11 +1,17 @@
 import { useEffect, useState, useRef } from "react";
 import { artwork } from "../../constants/home";
-import { useBooks, cover, genre, format } from "../../lib/api";
+import { useBooks, usePositions, cover, genre, format } from "../../lib/api";
 import { Topbar } from "../Topbar/Topbar";
 import type { PageProps } from "../../App";
 import "./styles.css";
 export function LandingPage({ active }: PageProps) {
   const { data: books = [], error } = useBooks();
+  const { items: positions } = usePositions();
+  const resumeList = positions
+    .filter((p) => p.seq && p.seq > 0)
+    .slice(0, 4)
+    .map((p) => ({ pos: p, book: books.find((b) => b.id === p.story) }))
+    .filter((x): x is { pos: (typeof positions)[number]; book: (typeof books)[number] } => !!x.book);
   const [slide, show] = useState(2),
     [page, turn] = useState(0),
     [offset, move] = useState(0),
@@ -109,13 +115,141 @@ export function LandingPage({ active }: PageProps) {
             </div>
 
             <div className="muye-home">
+              {resumeList.length > 0 && (
+                <section
+                  style={{
+                    margin: "0 0 28px",
+                    padding: "18px 20px",
+                    borderRadius: 12,
+                    background: "#fff",
+                    boxShadow: "0 2px 14px rgba(0,0,0,.04)",
+                  }}
+                  aria-label="Đọc tiếp gần đây"
+                >
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 12,
+                    }}
+                  >
+                    <h2 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>
+                      Đọc tiếp gần đây
+                    </h2>
+                    <a
+                      href="/tu-truyen"
+                      style={{ fontSize: 13, color: "#ed642a", fontWeight: 600 }}
+                    >
+                      Mở tủ truyện ›
+                    </a>
+                  </div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))",
+                      gap: 12,
+                    }}
+                  >
+                    {resumeList.map(({ pos, book }) => {
+                      const pct =
+                        book.total > 0
+                          ? Math.min(100, Math.round(((pos.seq || 1) / book.total) * 100))
+                          : 0;
+                      return (
+                        <a
+                          key={book.id}
+                          href={
+                            "/truyen/" +
+                            book.id +
+                            "/chuong/" +
+                            pos.seq +
+                            (pos.paragraph ? "?p=" + pos.paragraph : "")
+                          }
+                          style={{
+                            display: "flex",
+                            gap: 12,
+                            padding: 10,
+                            borderRadius: 10,
+                            border: "1px solid #f0ece4",
+                            background: "#fcfbf8",
+                            textDecoration: "none",
+                            color: "inherit",
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: 48,
+                              height: 64,
+                              borderRadius: 6,
+                              overflow: "hidden",
+                              background: "#ece8df",
+                              flex: "none",
+                              display: "grid",
+                              placeItems: "center",
+                              fontWeight: 700,
+                              color: "#6b6459",
+                            }}
+                          >
+                            {cover(book) ? (
+                              <img
+                                src={cover(book)}
+                                alt=""
+                                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+                              />
+                            ) : (
+                              book.title[0]
+                            )}
+                          </div>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div
+                              style={{
+                                fontWeight: 600,
+                                fontSize: 14,
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {book.title}
+                            </div>
+                            <div style={{ fontSize: 12, color: "#ed642a", marginTop: 4 }}>
+                              Đọc tiếp · Chương {format(pos.seq || 1)}
+                              {book.total > 0 ? ` / ${format(book.total)}` : ""}
+                            </div>
+                            {book.total > 0 && (
+                              <div
+                                style={{
+                                  marginTop: 6,
+                                  height: 4,
+                                  borderRadius: 99,
+                                  background: "#e7e2d8",
+                                  overflow: "hidden",
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    width: pct + "%",
+                                    height: "100%",
+                                    background: "#2f6f5e",
+                                  }}
+                                />
+                              </div>
+                            )}
+                          </div>
+                        </a>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
               <div className="muye-home-recommend-block">
                 <div className="muye-home-block muye-home-top-rank">
                   <h2 className="muye-home-block-title muye-home-top-rank-title">
                     Bảng Đỉnh Phong
                   </h2>
                   <p className="muye-home-top-rank-desc">
-                    Kiếm Lai được ghim đầu danh sách, sau đó là truyện mới thêm.
+                    Những bộ truyện nổi bật và mới cập nhật trong thư viện.
                   </p>
                   <div className="muye-home-top-rank-list" id="topRankList">
                     <div className="tr-viewport">

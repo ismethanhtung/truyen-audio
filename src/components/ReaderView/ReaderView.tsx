@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { TranslationAudit } from "./TranslationAudit";
 import { WordInspector } from "./WordInspector";
+import { AudioTTSBar } from "./AudioTTSBar";
 import { base, chapterLabel } from "../../lib/api";
 import { useReader } from "./useReader";
 import type { PageProps } from "../../App";
@@ -13,8 +15,13 @@ export function ReaderView({ attributes, active }: PageProps) {
     inspect,
     setInspect,
     reloadChapter,
+    mode,
+    setMode,
     dark,
-    theme,
+    cycleTheme,
+    font,
+    setFont,
+    progress,
     size,
     resize,
     message,
@@ -33,8 +40,18 @@ export function ReaderView({ attributes, active }: PageProps) {
     saved,
     report,
   } = useReader();
+  const [spokenIdx, setSpokenIdx] = useState(-1);
+  const paragraphs = chapter?.body
+    ? chapter.body.split(/\n+/).filter((p) => p.trim())
+    : [];
+  const themeLabel =
+    mode === "dark" ? "Ban đêm" : mode === "sepia" ? "Vàng kem" : "Ban ngày";
+
   return (
     <>
+      <div className="read-progress" aria-hidden="true">
+        <span style={{ width: progress.toFixed(1) + "%" }} />
+      </div>
       <a className="skip" href="#reader">
           Đến nội dung chương
         </a>
@@ -119,6 +136,22 @@ export function ReaderView({ attributes, active }: PageProps) {
               hidden={!chapter?.audio}
               aria-label="Nghe chương truyện"
             />
+            {chapter && vi && !chapter.audio && paragraphs.length > 0 && (
+              <AudioTTSBar
+                paragraphs={paragraphs}
+                hasNext={index >= 0 && index < chapters.length - 1}
+                onNextChapter={() => go(chapters[index + 1]?.id)}
+                onActiveParagraph={(idx) => {
+                  setSpokenIdx(idx);
+                  if (idx >= 0) {
+                    body.current?.children[idx]?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "center",
+                    });
+                  }
+                }}
+              />
+            )}
             <div
               id="content"
               ref={body}
@@ -133,11 +166,15 @@ export function ReaderView({ attributes, active }: PageProps) {
                     onSaved={reloadChapter}
                     report={report}
                   />
-                ) : chapter.body ? (
-                  chapter.body
-                    .split(/\n+/)
-                    .filter((p) => p.trim())
-                    .map((p, i) => <p key={i}>{p}</p>)
+                ) : paragraphs.length > 0 ? (
+                  paragraphs.map((p, i) => (
+                    <p
+                      key={i}
+                      className={spokenIdx === i ? "is-speaking" : undefined}
+                    >
+                      {p}
+                    </p>
+                  ))
                 ) : (
                   <p className="empty">Chương này chưa có nội dung.</p>
                 ))}
@@ -214,7 +251,8 @@ export function ReaderView({ attributes, active }: PageProps) {
             id="themeBtn"
             type="button"
             aria-pressed={dark}
-            onClick={() => theme(!dark)}
+            onClick={cycleTheme}
+            title="Chuyển nền đọc: Sáng → Vàng kem → Tối"
           >
             <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <g className="moon-icon">
@@ -235,7 +273,7 @@ export function ReaderView({ attributes, active }: PageProps) {
                 <path d="M12 2.5v2m0 15v2M2.5 12h2m15 0h2M5.25 5.25l1.4 1.4m10.7 10.7 1.4 1.4m0-13.5-1.4 1.4m-10.7 10.7-1.4 1.4" />
               </g>
             </svg>
-            <span>{dark ? "Ban ngày" : "Ban đêm"}</span>
+            <span>{themeLabel}</span>
           </button>
           <button
             id="fontBtn"
@@ -339,7 +377,7 @@ export function ReaderView({ attributes, active }: PageProps) {
         </dialog>
         <dialog id="fontDialog" aria-labelledby="fontTitle">
           <form method="dialog" className="dialog-head">
-            <h2 id="fontTitle">Cỡ chữ</h2>
+            <h2 id="fontTitle">Giao diện &amp; Cỡ chữ</h2>
             <button aria-label="Đóng">×</button>
           </form>
           <div className="font-actions">
@@ -362,6 +400,46 @@ export function ReaderView({ attributes, active }: PageProps) {
             >
               A+
             </button>
+          </div>
+          <div className="reader-pref-row">
+            <span>Nền đọc</span>
+            <div className="reader-pref-pills">
+              {(
+                [
+                  ["light", "Sáng"],
+                  ["sepia", "Vàng kem"],
+                  ["dark", "Ban đêm"],
+                ] as const
+              ).map(([m, lbl]) => (
+                <button
+                  key={m}
+                  type="button"
+                  className={mode === m ? "is-active" : ""}
+                  onClick={() => setMode(m)}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="reader-pref-row">
+            <span>Phông chữ</span>
+            <div className="reader-pref-pills">
+              <button
+                type="button"
+                className={font === "sans" ? "is-active" : ""}
+                onClick={() => setFont("sans")}
+              >
+                Hiện đại
+              </button>
+              <button
+                type="button"
+                className={font === "serif" ? "is-active" : ""}
+                onClick={() => setFont("serif")}
+              >
+                Sách in (Serif)
+              </button>
+            </div>
           </div>
         </dialog>
         <dialog id="shareDialog" aria-labelledby="shareTitle">

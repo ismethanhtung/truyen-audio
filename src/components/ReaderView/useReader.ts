@@ -10,14 +10,19 @@ import {
   type Chapter,
 } from "../../lib/api";
 
+export type ReaderTheme = "light" | "sepia" | "dark";
+export type ReaderFont = "sans" | "serif";
+
 export function useReader() {
   const [story, setStory] = useState(0),
     [seq, select] = useState(0),
     [vi, setVi] = useState(true),
     [inspect, setInspect] = useState(false),
     [rev, bumpRev] = useState(0);
-  const [dark, theme] = useState(false),
-    [size, resize] = useState(16),
+  const [mode, setMode] = useState<ReaderTheme>("light"),
+    [font, setFont] = useState<ReaderFont>("sans"),
+    [size, resize] = useState(17),
+    [progress, setProgress] = useState(0),
     [message, report] = useState("");
   const [url, link] = useState("");
   const audio = useRef<HTMLAudioElement>(null),
@@ -60,13 +65,18 @@ export function useReader() {
     setStory(Number(paths[2]));
     select(Number(paths[4]));
     setVi(new URLSearchParams(location.search).get("lang") !== "zh");
-    theme(localStorage.getItem("thongtha-reader-theme") === "dark");
+    const savedTheme = localStorage.getItem("thongtha-reader-theme");
+    if (savedTheme === "dark" || savedTheme === "sepia" || savedTheme === "light") {
+      setMode(savedTheme);
+    }
+    const savedFont = localStorage.getItem("thongtha-reader-font");
+    if (savedFont === "serif" || savedFont === "sans") setFont(savedFont);
     resize(
       Math.min(
         30,
         Math.max(
           14,
-          Number(localStorage.getItem("thongtha-reader-size")) || 16,
+          Number(localStorage.getItem("thongtha-reader-size")) || 17,
         ),
       ),
     );
@@ -74,11 +84,36 @@ export function useReader() {
   }, []);
   useEffect(() => {
     if (!story) return;
-    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document.documentElement.dataset.theme = mode;
+    document.documentElement.dataset.font = font;
     document.documentElement.style.setProperty("--reading-size", size + "px");
-    localStorage.setItem("thongtha-reader-theme", dark ? "dark" : "light");
+    localStorage.setItem("thongtha-reader-theme", mode);
+    localStorage.setItem("thongtha-reader-font", font);
     localStorage.setItem("thongtha-reader-size", String(size));
-  }, [dark, size, story]);
+  }, [mode, font, size, story]);
+  useEffect(() => {
+    const onScroll = () => {
+      const h =
+        document.documentElement.scrollHeight - window.innerHeight;
+      setProgress(h > 0 ? Math.min(100, Math.max(0, (window.scrollY / h) * 100)) : 0);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowLeft" && index > 0) {
+        go(chapters[index - 1]?.id);
+      } else if (e.key === "ArrowRight" && index >= 0 && index < chapters.length - 1) {
+        go(chapters[index + 1]?.id);
+      }
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("keydown", onKey);
+    onScroll();
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [index, chapters, vi]);
   useEffect(() => {
     if (!message) return;
     const t = setTimeout(() => report(""), 2600);
@@ -156,8 +191,14 @@ export function useReader() {
     inspect,
     setInspect,
     reloadChapter: () => bumpRev((n) => n + 1),
-    dark,
-    theme,
+    mode,
+    setMode,
+    dark: mode === "dark",
+    cycleTheme: () =>
+      setMode((m) => (m === "light" ? "sepia" : m === "sepia" ? "dark" : "light")),
+    font,
+    setFont,
+    progress,
     size,
     resize,
     message: message || error,

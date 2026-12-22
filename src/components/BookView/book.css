@@ -15,3 +15,21 @@
 @media(max-width:350px){.hero-grid{grid-template-columns:83px minmax(0,1fr)}.site-nav{font-size:11px}.latest{display:block}.latest a{display:block}.brand svg{width:21px;height:21px}}
 
 .quick-tools{display:none}@media(min-width:1240px){.quick-tools{display:grid;position:fixed;right:12px;bottom:120px;z-index:2;width:72px;border-radius:9px;background:#fff;box-shadow:0 7px 34px #00000012;overflow:hidden}.quick-tools a{display:grid;justify-items:center;align-content:center;gap:5px;min-height:64px;font-size:12px}.quick-tools svg{width:19px;height:19px}.quick-tools a:hover{background:#fafafa}}
+.pill.saved-pill{background:#e7f3ee;color:#1f5e4d;font-weight:600;border:1px solid #b6dacb}
+.pill.saved-pill:hover{background:#d7ece3}
+.author-link{display:grid;justify-items:center;gap:12px;color:inherit}
+.author-link:hover strong{color:#bd4518}
+.shelf-toast{margin-top:8px;font-size:12px;color:#1f5e4d;font-weight:500}
+.related-section{margin-top:42px}
+.related-more{font-size:13px;color:#ed642a;font-weight:600}
+.related-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding-top:20px}
+.related-card{display:flex;gap:12px;padding:12px;border-radius:8px;border:1px solid #f0ede8;background:#fcfbf9;transition:transform .15s,box-shadow .15s}
+.related-card:hover{transform:translateY(-2px);box-shadow:0 8px 20px rgba(0,0,0,.06)}
+.related-cover{width:64px;height:86px;flex:none;border-radius:4px;overflow:hidden;background:#ece8e0;display:grid;place-items:center;font:700 22px/1 Georgia,serif;color:#6b6459;position:relative}
+.related-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.related-info{min-width:0;display:flex;flex-direction:column;gap:4px}
+.related-info strong{font-size:14px;line-height:1.35;color:#222;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.related-info small{font-size:12px;color:#737373;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.related-info span{margin-top:auto;font-size:11.5px;color:#8c857b}
+@media(max-width:900px){.related-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.related-grid{grid-template-columns:1fr}}
