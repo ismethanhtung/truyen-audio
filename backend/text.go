@@ -456,24 +456,32 @@ func convertWithStory(text string, storyID int) string {
 	}, strings.TrimSpace(result))
 }
 
-var numbered = regexp.MustCompile(`^第(\d+)章\s*(.*)$`)
+var numbered = regexp.MustCompile(`^第\s*([0-9零〇一二两兩三四五六七八九十百千万萬]+)\s*[章回节節卷]\s*[:：\-—·.]*\s*(.*)$`)
 
 func titleVI(title string) string {
 	return titleVIWithStory(title, 0)
 }
 
 func titleVIWithStory(title string, storyID int) string {
+	title = strings.TrimSpace(title)
 	prefix := ""
 	if m := numbered.FindStringSubmatch(title); m != nil {
-		prefix = "Chương " + m[1]
-		title = m[2]
+		if n := number(m[1]); n > 0 {
+			prefix = fmt.Sprintf("Chương %d", n)
+		} else {
+			prefix = "Chương " + m[1]
+		}
+		title = strings.TrimSpace(m[2])
 		if title != "" {
-			prefix += " — "
+			prefix += ": "
 		}
 	}
 	special := map[string]string{"黄鸟": "Chim hoàng điểu", "背着一座银山": "Cõng cả một núi bạc", "离真死了": "Ly Chân đã chết", "人生梦复梦": "Đời người, mộng nối mộng", "人各梦魂中": "Mỗi người trong một giấc mộng"}
 	if v := special[title]; v != "" {
 		return prefix + v
+	}
+	if title == "" {
+		return prefix
 	}
 	return prefix + convertWithStory(title, storyID)
 }
