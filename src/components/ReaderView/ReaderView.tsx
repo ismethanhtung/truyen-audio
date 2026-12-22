@@ -204,6 +204,13 @@ export function ReaderView({ attributes, active }: PageProps) {
               Chương trước
             </button>
             <button
+              id="tocBot"
+              type="button"
+              onClick={() => dialog("toc")?.showModal()}
+            >
+              Mục lục
+            </button>
+            <button
               id="nextBot"
               type="button"
               disabled={index < 0 || index >= chapters.length - 1}
