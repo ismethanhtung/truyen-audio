@@ -57,10 +57,10 @@ html, body {
 .qd-sub-nav a {
   height: 44px;
   line-height: 42px;
-  padding: 0 15px;
+  padding: 0 11px;
   color: #e5e5e5;
   text-decoration: none;
-  font-size: 14px;
+  font-size: 13.5px;
   white-space: nowrap;
   border-top: 2px solid transparent;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
@@ -74,7 +74,7 @@ html, body {
 .qd-sub-search {
   display: flex;
   align-items: center;
-  width: 248px;
+  width: 205px;
   height: 28px;
   flex-shrink: 0;
 }

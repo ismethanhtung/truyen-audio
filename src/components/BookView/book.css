@@ -65,10 +65,14 @@
 .qdb-nav-links {
   display: flex;
   align-items: center;
-  gap: 22px;
-  font-size: 15px;
+  gap: 16px;
+  font-size: 14px;
   color: #202328;
   margin-right: auto;
+  white-space: nowrap;
+}
+.qdb-nav-links a {
+  white-space: nowrap;
 }
 .qdb-nav-links a:hover {
   color: #e03a3e;
@@ -81,11 +85,12 @@
 .qdb-nav-search {
   display: flex;
   align-items: center;
-  width: 260px;
-  height: 40px;
+  width: 210px;
+  height: 38px;
   background: #f2f2f4;
-  border-radius: 20px;
+  border-radius: 19px;
   padding: 0 14px;
+  flex-shrink: 0;
 }
 .qdb-nav-search input {
   flex: 1;
@@ -603,7 +608,7 @@
 }
 .toc-tools input {
   cursor: text;
-  width: 180px;
+  width: 205px;
 }
 .toc-tools button:hover,
 .toc-tools button[aria-pressed="true"] {
