@@ -22,7 +22,7 @@ export function LeaderboardView({ active }: PageProps) {
         <a href="/thu-vien"><span>Thư viện</span></a>
         <a href="/tu-truyen"><span>Tủ truyện</span></a>
         <a href="/bang-xep-hang" className="is-active" aria-current="page"><span>Xếp hạng</span></a>
-        <a href="/#writer"><span>Tác giả</span></a>
+        <a href="/tim-kiem"><span>Tìm kiếm</span></a>
       </nav>
     </div>
   );

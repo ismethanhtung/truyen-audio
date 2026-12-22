@@ -164,10 +164,20 @@ export function Rankings() {
             </p>
           </div>
           <div className="rank-list" id="rankList">
-            {error ||
+            {error ? (
+              <p style={{ padding: "24px 0", color: "#b91c1c" }}>{error}</p>
+            ) : list.length === 0 ? (
+              <p style={{ padding: "32px 0", color: "#6b7280" }}>
+                Chưa có truyện nào trong bảng xếp hạng này.{" "}
+                <a href="/thu-vien" style={{ color: "#ed642a", fontWeight: 600 }}>
+                  Khám phá thư viện ›
+                </a>
+              </p>
+            ) : (
               list.map((b, i) => (
                 <Card key={b.id} kind="rank" index={i} book={b} />
-              ))}
+              ))
+            )}
           </div>
         </section>
       </div>

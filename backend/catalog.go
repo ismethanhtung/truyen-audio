@@ -146,7 +146,7 @@ func book(ctx context.Context, db *sql.DB, path string, vietnamese, withTokens b
 				go func(id int) {
 					qCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 					defer cancel()
-					_, _ = db.ExecContext(qCtx, "UPDATE stories SET reads=COALESCE(reads,0)+1 WHERE id=?", id)
+					_, _ = db.ExecContext(qCtx, "UPDATE stories SET read_count=COALESCE(read_count,0)+1 WHERE id=?", id)
 				}(sid)
 			}
 			if str(chapter["body"]) == "" && r2 != nil {
@@ -216,15 +216,15 @@ func book(ctx context.Context, db *sql.DB, path string, vietnamese, withTokens b
 func relatedBooks(ctx context.Context, db *sql.DB, id string) (any, error) {
 	var g string
 	_ = db.QueryRowContext(ctx, "SELECT COALESCE(genre,'') FROM stories WHERE id=?", id).Scan(&g)
-	return rows(ctx, db, `SELECT s.id, s.title, s.author, s.genre, s.status, s.reads,
-		(s.cover IS NOT NULL AND LENGTH(s.cover) > 0) AS hasCover,
+	return rows(ctx, db, `SELECT s.id, s.title, s.author, s.genre, s.status, s.read_count AS `+"`reads`"+`,
+		(s.cover_hash IS NOT NULL OR s.cover IS NOT NULL) AS hasCover,
 		COUNT(DISTINCT c.id) AS total,
 		COUNT(DISTINCT CASE WHEN c.active_audio IS NOT NULL THEN c.id END) AS audioCount
 		FROM stories s
 		LEFT JOIN chapters c ON c.story_id=s.id AND c.published=1
 		WHERE s.id != ?
 		GROUP BY s.id
-		ORDER BY (s.genre = ?) DESC, s.reads DESC, s.id DESC
+		ORDER BY (s.genre = ?) DESC, s.read_count DESC, s.id DESC
 		LIMIT 6`, id, g)
 }
 

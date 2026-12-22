@@ -21,7 +21,7 @@ export function LibraryView({ active }: PageProps) {
         <a href="/thu-vien" className="is-active" aria-current="page"><span>Thư viện</span></a>
         <a href="/tu-truyen"><span>Tủ truyện</span></a>
         <a href="/bang-xep-hang"><span>Xếp hạng</span></a>
-        <a href="/#writer"><span>Tác giả</span></a>
+        <a href="/tim-kiem"><span>Tìm kiếm</span></a>
       </nav>
     </div>
   );
