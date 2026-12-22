@@ -1028,11 +1028,20 @@ func GetNovelChapter(ctx context.Context, db *sql.DB, novelID int64, seq int, pr
 				"quality":  "vip",
 				"sourceId": activeSrc.ID,
 				"provider": activeSrc.Provider,
-				"note":     fmt.Sprintf("Chương này bị khóa VIP trên nguồn %s. Vui lòng quay lại trang truyện và chọn nguồn miễn phí (như PTWXZ hoặc Qimao).", providerDisplayName(activeSrc.Provider)),
+				"note":     fmt.Sprintf("Chương này bị khóa VIP trên nguồn %s. Vui lòng quay lại trang truyện và chọn nguồn miễn phí khác (như PTWXZ hoặc TXT80).", providerDisplayName(activeSrc.Provider)),
 			}, nil
 		}
 		if ferr != nil {
-			return nil, ferr
+			return object{
+				"id":       seq,
+				"page":     fmt.Sprintf("ns%dc%d", activeSrc.ID, seq),
+				"title":    titleVIWithStory(origTitle, storyDictID),
+				"body":     "",
+				"quality":  "error",
+				"sourceId": activeSrc.ID,
+				"provider": activeSrc.Provider,
+				"note":     fmt.Sprintf("Nguồn %s tạm thời không trả được chương này (%v). Hãy thử lại sau hoặc chọn nguồn khác ở trang truyện.", providerDisplayName(activeSrc.Provider), ferr),
+			}, nil
 		}
 		rawBody = body
 

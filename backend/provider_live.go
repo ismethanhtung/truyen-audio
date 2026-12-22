@@ -355,7 +355,7 @@ func (qimaoProvider) FetchChapter(ctx context.Context, extID, _, chExtID string)
 	})
 	body := strings.Join(lines, "\n\n")
 	if utf8.RuneCountInString(body) < 10 {
-		return "", validation("Qimao: không đọc được nội dung chương (có thể yêu cầu đăng nhập/ứng dụng).")
+		return "", errVIPChapter
 	}
 	return body, nil
 }
