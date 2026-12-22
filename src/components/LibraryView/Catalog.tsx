@@ -54,7 +54,15 @@ function Card({
         }
       >
         {src ? (
-          <img src={src} loading="lazy" alt="" referrerPolicy="no-referrer" />
+          <img
+            src={src}
+            loading="lazy"
+            alt=""
+            referrerPolicy="no-referrer"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).style.display = "none";
+            }}
+          />
         ) : (
           <>
             <b>{b.title[0]}</b>

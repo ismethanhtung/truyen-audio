@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { getSession, sessionToken } from "../../lib/api";
+
 export function Topbar({ page, active }: { page: string; active?: string }) {
   const [signed, set] = useState<boolean | null>(null);
-  const [scrolled, scroll] = useState(false);
   useEffect(() => {
     if (page === "auth") return;
     function check() {
@@ -14,16 +14,11 @@ export function Topbar({ page, active }: { page: string; active?: string }) {
         .then((me) => set(!!me.email))
         .catch(() => set(true));
     }
-    const move = () => scroll(window.scrollY > 40);
     check();
-    move();
     window.addEventListener("pageshow", check);
-    window.addEventListener("scroll", move);
-    return () => {
-      window.removeEventListener("pageshow", check);
-      window.removeEventListener("scroll", move);
-    };
+    return () => window.removeEventListener("pageshow", check);
   }, [page]);
+
   const current = active || page;
   const searchId =
     page === "library"
@@ -31,31 +26,18 @@ export function Topbar({ page, active }: { page: string; active?: string }) {
       : page === "rank"
         ? "rankSearchForm"
         : "topbarSearch";
+
   return (
-    <header
-      id="siteHeader"
-      className={"thongtha-topbar" + (scrolled ? " scrolled" : "")}
-      data-page={page}
-    >
-      <div className="tt-topbar-inner">
-        <a className="tt-brand" href="/" aria-label="Thong Thả, trang chủ">
-          <span className="tt-app-icon" aria-hidden="true">
-            <img
-              src="/fanqie/assets/img/logo-header.png"
-              alt=""
-              width="445"
-              height="84"
-            />
+    <header id="siteHeader" className="qd-sub-header" data-page={page}>
+      <div className="qd-sub-inner">
+        <a className="qd-sub-brand" href="/" aria-label="Thong Thả, trang chủ">
+          <span className="qd-sub-mark" aria-hidden="true">
+            T
           </span>
           <span>Thong Thả</span>
         </a>
-        <span className="tt-auth-label">Tài khoản</span>
-        <nav className="tt-auth-nav" aria-label="Điều hướng tài khoản">
-          <a href="/">Trang chủ</a>
-          <a href="/thu-vien">Thư viện</a>
-          <a href="/tu-truyen">Tủ truyện</a>
-        </nav>
-        <nav className="tt-nav" aria-label="Điều hướng chính">
+
+        <nav className="qd-sub-nav" aria-label="Điều hướng chính">
           <a
             data-tab="home"
             aria-current={current === "home" ? "page" : undefined}
@@ -68,14 +50,7 @@ export function Topbar({ page, active }: { page: string; active?: string }) {
             aria-current={current === "library" ? "page" : undefined}
             href="/thu-vien"
           >
-            Thư viện
-          </a>
-          <a
-            data-tab="shelf"
-            aria-current={current === "shelf" ? "page" : undefined}
-            href="/tu-truyen"
-          >
-            Tủ truyện
+            Tất cả truyện
           </a>
           <a
             data-tab="rank"
@@ -84,15 +59,28 @@ export function Topbar({ page, active }: { page: string; active?: string }) {
           >
             Bảng xếp hạng
           </a>
-          <a className="tt-extra" href="/thu-vien?format=audio">
-            Truyện audio
+          <a
+            data-tab="shelf"
+            aria-current={current === "shelf" ? "page" : undefined}
+            href="/tu-truyen"
+          >
+            Tủ truyện
           </a>
-          <a className="tt-extra" href="/tim-kiem">
-            Tìm kiếm
+          <a className="qd-sub-extra" href="/thu-vien?format=audio">
+            Truyện Audio
+          </a>
+          <a
+            className="qd-sub-extra"
+            data-tab="search"
+            aria-current={current === "search" ? "page" : undefined}
+            href="/tim-kiem"
+          >
+            Nhúng link
           </a>
         </nav>
+
         <form
-          className="tt-search"
+          className="qd-sub-search"
           id={searchId}
           action="/tim-kiem"
           role="search"
@@ -102,8 +90,8 @@ export function Topbar({ page, active }: { page: string; active?: string }) {
             id="searchInput"
             name="q"
             autoComplete="off"
-            placeholder="Nhập tên truyện hoặc tác giả"
-            aria-label="Nhập tên truyện hoặc tác giả"
+            placeholder="Tìm truyện hoặc dán link Trung…"
+            aria-label="Tìm truyện hoặc dán link Trung"
             required
           />
           <button type="submit" aria-label="Tìm kiếm">
@@ -111,7 +99,7 @@ export function Topbar({ page, active }: { page: string; active?: string }) {
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
-              strokeWidth="1.7"
+              strokeWidth="2"
               aria-hidden="true"
             >
               <circle cx="10.5" cy="10.5" r="6.5" />
@@ -119,46 +107,38 @@ export function Topbar({ page, active }: { page: string; active?: string }) {
             </svg>
           </button>
         </form>
-        <div className="tt-account">
-          <div className="tt-guest-links" hidden={signed !== false}>
+
+        <div className="qd-sub-auth">
+          {signed === false && (
+            <>
+              <a
+                className="qd-sub-login"
+                data-tab="login"
+                aria-current={current === "login" ? "page" : undefined}
+                href="/dang-nhap"
+              >
+                Đăng nhập
+              </a>
+              <a
+                className="qd-sub-reg"
+                data-tab="register"
+                aria-current={current === "register" ? "page" : undefined}
+                href="/dang-ky"
+              >
+                Đăng ký
+              </a>
+            </>
+          )}
+          {signed && (
             <a
-              data-tab="login"
-              aria-current={current === "login" ? "page" : undefined}
-              href="/dang-nhap"
+              className="qd-sub-user"
+              data-tab="account"
+              aria-current={current === "account" ? "page" : undefined}
+              href="/tai-khoan"
             >
-              Đăng nhập
+              Tài khoản
             </a>
-            <a
-              data-tab="register"
-              aria-current={current === "register" ? "page" : undefined}
-              href="/dang-ky"
-            >
-              Đăng ký
-            </a>
-          </div>
-          <a
-            className="tt-avatar"
-            data-tab="account"
-            aria-current={current === "account" ? "page" : undefined}
-            href="/tai-khoan"
-            aria-label="Tài khoản"
-            title="Tài khoản"
-            hidden={!signed}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.6"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="8" r="3.2" />
-              <path
-                d="M5 20v-1.4a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5V20"
-                strokeLinecap="round"
-              />
-            </svg>
-          </a>
+          )}
         </div>
       </div>
     </header>

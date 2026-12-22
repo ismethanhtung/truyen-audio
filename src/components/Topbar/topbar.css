@@ -1,89 +1,187 @@
-@import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap');
-.thongtha-topbar,.thongtha-topbar *{box-sizing:border-box}
-.thongtha-topbar{--tt-ink:#171717;--tt-bg:#fff;--tt-search:#f3f3f3;--tt-line:#ececec;position:sticky;inset:0 0 auto;z-index:1000;background:var(--tt-bg);color:var(--tt-ink);border-bottom:1px solid var(--tt-line);font:400 14px/18px "Be Vietnam Pro",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-.thongtha-topbar[data-page=home]{position:fixed;--tt-bg:transparent;--tt-line:transparent;--tt-search:#ffffffcf;transition:background-color .25s ease,border-color .25s ease}
-.thongtha-topbar[data-page=home].scrolled{--tt-bg:#fff;--tt-line:#ececec;--tt-search:#f3f3f3}
-.thongtha-topbar[data-page=auth]{color-scheme:dark;--tt-ink:#f5f5f5;--tt-bg:#171717d9;--tt-search:#3b3b3b;--tt-line:#ffffff20}
-.tt-topbar-inner{width:min(1240px,calc(100% - 40px));margin-inline:auto;min-height:79px;display:flex;align-items:center;gap:0}
-.tt-brand{display:inline-flex;align-items:center;gap:9px;flex:none;font:600 18px/1.15 "Be Vietnam Pro",-apple-system,sans-serif;letter-spacing:-.025em;white-space:nowrap}
-.thongtha-topbar a{color:inherit!important;text-decoration:none!important}.thongtha-topbar a:hover{color:#d95022!important}
-.tt-brand svg{width:28px;height:28px;display:block}
-.tt-nav{display:flex;margin-inline:20px auto;align-items:center;white-space:nowrap}
-.tt-nav a{position:relative;margin:0;padding:0 12px}.tt-nav a:after{content:"";position:absolute;left:12px;right:12px;bottom:-6px;border-bottom:1px solid currentColor;transform:scaleX(0);transform-origin:left;transition:transform .2s ease}.tt-nav a:hover:after{transform:scaleX(1)}
-.thongtha-topbar [aria-current=page]{font-weight:700}
-.tt-search{position:relative;display:flex;align-items:center;flex:1 1 224px;min-width:140px;max-width:320px;height:32px;margin:0 16px 0 10px;background:var(--tt-search);border-radius:17px;padding:0 36px 0 14px}
-.tt-search input{width:100%;height:100%;min-width:0;padding:0;border:0;background:none;color:var(--tt-ink);font:inherit;font-size:12px;text-align:left}
-.tt-search input::placeholder{color:inherit;opacity:.65}.tt-search button{position:absolute;inset:0 8px 0 auto;background:none;border:0;border-radius:50%;color:inherit;cursor:pointer;padding:0 5px}
-.tt-search svg{width:16px;height:16px;display:block}
-.tt-account{position:relative;flex:none;display:flex;align-items:center;white-space:nowrap;min-block-size:32px;padding-inline-start:17px}
-.tt-account:before{content:"";position:absolute;inset-inline-start:0;width:1px;height:13px;background:currentColor;opacity:.45}
-.tt-account [hidden]{display:none!important}
-.thongtha-topbar :focus-visible{outline:2px solid #df5f2d;outline-offset:3px}
-/* Original app mark; keep the Vietnamese name as text rather than the wordmark in the source image. */
-.tt-app-icon{--tt-icon-size:28px;display:block;position:relative;inline-size:calc(var(--tt-icon-size) + 2px);block-size:var(--tt-icon-size);overflow:hidden;flex:none}
-.tt-app-icon img{display:block;block-size:100%;inline-size:auto;max-inline-size:none}
-.tt-auth-label,.tt-auth-nav{display:none}
-.tt-guest-links{display:flex;align-items:center;gap:16px}
-.tt-avatar{inline-size:32px;block-size:32px;display:grid;place-items:center;background:#fff0e8;color:#8f3a21!important;border-radius:50%}
-.thongtha-topbar .tt-avatar{color:#8f3a21!important}
-.thongtha-topbar .tt-avatar:hover{background:#ffe3d2}
-.tt-avatar svg{width:19px;height:19px}
-
-.thongtha-topbar[data-page=auth]{--tt-ink:#f7f7f7;--tt-bg:transparent;--tt-line:transparent;position:relative}
-.thongtha-topbar[data-page=auth] .tt-topbar-inner{width:min(992px,calc(100% - 48px));min-height:76px;display:flex;padding:0;gap:0}
-.thongtha-topbar[data-page=auth] .tt-brand{margin:0;font-size:17px;font-weight:500}
-.thongtha-topbar[data-page=auth] :is(.tt-nav,.tt-search,.tt-account){display:none}
-.tt-auth-label{margin-inline-start:9px;padding-inline-start:9px;border-inline-start:1px solid #ffffff70;color:#f2f2f2;font-size:13px;white-space:nowrap}
-.thongtha-topbar[data-page=auth] .tt-auth-label{display:block}
-.thongtha-topbar[data-page=auth] .tt-auth-nav{display:flex;align-items:center;gap:clamp(18px,3.1vw,41px);margin-inline-start:auto;padding-inline-start:16px;white-space:nowrap;font-size:13px}
-.thongtha-topbar[data-page=auth] a:hover{color:#ffb49a!important}
-
-.thongtha-topbar[data-page=search] .tt-search{display:none}
-@media(max-width:1239px){
-  .tt-nav{margin-inline-start:12px}
-  .tt-nav a{padding-inline:8px}
-  .tt-nav a:after{left:8px;right:8px}
-  .tt-search{margin-right:12px}
-  .tt-account{padding-inline-start:13px}
+/* Qidian Dark Charcoal Inner-Page Topbar (#3e3d43 + #bf2c24 red accent) */
+html, body {
+  margin: 0;
+  padding: 0;
 }
-@media(max-width:1100px){.tt-extra{display:none}}
-@media(max-width:910px){
-  .thongtha-topbar:not([data-page=auth]) .tt-topbar-inner{
-    width:calc(100% - 32px);min-height:auto;padding-block:9px;display:grid;
-    grid-template-columns:auto minmax(0,1fr) auto;gap:9px 10px
+
+.qd-sub-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 44px;
+  background: #3e3d43;
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+  font: 14px/1.4 "Be Vietnam Pro", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.qd-sub-header *, .qd-sub-header *::before, .qd-sub-header *::after {
+  box-sizing: border-box;
+}
+.qd-sub-inner {
+  width: 1200px;
+  max-width: calc(100% - 32px);
+  height: 100%;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.qd-sub-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #fff;
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  flex-shrink: 0;
+}
+.qd-sub-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 4px;
+  background: linear-gradient(135deg, #cf352c, #a81f18);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font: 700 15px/1 Georgia, serif;
+}
+.qd-sub-nav {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  margin-right: auto;
+  overflow-x: auto;
+}
+.qd-sub-nav a {
+  height: 44px;
+  line-height: 42px;
+  padding: 0 15px;
+  color: #e5e5e5;
+  text-decoration: none;
+  font-size: 14px;
+  white-space: nowrap;
+  border-top: 2px solid transparent;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+.qd-sub-nav a:hover,
+.qd-sub-nav a[aria-current="page"] {
+  background: #252428;
+  color: #fff;
+  border-top-color: #ed4259;
+}
+.qd-sub-search {
+  display: flex;
+  align-items: center;
+  width: 248px;
+  height: 28px;
+  flex-shrink: 0;
+}
+.qd-sub-search input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 2px 0 0 2px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #262626;
+  font: 12.5px inherit;
+  outline: none;
+}
+.qd-sub-search input:focus {
+  background: #fff;
+}
+.qd-sub-search button {
+  width: 30px;
+  height: 28px;
+  border: 0;
+  border-radius: 0 2px 2px 0;
+  background: #bf2c24;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.qd-sub-search button:hover {
+  background: #ed4259;
+}
+.qd-sub-search svg {
+  width: 14px;
+  height: 14px;
+}
+.qd-sub-auth {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  font-size: 12.5px;
+}
+.qd-sub-login {
+  background: #e5353e;
+  color: #fff;
+  padding: 3px 11px;
+  border-radius: 12px;
+  text-decoration: none;
+}
+.qd-sub-login:hover {
+  background: #bf2c24;
+  color: #fff;
+}
+.qd-sub-reg,
+.qd-sub-user {
+  color: #ddd;
+  text-decoration: none;
+}
+.qd-sub-reg:hover,
+.qd-sub-user:hover {
+  color: #fff;
+}
+
+/* Shared Qidian Footer */
+.qd-global-footer {
+  background: #fafafa;
+  border-top: 1px solid #e8e8e8;
+  padding: 28px 16px 36px;
+  text-align: center;
+  font: 12px/1.6 "Be Vietnam Pro", "PingFang SC", -apple-system, sans-serif;
+  color: #888;
+}
+.qd-global-footer-links {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-bottom: 10px;
+  color: #444;
+}
+.qd-global-footer-links a {
+  color: inherit;
+  text-decoration: none;
+}
+.qd-global-footer-links a:hover {
+  color: #ed4259;
+}
+.qd-global-footer p {
+  margin: 0;
+}
+
+@media (max-width: 960px) {
+  .qd-sub-extra,
+  .qd-sub-search {
+    display: none;
   }
-  .tt-nav{grid-row:2;grid-column:1/-1;justify-content:space-evenly;margin:0}
-  .tt-nav a{padding:0}
-  .tt-nav a:after{left:0;right:0}
-  .tt-search{margin:0;width:100%;min-width:0;justify-self:center}
-  .tt-account{padding-inline-start:0}
-  .tt-account:before{display:none}
-  .thongtha-topbar[data-page=search] .tt-account{grid-column:3}
 }
-@media(max-width:740px){
-  .tt-brand{font-size:16px;gap:5px}
-  .tt-brand .tt-app-icon{--tt-icon-size:24px}
-  .tt-account{font-size:12px}
-  .tt-guest-links{gap:12px}
-  .tt-nav{justify-content:space-between;font-size:clamp(11px,3.4vw,14px)}
-  .thongtha-topbar[data-page=auth] .tt-topbar-inner{width:calc(100% - 32px);min-height:60px}
-  .thongtha-topbar[data-page=auth] .tt-auth-nav{gap:15px;font-size:12px}
-}
-@media(max-width:460px){
-  .tt-search{grid-column:1/-1;grid-row:3;max-width:none}
-  .tt-account{grid-column:3}
-}
-@media(max-width:470px){.thongtha-topbar[data-page=auth] .tt-auth-nav a:nth-child(2){display:none}}
-@media(max-width:350px){
-  .thongtha-topbar[data-page=auth] .tt-auth-nav a:last-child{display:none}
-  .thongtha-topbar[data-page=auth] .tt-brand{font-size:15px}
-}
-
-/* Crop bottom 15% WWW.TXT02.COM watermark on legacy txt80.cc cover images */
-img[src*="txt80.cc"] {
-  object-fit: cover;
-  object-position: top center;
-  clip-path: inset(0 0 14% 0);
-  transform: scale(1.17);
-  transform-origin: top center;
+@media (max-width: 640px) {
+  .qd-sub-inner {
+    gap: 10px;
+  }
+  .qd-sub-nav a {
+    padding: 0 9px;
+    font-size: 13px;
+  }
+  .qd-sub-reg {
+    display: none;
+  }
 }

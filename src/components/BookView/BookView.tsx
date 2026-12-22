@@ -14,48 +14,35 @@ import {
   format,
   demo,
 } from "../../lib/api";
+import { Topbar } from "../Topbar/Topbar";
+import { Footer } from "../Footer/Footer";
+import type { PageProps } from "../../App";
+import "./book.css";
+
 const editorialSynopsis: Readonly<Record<string, string>> = Object.freeze({
   txt9206:
     "Tiêu Viêm từng là thiên tài của Tiêu gia, cho đến khi tu vi tụt dốc không rõ lý do. Sau khi lời hôn ước bị hủy, cậu gặp Dược Lão, một luyện dược sư ẩn trong chiếc nhẫn mẹ để lại. Từ đó, Tiêu Viêm vừa học luyện dược, vừa truy tìm những ngọn dị hỏa để giành lại thực lực và tự định đoạt con đường của mình.",
   txt7002:
     "Sau khi chuyển sinh đến Đấu La Đại Lục, Đường Tam lớn lên trong một thế giới nơi mỗi người thức tỉnh một võ hồn. Võ hồn tưởng chừng tầm thường không ngăn cậu gia nhập học viện Sử Lai Khắc, kết bạn với Tiểu Vũ và cùng đồng đội rèn luyện. Khi thân thế dần hé lộ, hành trình trở thành hồn sư của Đường Tam cũng cuốn cậu vào cuộc đối đầu với Võ Hồn Điện.",
 });
-const known: Record<string, string[]> = {
-  1: [
-    "Truyện ngắn",
-    "Một tiếng chuông dưới đáy sông, một chiếc chìa khóa cũ và người cha mất tích từ mười năm trước.",
-  ],
-  2: [
-    "Tiên hiệp",
-    "Từ một thị trấn làm gốm nhỏ bé, thiếu niên Trần Bình An bước vào thế giới rộng lớn của kiếm khách và tiên nhân.",
-  ],
-  3: [
-    "Truyện ngắn",
-    "Bức thư đầu tiên bà ngoại gửi cho tôi là một chiếc phong bì rỗng.",
-  ],
-  4: [
-    "Truyện ngắn",
-    "Sáu tháng qua, đêm nào người khách ấy cũng ngủ quên trên chuyến xe cuối.",
-  ],
-};
-import { Topbar } from "../Topbar/Topbar";
-import { Footer } from "../Footer/Footer";
-import type { PageProps } from "../../App";
-import "./book.css";
-export function BookView({ attributes, active }: PageProps) {
+
+export function BookView({ active }: PageProps) {
   const [id, setId] = useState(""),
     [sourceId, setSourceId] = useState<number>(0),
     [refreshTick, setRefreshTick] = useState(0),
     [query, search] = useState(""),
     [reverse, sort] = useState(false),
     [copied, copy] = useState(false),
+    [coverBroken, setCoverBroken] = useState(false),
     [shelfBusy, setShelfBusy] = useState(false),
     [shelfMsg, setShelfMsg] = useState("");
+
   useEffect(() => {
     setId(location.pathname.split("/")[2]);
     const s = Number(new URLSearchParams(location.search).get("source") || 0);
     if (s > 0) setSourceId(s);
   }, []);
+
   const isNumeric = /^\d+$/.test(id);
   const bookUrl = (() => {
     if (!id || demo) return "";
@@ -69,6 +56,7 @@ export function BookView({ attributes, active }: PageProps) {
     const qStr = qs.toString();
     return base + "/api/books/" + id + (qStr ? "?" + qStr : "");
   })();
+
   const { data: b, error } = useData<Book>(bookUrl);
   const { data: related = [] } = useData<Book[]>(
     isNumeric && !demo ? base + "/api/books/" + id + "/related" : "",
@@ -119,11 +107,14 @@ export function BookView({ attributes, active }: PageProps) {
       setShelfBusy(false);
     }
   }
+
   useEffect(() => {
+    setCoverBroken(false);
     if (b?.canonicalId) location.replace("/truyen/" + b.canonicalId);
     else if (b?.title) document.title = b.title + " · Thong Thả";
     else if (demo) location.replace("/test/ben-ke/");
   }, [b]);
+
   const chapters = b?.chapters || [],
     last = chapters.at(-1);
   const href = (seq: number) =>
@@ -144,171 +135,200 @@ export function BookView({ attributes, active }: PageProps) {
     { length: Math.ceil(matches.length / 100) },
     (_, i) => matches.slice(i * 100, i * 100 + 100),
   );
+  const coverSrc = !coverBroken && b ? cover(b) : "";
+
   return (
-    <>
-      <a className="skip" href="#main">
-          Đến nội dung
-        </a>
-        <Topbar page="library" active={active} />
-        <main id="main" tabIndex={-1}>
-          <p
-            className="wrap page-state"
-            role="status"
-            id="page-state"
-            hidden={!!b}
-          >
+    <div className="qd-book-page">
+      <Topbar page="library" active={active} />
+      <main id="main" className="qd-bwrap" tabIndex={-1}>
+        {!b ? (
+          <p className="page-state" role="status" id="page-state">
             {error || "Đang tải thông tin truyện…"}
           </p>
-          {b && (
-            <div id="novel">
-              <section className="hero" aria-labelledby="book-title">
-                <div className="wrap">
-                  <nav className="crumb" aria-label="Đường dẫn">
-                    <a href="/">Trang chủ</a>
-                    <span aria-hidden="true">/</span>
-                    <span id="crumb-title" aria-current="page">
-                      {b.title}
+        ) : (
+          <div id="novel">
+            <nav className="qd-crumb" aria-label="Đường dẫn">
+              <a href="/">Trang chủ</a>
+              <span aria-hidden="true">›</span>
+              {genre(b) && (
+                <>
+                  <a href={"/thu-vien?genre=" + encodeURIComponent(genre(b))}>
+                    {genre(b)}
+                  </a>
+                  <span aria-hidden="true">›</span>
+                </>
+              )}
+              <span id="crumb-title" aria-current="page">
+                {b.title}
+              </span>
+            </nav>
+
+            {/* Qidian Elevated Book Info Card */}
+            <section className="qd-book-hero" aria-labelledby="book-title">
+              <div className="qd-book-cover" id="book-cover">
+                {coverSrc ? (
+                  <img
+                    src={coverSrc}
+                    alt={b.title}
+                    referrerPolicy="no-referrer"
+                    onError={() => setCoverBroken(true)}
+                  />
+                ) : (
+                  <span>{b.title?.[0]}</span>
+                )}
+              </div>
+
+              <div className="qd-book-info">
+                <div className="qd-book-title-row">
+                  <h1 id="book-title">{b.title}</h1>
+                  <a
+                    className="qd-book-author-inline"
+                    href={"/tim-kiem?q=" + encodeURIComponent(b.author || "")}
+                  >
+                    Tác giả: <strong id="author-name">{b.author}</strong>
+                  </a>
+                </div>
+
+                <div className="qd-book-tags" id="book-tags">
+                  {b.status && <span className="qd-tag is-blue">{b.status}</span>}
+                  {genre(b) && (
+                    <a
+                      className="qd-tag is-red"
+                      href={"/thu-vien?genre=" + encodeURIComponent(genre(b))}
+                    >
+                      {genre(b)}
+                    </a>
+                  )}
+                  {sources.length > 0 && (
+                    <span className="qd-tag is-green">
+                      {sources.length} nguồn mirror
                     </span>
-                  </nav>
-                  <div className="hero-grid">
-                    <div className="cover" id="book-cover" aria-hidden="true">
-                      {cover(b) ? (
-                        <img src={cover(b)} alt="" referrerPolicy="no-referrer" />
-                      ) : (
-                        <span>{b.title?.[0]}</span>
-                      )}
+                  )}
+                  {b.audioCount > 0 && (
+                    <span className="qd-tag is-blue">Có Audio</span>
+                  )}
+                </div>
+
+                {b.originalTitle && (
+                  <p className="qd-book-orig">Tên gốc: {b.originalTitle}</p>
+                )}
+
+                <div className="qd-book-metrics">
+                  <div className="qd-metric">
+                    <strong id="book-count">{format(chapters.length)}</strong>
+                    <span>chương</span>
+                  </div>
+                  {sources.length > 0 && (
+                    <div className="qd-metric">
+                      <strong>{sources.length}</strong>
+                      <span>nguồn</span>
                     </div>
-                    <div className="intro">
-                      <h1 id="book-title">{b.title}</h1>
-                      <ul
-                        className="badges"
-                        id="book-tags"
-                        aria-label="Thông tin truyện"
-                      >
-                        {genre(b) && (
-                          <li>
-                            <a href={"/thu-vien?genre=" + encodeURIComponent(genre(b))}>
-                              {genre(b)}
-                            </a>
-                          </li>
-                        )}
-                        {b.status && <li>{b.status}</li>}
-                        {b.audioCount > 0 && <li>Có audio</li>}
-                      </ul>
-                      <p className="stat">
-                        <strong id="book-count">
-                          {format(chapters.length)}
-                        </strong>
-                        <span>chương</span>
-                        {b.reads > 0 && (
-                          <>
-                            <span aria-hidden="true">·</span>
-                            <strong>{format(b.reads)}</strong>
-                            <span>lượt đọc</span>
-                          </>
-                        )}
-                      </p>
-                      <p className="latest" hidden={!last} id="latest">
-                        <span>Chương mới nhất:</span>{" "}
-                        {last && (
-                          <a href={href(last.id)}>{chapterLabel(last)}</a>
-                        )}
-                      </p>
-                      <div className="actions" aria-label="Tùy chọn đọc">
-                        <a
-                          className="pill primary"
-                          id="read-first"
-                          hidden={!last}
-                          href={
-                            pos?.seq
-                              ? href(pos.seq) +
-                                (pos.paragraph
-                                  ? (activeSid ? "&p=" : "?p=") + pos.paragraph
-                                  : "")
-                              : href(chapters[0]?.id || 1)
-                          }
-                        >
-                          {pos?.seq
-                            ? `Đọc tiếp · Ch. ${pos.seq}`
-                            : "Bắt đầu đọc"}
-                        </a>
-                        {isNumeric && (
-                          <button
-                            className={
-                              "pill " + (isSaved ? "saved-pill" : "secondary")
-                            }
-                            type="button"
-                            disabled={shelfBusy}
-                            aria-pressed={isSaved}
-                            onClick={() => void toggleShelf()}
-                          >
-                            {isSaved ? "✓ Đã lưu tủ" : "+ Lưu tủ truyện"}
-                          </button>
-                        )}
-                        <a className="pill secondary" href="#muc-luc">
-                          Xem mục lục
-                        </a>
-                        <button
-                          className="pill share"
-                          type="button"
-                          id="share"
-                          onClick={async () => {
-                            try {
-                              await navigator.clipboard.writeText(
-                                location.href,
-                              );
-                              copy(true);
-                            } catch {
-                              window.prompt("Liên kết", location.href);
-                            }
-                          }}
-                          aria-label="Sao chép liên kết"
-                          title={copied ? "Đã sao chép" : "Sao chép liên kết"}
-                        >
-                          <svg viewBox="0 0 24 24" aria-hidden="true">
-                            <path d="m10 13 4-4m-6 6-1.5 1.5a3 3 0 0 1-4.2-4.2l4-4a3 3 0 0 1 4.2 0m3 7.7a3 3 0 0 0 4.2 0l4-4a3 3 0 0 0-4.2-4.2L16 9" />
-                          </svg>
-                        </button>
-                        <span id="share-state" role="status" className="sr" />
-                      </div>
-                    </div>
-                    <aside className="author" aria-label="Tác giả">
-                      <a
-                        className="author-link"
-                        href={"/tim-kiem?q=" + encodeURIComponent(b.author || "")}
-                        title={"Xem các truyện của " + b.author}
-                      >
-                        <div
-                          className="avatar"
-                          id="author-avatar"
-                          aria-hidden="true"
-                        >
-                          {b.author?.[0]}
-                        </div>
-                        <p className="author-line">
-                          <span>Tác giả</span>
-                          <strong id="author-name">{b.author}</strong>
-                        </p>
-                      </a>
-                      {shelfMsg && (
-                        <p className="shelf-toast" role="status">
-                          {shelfMsg}
-                        </p>
-                      )}
-                    </aside>
+                  )}
+                  <div className="qd-metric">
+                    <strong>{format(b.reads || 0)}</strong>
+                    <span>lượt đọc</span>
                   </div>
                 </div>
-              </section>
-              <div className="wrap content">
+
+                {last && (
+                  <p className="qd-book-latest" id="latest">
+                    Chương mới nhất:{" "}
+                    <a href={href(last.id)}>{chapterLabel(last)}</a>
+                  </p>
+                )}
+
+                <div className="qd-book-actions">
+                  {last && (
+                    <a
+                      className="qd-btn qd-btn-primary"
+                      id="read-first"
+                      href={
+                        pos?.seq
+                          ? href(pos.seq) +
+                            (pos.paragraph
+                              ? (activeSid ? "&p=" : "?p=") + pos.paragraph
+                              : "")
+                          : href(chapters[0]?.id || 1)
+                      }
+                    >
+                      {pos?.seq
+                        ? `Đọc tiếp · Ch. ${pos.seq}`
+                        : "Đọc ngay miễn phí"}
+                    </a>
+                  )}
+                  {isNumeric && (
+                    <button
+                      className={
+                        "qd-btn " + (isSaved ? "qd-btn-saved" : "qd-btn-blue")
+                      }
+                      type="button"
+                      disabled={shelfBusy}
+                      aria-pressed={isSaved}
+                      onClick={() => void toggleShelf()}
+                    >
+                      {isSaved ? "✓ Đã lưu tủ" : "+ Lưu tủ truyện"}
+                    </button>
+                  )}
+                  <a className="qd-btn qd-btn-outline" href="#muc-luc">
+                    Xem mục lục
+                  </a>
+                  <button
+                    className="qd-btn qd-btn-outline qd-btn-icon"
+                    type="button"
+                    id="share"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(location.href);
+                        copy(true);
+                      } catch {
+                        window.prompt("Liên kết", location.href);
+                      }
+                    }}
+                    aria-label="Sao chép liên kết"
+                    title={copied ? "Đã sao chép" : "Sao chép liên kết"}
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="m10 13 4-4m-6 6-1.5 1.5a3 3 0 0 1-4.2-4.2l4-4a3 3 0 0 1 4.2 0m3 7.7a3 3 0 0 0 4.2 0l4-4a3 3 0 0 0-4.2-4.2L16 9" />
+                    </svg>
+                  </button>
+                  {shelfMsg && (
+                    <span className="qd-shelf-toast" role="status">
+                      {shelfMsg}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* 2-Column Qidian Content + Right Sidebar */}
+            <div className="qd-book-body">
+              <div className="qd-book-main">
+                <div className="qd-book-tabs">
+                  <a href="#gioi-thieu" className="is-active">
+                    Thông tin tác phẩm
+                  </a>
+                  <a href="#muc-luc">
+                    Mục lục ({format(chapters.length)} chương)
+                  </a>
+                </div>
+
                 {sources.length > 0 && (
-                  <section className="sources-strip" aria-labelledby="sources-heading">
+                  <section
+                    className="sources-strip"
+                    aria-labelledby="sources-heading"
+                  >
                     <div className="sources-head">
                       <h2 id="sources-heading">
                         Nguồn truyện{" "}
-                        <span className="sources-count">{sources.length} nguồn</span>
+                        <span className="sources-count">
+                          {sources.length} nguồn
+                        </span>
                       </h2>
                       {b.originalTitle && (
-                        <span className="orig-title-tag" title="Tên gốc chữ Hán dùng để gom nhóm tự động">
+                        <span
+                          className="orig-title-tag"
+                          title="Tên gốc chữ Hán dùng để gom nhóm tự động"
+                        >
                           Gốc: {b.originalTitle}
                         </span>
                       )}
@@ -333,9 +353,13 @@ export function BookView({ attributes, active }: PageProps) {
                             <span className="source-dot" aria-hidden="true" />
                             <span className="source-name">{s.name}</span>
                             {s.chapterCount > 0 && (
-                              <span className="source-ch">({format(s.chapterCount)})</span>
+                              <span className="source-ch">
+                                ({format(s.chapterCount)})
+                              </span>
                             )}
-                            {badge && <span className="source-badge">{badge}</span>}
+                            {badge && (
+                              <span className="source-badge">{badge}</span>
+                            )}
                           </button>
                         );
                       })}
@@ -347,7 +371,9 @@ export function BookView({ attributes, active }: PageProps) {
                         <p
                           className={
                             "source-status-note is-" +
-                            (b.activeSource.tocError ? "dead" : b.activeSource.health)
+                            (b.activeSource.tocError
+                              ? "dead"
+                              : b.activeSource.health)
                           }
                         >
                           <strong>{b.activeSource.name}:</strong>{" "}
@@ -358,30 +384,31 @@ export function BookView({ attributes, active }: PageProps) {
                       )}
                   </section>
                 )}
+
                 <section
-                  className="synopsis"
+                  id="gioi-thieu"
+                  className="qd-synopsis"
                   aria-labelledby="synopsis-heading"
                 >
-                  <h2 id="synopsis-heading">Giới thiệu truyện</h2>
+                  <div className="qd-block-head">
+                    <h2 id="synopsis-heading">Giới thiệu tác phẩm</h2>
+                  </div>
                   <p id="synopsis">
                     {editorialSynopsis[id] ||
                       b.description ||
-                      known[id]?.[1] ||
                       "Chưa có giới thiệu."}
                   </p>
                 </section>
+
                 <section id="muc-luc" aria-labelledby="toc-heading">
-                  <div className="toc-head">
+                  <div className="qd-block-head">
                     <h2 id="toc-heading">
                       Mục lục{" "}
                       <span id="toc-count">
                         {format(chapters.length)} chương
                       </span>
                     </h2>
-                    <div
-                      className="toc-tools"
-                      id="toc-tools"
-                    >
+                    <div className="toc-tools" id="toc-tools">
                       {b.activeSource &&
                         (b.activeSource.health === "active" ||
                           b.activeSource.health === "vip_only") && (
@@ -419,7 +446,7 @@ export function BookView({ attributes, active }: PageProps) {
                     {!matches.length
                       ? query
                         ? "Không tìm thấy chương phù hợp."
-                        : "Truyện này chưa có chương."
+                        : "Truyện này chưa có chương trên nguồn đang chọn."
                       : groups.map((group, i) => (
                           <details
                             key={group[0].id}
@@ -450,62 +477,64 @@ export function BookView({ attributes, active }: PageProps) {
                         ))}
                   </div>
                 </section>
+              </div>
+
+              {/* Right Sidebar: Author + Related Works */}
+              <aside className="qd-book-side">
+                <div className="qd-side-card qd-author-card">
+                  <div className="qd-author-avatar" aria-hidden="true">
+                    {b.author?.[0] || "T"}
+                  </div>
+                  <span className="qd-author-badge">Tác giả</span>
+                  <strong>{b.author}</strong>
+                  <a
+                    className="qd-author-more"
+                    href={"/tim-kiem?q=" + encodeURIComponent(b.author || "")}
+                  >
+                    Xem tất cả truyện cùng tác giả ›
+                  </a>
+                </div>
+
                 {related.length > 0 && (
-                  <section className="related-section" aria-labelledby="related-heading">
-                    <div className="toc-head">
-                      <h2 id="related-heading">Truyện cùng thể loại</h2>
-                      <a className="related-more" href={"/thu-vien?genre=" + encodeURIComponent(genre(b))}>
-                        Xem thêm ›
-                      </a>
-                    </div>
-                    <div className="related-grid">
+                  <div className="qd-side-card">
+                    <h3>Truyện cùng thể loại</h3>
+                    <div className="qd-related-list">
                       {related.map((rb) => (
-                        <a key={rb.id} href={"/truyen/" + rb.id} className="related-card">
-                          <div className="related-cover">
-                            {cover(rb) ? (
-                              <img src={cover(rb)} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                            ) : (
-                              <span>{rb.title?.[0]}</span>
+                        <a
+                          key={rb.id}
+                          href={"/truyen/" + rb.id}
+                          className="qd-rel-item"
+                        >
+                          <div className="qd-rel-cover">
+                            <span>{rb.title?.[0]}</span>
+                            {cover(rb) && (
+                              <img
+                                src={cover(rb)}
+                                alt=""
+                                loading="lazy"
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = "none";
+                                }}
+                              />
                             )}
                           </div>
-                          <div className="related-info">
+                          <div className="qd-rel-info">
                             <strong>{rb.title}</strong>
                             <small>{rb.author}</small>
-                            <span>
-                              {format(rb.total || 0)} chương
-                              {rb.reads > 0 ? ` · ${format(rb.reads)} đọc` : ""}
-                            </span>
+                            <span>{format(rb.total || 0)} chương</span>
                           </div>
                         </a>
                       ))}
                     </div>
-                  </section>
+                  </div>
                 )}
-              </div>
-              <nav className="quick-tools" aria-label="Lối tắt">
-                <a href="/thu-vien">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M4 4h6v6H4zm10 0h6v6h-6zM4 14h6v6H4zm10 0h6v6h-6z" />
-                  </svg>
-                  <span>Thư viện</span>
-                </a>
-                <a href="#muc-luc">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M9 6h11M9 12h11M9 18h11M4 6h.1M4 12h.1M4 18h.1" />
-                  </svg>
-                  <span>Mục lục</span>
-                </a>
-                <a href="#main">
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 20V5m-5 5 5-5 5 5" />
-                  </svg>
-                  <span>Lên đầu</span>
-                </a>
-              </nav>
+              </aside>
             </div>
-          )}
-        </main>
-        <Footer />
-      </>
+          </div>
+        )}
+      </main>
+      <Footer />
+    </div>
   );
 }
