@@ -458,6 +458,36 @@ func convertWithStory(text string, storyID int) string {
 
 var numbered = regexp.MustCompile(`^第\s*([0-9零〇一二两兩三四五六七八九十百千万萬]+)\s*[章回节節卷]\s*[:：\-—·.]*\s*(.*)$`)
 
+func parseChapterNum(s string) int {
+	if n := number(s); n > 0 {
+		return n
+	}
+	digits := map[rune]int{
+		'零': 0, '〇': 0, '一': 1, '二': 2, '两': 2, '兩': 2,
+		'三': 3, '四': 4, '五': 5, '六': 6, '七': 7, '八': 8, '九': 9,
+	}
+	units := map[rune]int{'十': 10, '百': 100, '千': 1000, '万': 10000, '萬': 10000}
+	total, section, num := 0, 0, 0
+	for _, r := range s {
+		if d, ok := digits[r]; ok {
+			num = d
+		} else if u, ok := units[r]; ok {
+			if u == 10000 {
+				section = (section + num) * u
+				total += section
+				section, num = 0, 0
+			} else {
+				if num == 0 {
+					num = 1
+				}
+				section += num * u
+				num = 0
+			}
+		}
+	}
+	return total + section + num
+}
+
 func titleVI(title string) string {
 	return titleVIWithStory(title, 0)
 }
@@ -466,7 +496,7 @@ func titleVIWithStory(title string, storyID int) string {
 	title = strings.TrimSpace(title)
 	prefix := ""
 	if m := numbered.FindStringSubmatch(title); m != nil {
-		if n := number(m[1]); n > 0 {
+		if n := parseChapterNum(m[1]); n > 0 {
 			prefix = fmt.Sprintf("Chương %d", n)
 		} else {
 			prefix = "Chương " + m[1]
