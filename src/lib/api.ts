@@ -143,6 +143,10 @@ export function local<T>(key: string, initial: T): T {
 export const norm = (s: string) =>
   s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replaceAll("đ", "d");
 export const format = (n: number) => n.toLocaleString("vi-VN");
+export const formatCh = (n?: number | null) =>
+  n && n > 0 ? format(n) : "??";
+export const formatChLong = (n?: number | null) =>
+  n && n > 0 ? `${format(n)} chương` : "Chưa xác định";
 export const genre = (b: Book) =>
   b.genre ||
   (b.id === 2

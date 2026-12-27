@@ -7,6 +7,8 @@ import {
   demo,
   embedNovelUrl,
   format,
+  formatCh,
+  formatChLong,
   genre,
   local,
   looksLikeNovelUrl,
@@ -72,7 +74,7 @@ function Card({
               </svg>
             </span>
             <span className="stv-stat-pill">
-              {format(b.total || 0)}
+              {formatCh(b.total)}
               <svg
                 viewBox="0 0 24 24"
                 width="13"
@@ -149,18 +151,16 @@ function Card({
             )}
           </p>
           <p className={k + "-desc"}>
-            {`${format(b.total || 0)} chương · ${genre(b)}.`}
+            {`${formatChLong(b.total)} · ${genre(b)}.`}
           </p>
           <p className={k + "-foot"}>
-            {b.latest
-              ? `Mới nhất: ${b.latest}`
-              : `${format(b.total || 0)} chương`}
+            {b.latest ? `Mới nhất: ${b.latest}` : formatChLong(b.total)}
           </p>
         </div>
         <div className={k + "-right"}>
           <div className={k + "-stats"}>
             <p>
-              <strong>{format(b.total || 0)}</strong> chương
+              <strong>{formatCh(b.total)}</strong> chương
             </p>
             <p>
               <strong>{format(b.reads || 0)}</strong> lượt đọc
@@ -201,13 +201,13 @@ function Card({
           <span>{b.status || "Đang ra"}</span>
         </p>
         <p className="lib-card-desc">
-          {`${format(b.total || 0)} chương · ${genre(b)}.`}
+          {`${formatChLong(b.total)} · ${genre(b)}.`}
         </p>
         <p className="lib-card-update">
           <span>
             {b.pending
-              ? "Chưa có chương"
-              : format(b.total ?? b.chapters?.length ?? 0) + " chương"}
+              ? "Chưa xác định"
+              : formatChLong(b.total ?? b.chapters?.length)}
           </span>
           {(b.sourceCount ?? 0) > 1 && (
             <span className="lib-badge">{b.sourceCount} nguồn</span>
@@ -280,7 +280,7 @@ export function Rankings() {
       id: "chapters",
       title: "Bảng Nhiều Chương",
       items: sortFor("chapters").slice(0, 10),
-      val: (b: Book) => `${format(b.total || 0)} ch.`,
+      val: (b: Book) => `${formatCh(b.total)} ch.`,
     },
     {
       id: "sources",

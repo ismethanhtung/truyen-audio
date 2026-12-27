@@ -11,6 +11,8 @@ import {
   usePositions,
   savePosition,
   format,
+  formatCh,
+  formatChLong,
   demo,
 } from "../../lib/api";
 import { Footer } from "../Footer/Footer";
@@ -530,7 +532,7 @@ export function BookView(_props: PageProps) {
 
                 <div className="qdb-author-stats">
                   <div>
-                    <b>{format(chapters.length)}</b>
+                    <b>{formatCh(chapters.length || b.total)}</b>
                     <span>Chương</span>
                   </div>
                   <div>
@@ -710,7 +712,7 @@ export function BookView(_props: PageProps) {
                     <h2 id="toc-heading">
                       {t("book.toc")}{" "}
                       <span id="toc-count">
-                        · {format(chapters.length)} chương
+                        · {formatChLong(chapters.length)}
                       </span>
                     </h2>
                     <div className="toc-tools" id="toc-tools">
@@ -834,7 +836,7 @@ export function BookView(_props: PageProps) {
                           </div>
                           <div className="qdb-rel-info">
                             <strong>{rb.title}</strong>
-                            <span>{format(rb.total || 0)} chương</span>
+                            <span>{formatCh(rb.total)} chương</span>
                           </div>
                         </a>
                       ))}

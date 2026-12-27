@@ -8,7 +8,7 @@ import {
   useData,
   type Position,
   type Book,
-  format,
+  formatChLong,
 } from "../../lib/api";
 import { Topbar } from "../Topbar/Topbar";
 import { Footer } from "../Footer/Footer";
@@ -149,7 +149,7 @@ function ShelfRow({ item, summary, recent, onRemove }: {
           <a href={url}>{title}</a>
         </strong>
         <small>
-          {b && `${b.author} · ${format(b.total || 0)} chương`}
+          {b && `${b.author} · ${formatChLong(b.total)}`}
           {pct > 0 ? ` · Đã đọc ${pct}%` : ""}
         </small>
         {pct > 0 && (

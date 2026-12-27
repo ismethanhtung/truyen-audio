@@ -12,6 +12,8 @@ import {
   fetchPolicy,
   submitTakedown,
   format,
+  formatCh,
+  formatChLong,
   genre,
   useBooks,
   usePositions,
@@ -237,8 +239,8 @@ export function LandingPage(_props: PageProps) {
       title: "Bảng Nhiều Chương",
       href: "/bang-xep-hang?board=chapters",
       list: byChapters.slice(0, 10),
-      metric: (b: Book) => `${format(b.total || 0)} chương`,
-      shortVal: (b: Book) => format(b.total || 0),
+      metric: (b: Book) => `${formatCh(b.total)} chương`,
+      shortVal: (b: Book) => formatCh(b.total),
     },
     {
       title: "Bảng Đa Nguồn",
@@ -251,15 +253,15 @@ export function LandingPage(_props: PageProps) {
       title: "Bảng Đề Cử",
       href: "/bang-xep-hang?board=pick",
       list: books.slice(0, 10),
-      metric: (b: Book) => `${format(b.total || 0)} chương`,
-      shortVal: (b: Book) => format(b.total || 0),
+      metric: (b: Book) => `${formatCh(b.total)} chương`,
+      shortVal: (b: Book) => formatCh(b.total),
     },
     {
       title: "Truyện Mới Nhập",
       href: "/thu-vien",
       list: byNewest.slice(0, 10),
-      metric: (b: Book) => `${format(b.total || 0)} chương`,
-      shortVal: (b: Book) => format(b.total || 0),
+      metric: (b: Book) => `${formatCh(b.total)} chương`,
+      shortVal: (b: Book) => formatCh(b.total),
     },
   ];
 
@@ -443,11 +445,10 @@ function AuthorPortrait({ name }: { name: string }) {
                     </span>
                     <h2>{activeHero.title}</h2>
                     <p>
-                      {`${activeHero.author} · ${genre(activeHero)} · ${format(activeHero.total || 0)} chương · Không lưu trữ trên máy chủ, dịch cục bộ trên thiết bị.`}
+                      {`${activeHero.author} · ${genre(activeHero)} · ${formatChLong(activeHero.total)} · Không lưu trữ trên máy chủ, dịch cục bộ trên thiết bị.`}
                     </p>
                     <div className="qd-slide-meta">
-                      {activeHero.author} · {format(activeHero.total || 0)}{" "}
-                      chương
+                      {activeHero.author} · {formatChLong(activeHero.total)}
                     </div>
                   </div>
                   <BookThumb book={activeHero} className="qd-slide-cover" />
@@ -496,7 +497,7 @@ function AuthorPortrait({ name }: { name: string }) {
                       <div className="qd-promo-copy">
                         <strong>{pb.title}</strong>
                         <span>
-                          {pb.author} · {format(pb.total || 0)} ch.
+                          {pb.author} · {formatCh(pb.total)} ch.
                         </span>
                       </div>
                       <BookThumb book={pb} className="qd-promo-cover" />
@@ -721,7 +722,7 @@ function AuthorPortrait({ name }: { name: string }) {
                         <a href={"/truyen/" + b.id}>{b.title}</a>
                       </h4>
                       <div className="qd-ed-stat">
-                        {format(b.total || 0)}{" "}
+                        {formatCh(b.total)}{" "}
                         <span>chương · {genre(b).split(",")[0]}</span>
                       </div>
                       <p>{b.description || `${b.author}`}</p>
@@ -879,7 +880,7 @@ function AuthorPortrait({ name }: { name: string }) {
                   </a>
                 </strong>
                 <small>
-                  {byChapters[0].author} · {format(byChapters[0].total || 0)}{" "}
+                  {byChapters[0].author} · {formatCh(byChapters[0].total)}{" "}
                   ch.
                 </small>
                 <p>
@@ -967,7 +968,7 @@ function AuthorPortrait({ name }: { name: string }) {
                   </div>
                   <strong className="qd-author-name">{a.name}</strong>
                   <span className="qd-author-meta">
-                    {a.bookCount} tác phẩm · {format(a.totalChapters)} chương
+                    {a.bookCount} tác phẩm · {formatChLong(a.totalChapters)}
                   </span>
                   <span className="qd-author-work" title={a.topBook.title}>
                     {a.topBook.title}
@@ -1000,7 +1001,7 @@ function AuthorPortrait({ name }: { name: string }) {
                       <strong>{b.title}</strong>
                       <span>{b.author}</span>
                       <span style={{ color: "#bf2c24", marginTop: 4 }}>
-                        {format(b.total || 0)} chương
+                        {formatCh(b.total)} chương
                       </span>
                     </div>
                   </a>
@@ -1034,7 +1035,7 @@ function AuthorPortrait({ name }: { name: string }) {
                       </td>
                       <td className="col-ch">
                         <a href={"/truyen/" + b.id}>
-                          {b.latest || `${format(b.total || 0)} chương`}
+                          {b.latest || formatChLong(b.total)}
                         </a>
                       </td>
                       <td className="col-author">{b.author}</td>
