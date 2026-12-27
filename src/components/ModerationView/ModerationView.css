@@ -1,0 +1,260 @@
+/* Editorial compact styling for /kiem-duyet (extends copyright.css) */
+.cr-main.mod-main {
+  max-width: 960px;
+}
+
+.mod-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0;
+  border-top: 1px solid #dbd5ca;
+  border-left: 1px solid #dbd5ca;
+  margin: 22px 0 14px;
+}
+
+.mod-stat-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 0;
+  border-right: 1px solid #dbd5ca;
+  border-bottom: 1px solid #dbd5ca;
+  border-radius: 0;
+  background: #ffffff;
+  color: #292722;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+
+.mod-stat-card:hover {
+  background: #f6f3ed;
+}
+
+.mod-stat-card.is-active {
+  background: #fff5f4;
+  box-shadow: inset 0 -2px 0 #b63227;
+}
+
+.mod-stat-card span {
+  font-size: 11.5px;
+  color: #6b6459;
+  white-space: nowrap;
+}
+
+.mod-stat-card strong {
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #1f1c18;
+  font-variant-numeric: tabular-nums;
+}
+
+.mod-stat-card.is-red strong {
+  color: #b63227;
+}
+.mod-stat-card.is-amber strong {
+  color: #b45309;
+}
+.mod-stat-card.is-indigo strong {
+  color: #3f5a93;
+}
+
+.mod-card {
+  background: #ffffff;
+  border: 1px solid #dbd5ca;
+  border-radius: 0;
+}
+
+.mod-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e5e0d8;
+  background: #f9f7f2;
+}
+
+.mod-search {
+  flex: 1 1 240px;
+  max-width: 360px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid #d5cec2;
+  border-radius: 0;
+  font: inherit;
+  font-size: 12.5px;
+  background: #ffffff;
+  color: #24211d;
+}
+
+.mod-search:focus {
+  outline: 0;
+  border-color: #b63227;
+}
+
+.mod-meta-note {
+  font-size: 12px;
+  color: #6b6459;
+}
+
+.mod-err {
+  padding: 8px 12px;
+  color: #b63227;
+  font-size: 12.5px;
+}
+
+.mod-table-wrap {
+  overflow-x: auto;
+}
+
+/* Ultra-compact tight rows ("xát rạt") */
+.mod-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+.mod-table th {
+  text-align: left;
+  padding: 6px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #605c56;
+  background: #f4f1ea;
+  border-bottom: 1px solid #dbd5ca;
+  white-space: nowrap;
+}
+
+.mod-table td {
+  padding: 4px 8px;
+  border-bottom: 1px solid #ece7de;
+  vertical-align: middle;
+}
+
+.mod-table tbody tr:hover td {
+  background: #faf8f4;
+}
+
+.mod-col-title {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mod-title-vi {
+  font-weight: 600;
+  color: #1f1c18;
+}
+
+.mod-title-zh {
+  font-size: 11.5px;
+  color: #7c7468;
+}
+
+.mod-col-muted {
+  color: #605c56;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mod-col-date {
+  white-space: nowrap;
+  color: #7c7468;
+  font-variant-numeric: tabular-nums;
+}
+
+.mod-empty {
+  text-align: center;
+  padding: 20px 10px !important;
+  color: #7c7468;
+}
+
+.mod-badge {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 0;
+  white-space: nowrap;
+}
+
+.mod-badge.sovereignty {
+  background: #fdeceb;
+  color: #a6261d;
+}
+
+.mod-badge.adult {
+  background: #fff1e6;
+  color: #9a3412;
+}
+
+.mod-badge.category {
+  background: #fef6df;
+  color: #8f5b00;
+}
+
+.mod-badge.rights {
+  background: #edf2ff;
+  color: #364fc7;
+}
+
+.mod-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 10px;
+  font-size: 12px;
+  color: #605c56;
+  background: #f9f7f2;
+  border-top: 1px solid #e5e0d8;
+}
+
+.mod-pager-btns {
+  display: flex;
+  gap: 6px;
+}
+
+.mod-pager-btns button {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid #d5cec2;
+  border-radius: 0;
+  background: #ffffff;
+  color: #292722;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mod-pager-btns button:hover:not(:disabled) {
+  border-color: #b63227;
+  color: #b63227;
+}
+
+.mod-pager-btns button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.mod-foot-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: #605c56;
+}
+
+@media (max-width: 760px) {
+  .mod-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

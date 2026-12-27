@@ -66,6 +66,41 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.view(w, r)
 		return
 	}
+	// Always serve static dictionary assets even when proxying catalog to remote in -dev mode.
+	// Proxy /api/policy and /api/moderation to s.Remote in -dev mode so live EC2 counters are shown!
+	switch path {
+	case "/api/policy":
+		if s.Remote == nil {
+			w.Header().Set("Cache-Control", "no-store")
+			jsonResponse(w, 200, getSystemPolicy(r.Context(), s.DB))
+			return
+		}
+	case "/api/dict/bundle":
+		serveDictAsset(w, r, "bundle.tsv", "text/tab-separated-values; charset=utf-8")
+		return
+	case "/api/dict/hanviet":
+		serveDictAsset(w, r, "HanViet.txt", "text/plain; charset=utf-8")
+		return
+	case "/api/dict/blacklist":
+		serveDictAsset(w, r, "Blacklist.txt", "text/plain; charset=utf-8")
+		return
+	case "/api/dict/overrides":
+		if s.Remote != nil {
+			w.Header().Set("Cache-Control", "public, max-age=300")
+			jsonResponse(w, 200, serveDictOverrides(r.Context(), nil, 0))
+			return
+		}
+	case "/api/takedown":
+		if s.Remote != nil {
+			handleTakedown(w, r, nil)
+			return
+		}
+	case "/api/feedback":
+		if s.Remote != nil {
+			handleFeedback(w, r, nil)
+			return
+		}
+	}
 	if s.Remote != nil {
 		s.Remote.ServeHTTP(w, r)
 		return
@@ -79,42 +114,21 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch path {
-	case "/api/me", "/api/login", "/api/logout", "/api/register", "/api/google", "/api/shelf":
+	case "/api/me", "/api/me/delete", "/api/login", "/api/logout", "/api/register", "/api/google", "/api/shelf":
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("CDN-Cache-Control", "no-store")
 		s.account(w, r)
 		return
+	case "/api/takedown":
+		handleTakedown(w, r, s.DB)
+		return
+	case "/api/feedback":
+		handleFeedback(w, r, s.DB)
+		return
 	case "/api/embed":
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("CDN-Cache-Control", "no-store")
-		if r.Method != "POST" {
-			w.WriteHeader(405)
-			return
-		}
-		if !allowed(r, "embed", 30, time.Minute) {
-			failure(w, 429, "Bạn đang nhúng hơi nhanh, vui lòng thử lại sau một phút.")
-			return
-		}
-		var body struct {
-			URL string `json:"url"`
-		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil || strings.TrimSpace(body.URL) == "" {
-			failure(w, 400, "Vui lòng dán đường link truyện hợp lệ.")
-			return
-		}
-		ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
-		defer cancel()
-		res, err := EmbedURL(ctx, s.DB, body.URL)
-		if err != nil {
-			var v validation
-			if errors.As(err, &v) {
-				failure(w, 400, string(v))
-				return
-			}
-			failure(w, 502, err.Error())
-			return
-		}
-		jsonResponse(w, 200, res)
+		failure(w, http.StatusForbidden, "Tính năng nhúng link công khai đã được tắt để tuân thủ Nghị định 147/2024/NĐ-CP và chính sách bản quyền. Bạn có thể sử dụng Trình đọc tệp cục bộ (.TXT) ngay trên máy của mình.")
 		return
 	}
 	if r.Method != "GET" && r.Method != "HEAD" {
@@ -122,7 +136,6 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vi := r.URL.Query().Get("lang") == "vi"
-	withTokens := r.URL.Query().Get("tokens") == "1"
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	var err error
@@ -145,6 +158,31 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			result, err = rows(ctx, s.DB, booksQuery)
 		}
+	case path == "/api/policy":
+		w.Header().Set("Cache-Control", "no-store")
+		result = getSystemPolicy(ctx, s.DB)
+	case path == "/api/stats":
+		setEdgeCache(w, 60, 120, 300)
+		result, err = GetLibraryStats(ctx, s.DB)
+	case path == "/api/moderation":
+		w.Header().Set("Cache-Control", "public, max-age=30")
+		var pg int
+		fmt.Sscanf(r.URL.Query().Get("page"), "%d", &pg)
+		result, err = listPublicModerationLog(ctx, s.DB, r.URL.Query().Get("reason"), r.URL.Query().Get("q"), pg)
+	case path == "/api/dict/bundle":
+		serveDictAsset(w, r, "bundle.tsv", "text/tab-separated-values; charset=utf-8")
+		return
+	case path == "/api/dict/hanviet":
+		serveDictAsset(w, r, "HanViet.txt", "text/plain; charset=utf-8")
+		return
+	case path == "/api/dict/blacklist":
+		serveDictAsset(w, r, "Blacklist.txt", "text/plain; charset=utf-8")
+		return
+	case path == "/api/dict/overrides":
+		w.Header().Set("Cache-Control", "public, max-age=300")
+		var sid int
+		fmt.Sscanf(r.URL.Query().Get("story"), "%d", &sid)
+		result = serveDictOverrides(ctx, s.DB, sid)
 	case path == "/api/dict/lookup":
 		w.Header().Set("Cache-Control", "no-store")
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
@@ -152,18 +190,20 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		fmt.Sscanf(r.URL.Query().Get("story"), "%d", &sid)
 		result = lookupWord(q, sid)
 	case chapterPath.MatchString(path):
-		if withTokens {
-			w.Header().Set("Cache-Control", "no-store")
-		} else {
-			setEdgeCache(w, 300, 3600, 86400)
-		}
+		// Layer 5 & 6: Strict zero-cache headers + raw Chinese text only (translation runs client-side).
+		w.Header().Set("Cache-Control", "private, no-store, no-cache, must-revalidate")
+		w.Header().Set("CDN-Cache-Control", "no-store")
 		m := chapterPath.FindStringSubmatch(path)
 		nid, _ := strconv.ParseInt(m[1], 10, 64)
 		sq, _ := strconv.Atoi(m[2])
 		prefSrc, _ := strconv.ParseInt(r.URL.Query().Get("source"), 10, 64)
-		result, err = GetNovelChapter(ctx, s.DB, nid, sq, prefSrc, vi, withTokens)
+		result, err = GetNovelChapter(ctx, s.DB, nid, sq, prefSrc, false, false)
+		if errors.Is(err, errContentBlocked) || errors.Is(err, errRightsBlocked) {
+			failure(w, http.StatusUnavailableForLegalReasons, err.Error())
+			return
+		}
 		if err == sql.ErrNoRows {
-			result, err = book(ctx, s.DB, path, vi, withTokens)
+			result, err = book(ctx, s.DB, path, false, false)
 		}
 	case relatedPath.MatchString(path):
 		setEdgeCache(w, 120, 600, 1800)
@@ -173,12 +213,9 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			result, err = relatedBooks(ctx, s.DB, relatedPath.FindStringSubmatch(path)[1])
 		}
 	case bookPath.MatchString(path):
+		w.Header().Set("Cache-Control", "private, no-store, no-cache, must-revalidate")
+		w.Header().Set("CDN-Cache-Control", "no-store")
 		forceRefresh := r.URL.Query().Get("refresh") == "1"
-		if forceRefresh {
-			w.Header().Set("Cache-Control", "no-store")
-		} else {
-			setEdgeCache(w, 60, 300, 600)
-		}
 		nid, _ := strconv.ParseInt(bookPath.FindStringSubmatch(path)[1], 10, 64)
 		prefSrc, _ := strconv.ParseInt(r.URL.Query().Get("source"), 10, 64)
 		result, err = GetNovelDetail(ctx, s.DB, nid, prefSrc, forceRefresh)
@@ -195,27 +232,24 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		} else {
 			key := strings.TrimPrefix(path, "/api/library/")
 			var canonicalNovelID int64
-			if qerr := s.DB.QueryRowContext(ctx, `
-				SELECT ns.novel_id FROM novel_sources ns
-				WHERE ns.external_id=? OR CONCAT(ns.provider,'_',ns.external_id)=?
-				LIMIT 1`, key, key).Scan(&canonicalNovelID); qerr == nil && canonicalNovelID > 0 {
+			qSQL := `SELECT ns.novel_id FROM novel_sources ns WHERE ns.external_id=? OR CONCAT(ns.provider,'_',ns.external_id)=? LIMIT 1`
+			if isSQLite() {
+				qSQL = `SELECT ns.novel_id FROM novel_sources ns WHERE ns.external_id=? OR (ns.provider || '_' || ns.external_id)=? LIMIT 1`
+			}
+			if qerr := s.DB.QueryRowContext(ctx, qSQL, key, key).Scan(&canonicalNovelID); qerr == nil && canonicalNovelID > 0 {
 				result = object{"canonicalId": canonicalNovelID}
 			} else {
 				result, err = sourceBook(ctx, s.DB, key)
 			}
 		}
 	case audioPath.MatchString(path):
-		setEdgeCache(w, 86400, 604800, 86400)
-		err = audio(ctx, s.DB, w, r, audioPath.FindStringSubmatch(path)[1])
-		if err == nil {
-			return
-		}
+		w.Header().Set("Cache-Control", "no-store")
+		failure(w, http.StatusGone, "Tính năng âm thanh (Audio) đã được ngừng cung cấp để tuân thủ chính sách bản quyền.")
+		return
 	case coverPath.MatchString(path):
-		setEdgeCache(w, 86400, 604800, 86400)
-		err = cover(ctx, s.DB, w, coverPath.FindStringSubmatch(path)[1])
-		if err == nil {
-			return
-		}
+		w.Header().Set("Cache-Control", "no-store")
+		failure(w, http.StatusGone, "Hệ thống sử dụng danh mục thuần chữ và không lưu trữ hay phát ảnh bìa gốc.")
+		return
 	case pagePath.MatchString(path):
 		var chapters []map[string]any
 		chapters, err = rows(ctx, s.DB, "SELECT * FROM chapters WHERE id=?", pagePath.FindStringSubmatch(path)[1])

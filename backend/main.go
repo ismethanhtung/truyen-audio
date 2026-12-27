@@ -8,12 +8,14 @@ import (
 	"encoding/pem"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -28,6 +30,14 @@ func env(key, fallback string) string {
 }
 
 func database() (*sql.DB, error) {
+	driver := strings.ToLower(strings.TrimSpace(env("DB_DRIVER", "mysql")))
+	if driver == "sqlite" || driver == "sqlite3" {
+		return openSQLiteDB(env("SQLITE_PATH", "/app/data/thongtha.db"))
+	}
+	return openMySQLDB()
+}
+
+func openMySQLDB() (*sql.DB, error) {
 	cfg := mysql.NewConfig()
 	cfg.User = os.Getenv("DB_USER")
 	cfg.Passwd = os.Getenv("DB_PASSWORD")
@@ -65,9 +75,9 @@ func database() (*sql.DB, error) {
 		return nil, err
 	}
 	db := sql.OpenDB(connector)
-	db.SetMaxOpenConns(5)
-	db.SetMaxIdleConns(2)
-	db.SetConnMaxLifetime(3 * time.Minute)
+	db.SetMaxOpenConns(40)
+	db.SetMaxIdleConns(16)
+	db.SetConnMaxLifetime(5 * time.Minute)
 	var id int
 	if err := db.QueryRow("SELECT EXISTS(SELECT id FROM stories LIMIT 1)").Scan(&id); err != nil {
 		db.Close()
@@ -76,16 +86,43 @@ func database() (*sql.DB, error) {
 	return db, nil
 }
 
+func migrateEmptyCatalog(ctx context.Context, db *sql.DB) error {
+	var hasNovels, hasStories, hasCatalog bool
+	err := db.QueryRowContext(ctx, `
+		SELECT EXISTS(SELECT 1 FROM novels),
+		       EXISTS(SELECT 1 FROM stories),
+		       EXISTS(SELECT 1 FROM source_catalog)`).Scan(&hasNovels, &hasStories, &hasCatalog)
+	if err != nil {
+		return fmt.Errorf("check catalog: %w", err)
+	}
+	if hasNovels || (!hasStories && !hasCatalog) {
+		return nil
+	}
+	log.Print("Multi-source startup migration: novels is empty, importing legacy data")
+	res, err := migrateToMultiSource(ctx, db)
+	if err != nil {
+		return err
+	}
+	log.Printf("Multi-source startup migration complete: %v novels, %v sources", res["novels"], res["sources"])
+	return nil
+}
+
 func run() error {
 	health := flag.Bool("health", false, "probe local API")
 	syncMode := flag.String("sync", "", "catalog, legacy, synopsis, covers or backfill")
 	migrateR2 := flag.Bool("migrate-r2", false, "move existing MySQL chapter bodies to Cloudflare R2")
 	migrateMulti := flag.Bool("migrate-multisource", false, "create & populate 3-tier novels/novel_sources/source_chapters tables + seed Kiếm Lai")
+	migrateSQLite := flag.String("migrate-mysql-to-sqlite", "", "one-time migration from MySQL to a WAL+FTS5 SQLite file path")
 	dev := flag.Bool("dev", false, "use the remote API on loopback")
 	flag.Parse()
-	r2 = initR2FromEnv()
-	if r2 != nil {
-		log.Printf("Cloudflare R2 enabled (bucket=%s)", r2.bucket)
+	if *migrateSQLite != "" {
+		return runMigrateMySQLToSQLite(*migrateSQLite)
+	}
+	// Zero-Storage compliance: Cloudflare R2 chapter cache is disabled in normal runtime.
+	if *migrateR2 {
+		r2 = initR2FromEnv()
+	} else {
+		log.Printf("Zero-Storage compliance mode active (ALLOW_SERVER_STREAM=%v, R2 chapter cache=disabled)", allowServerStream())
 	}
 	if *health {
 		res, err := (&http.Client{Timeout: 4 * time.Second}).Get("http://127.0.0.1:" + env("PORT", "3080") + "/api/health")
@@ -117,8 +154,8 @@ func run() error {
 			return err
 		}
 		app.Remote = Remote(target)
-	} else if driver == "mysql" {
-		mode = "mysql"
+	} else if driver == "mysql" || driver == "sqlite" || driver == "sqlite3" {
+		mode = driver
 		db, err := database()
 		if err != nil {
 			return err
@@ -127,6 +164,15 @@ func run() error {
 		app.DB = db
 		if serr := ensureMultiSourceSchema(ctx, db); serr != nil {
 			log.Printf("ensureMultiSourceSchema warning: %v", serr)
+		} else if !*migrateMulti && !*migrateR2 && *syncMode == "" {
+			if err := migrateEmptyCatalog(ctx, db); err != nil {
+				log.Printf("Multi-source startup migration warning: %v", err)
+			}
+		}
+		if cerr := ensureComplianceSchema(ctx, db); cerr != nil {
+			log.Printf("ensureComplianceSchema warning: %v", cerr)
+		} else {
+			loadDynamicSafetyKeywords(ctx, db)
 		}
 		loadDictOverrides(ctx, db)
 		if *migrateMulti {
@@ -168,6 +214,10 @@ func run() error {
 		return err
 	}
 	defer listener.Close()
+	if app.DB != nil {
+		resumeCrawls(app.DB)
+		prewarmProviderStats(app.DB)
+	}
 	srv := http.Server{Handler: app, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}
 	failed := make(chan error, 1)
 	go func() { failed <- srv.Serve(listener) }()

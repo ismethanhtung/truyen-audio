@@ -9,6 +9,7 @@ var sections = map[string]string{
 	"wangyou":  "Võng du",
 	"junshi":   "Quân sự, lịch sử",
 	"kehuan":   "Khoa học viễn tưởng",
+	"tongren":  "Đồng nhân",
 	"danmei":   "Đam mỹ, đồng nhân",
 	"wenxue":   "Văn học",
 	"qita":     "Khác",

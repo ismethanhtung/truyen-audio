@@ -43,7 +43,29 @@ func (o sourceInfo) args(id int64, hash string, n int) []any {
 	return []any{o.Key, o.URL, o.date, id, hash, o.description, o.expected, n, o.note}
 }
 
-var hosts = map[string]string{"html": " www.txt80.cc txt80.cc ", "cover": " img.txt80.cc www.txt80.cc img-tailor.11222.cn www.zxcs.click media3.tadu.com www.ptwxz.com www.piaotia.com static.zongheng.com cdn.qimao.com bookcover.yuewen.com ", "txt": " d.txt80.la d.txt80.com d.txt80.cc d.txt02.com d.txt02.cc www.txt80.cc "}
+var hosts = map[string]string{
+	"html": " www.txt80.cc txt80.cc ",
+	"cover": " img.txt80.cc www.txt80.cc img-tailor.11222.cn www.zxcs.click media3.tadu.com www.ptwxz.com www.piaotia.com static.zongheng.com cdn.qimao.com bookcover.yuewen.com " +
+		"www.shuhaige.net shuhaige.net img.shuhaige.net uukanshu.cc www.uukanshu.cc twkan.com www.twkan.com static.twkan.com cdn.twkan.com " +
+		"www.xbanxia.cc xbanxia.cc www.trxs.cc trxs.cc quanben.io www.quanben.io czbooks.net www.czbooks.net img.czbooks.net " +
+		"www.jjwxc.net static.jjwxc.net i9-static.jjwxc.net s9-static.jjwxc.net ",
+	"txt": " d.txt80.la d.txt80.com d.txt80.cc d.txt02.com d.txt02.cc www.txt80.cc ",
+}
+
+func hostAllowed(host, kind string) bool {
+	host = strings.ToLower(strings.TrimSpace(host))
+	if strings.Contains(hosts[kind], " "+host+" ") {
+		return true
+	}
+	if kind == "cover" {
+		for _, suffix := range []string{".jjwxc.net", ".twkan.com", ".czbooks.net", ".shuhaige.net", ".uukanshu.cc", ".xbanxia.cc", ".trxs.cc", ".quanben.io"} {
+			if strings.HasSuffix(host, suffix) {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func safeURL(raw, kind string) string {
 	if strings.TrimSpace(raw) == "" {
@@ -51,7 +73,7 @@ func safeURL(raw, kind string) string {
 	}
 	base, _ := url.Parse(sourceHost)
 	u, e := base.Parse(strings.TrimSpace(raw))
-	if e != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || !strings.Contains(hosts[kind], " "+u.Host+" ") {
+	if e != nil || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || !hostAllowed(u.Hostname(), kind) {
 		return ""
 	}
 	u.Scheme = "https"
@@ -109,8 +131,8 @@ var pace sync.Mutex
 var nextRequest time.Time
 
 var sourceTransport = &http.Transport{
-	MaxIdleConns:        32,
-	MaxIdleConnsPerHost: 16,
+	MaxIdleConns:        256,
+	MaxIdleConnsPerHost: 32,
 	IdleConnTimeout:     90 * time.Second,
 }
 

@@ -20,10 +20,15 @@ type SourceMeta struct {
 	Status         string
 	Description    string
 	CoverURL       string
-	ChapterCount   int
-	LatestChapter  string
-	Health         string // active | vip_only | blocked | dead | mismatch
-	HealthNote     string
+	ChapterCount     int
+	WordCount        int64
+	SourceViews      int64
+	SourceLikes      int64
+	SourcePopularity int64
+	Rating           float64
+	LatestChapter    string
+	Health           string // active | vip_only | blocked | dead | mismatch
+	HealthNote       string
 }
 
 // TOCEntry is a single lightweight Tier-1 chapter metadata row.
@@ -60,28 +65,51 @@ type providerDef struct {
 	Enabled        bool   // Live & directly accessible
 	PullSupported  bool   // Supports Tier-2 Pull-on-Read (single chapter ~8KB)
 	CrawlSupported bool   // Supports Admin background metadata crawl
+	Done           bool   // Verified complete catalog harvest (skipped in bulk Crawl All, still manually runnable)
 	DefaultHealth  string // active | vip_only | blocked | dead | mismatch
 	CoverRank      int    // Higher = cleaner/higher-res HD cover priority
+	EstimatedTotal int64  // Verified catalog size estimate for coverage tracking
 }
 
-// Unified registry of 25+ Chinese novel sources (live open + archived/VIP/blocked/dead).
+// Unified registry of 30+ Chinese novel sources (live open + VIP metadata-only + archived/blocked/dead).
 var providerRegistry = []providerDef{
 	// --- Live Open Sources (HTTP 200) ---
-	{ID: "ptwxz", Name: "Phiêu Thiên (PTWXZ)", Host: "www.ptwxz.com", Kind: "Pull-on-Read", Note: "Nguồn đọc theo chương HTML siêu nhanh, cập nhật sát bản gốc, đầy đủ dấu câu.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 60},
-	{ID: "qimao", Name: "Thất Miêu (Qimao)", Host: "www.qimao.com", Kind: "Chính chủ miễn phí", Note: "Nền tảng chính chủ miễn phí, API mục lục sạch, văn bản Unicode chuẩn & bìa HD 360×480.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 90},
-	{ID: "tadu", Name: "Tháp Độc (Tadu)", Host: "www.tadu.com", Kind: "Chính chủ miễn phí", Note: "Nền tảng chính chủ miễn phí, kéo từng chương qua JSON API + bìa HD media3.tadu.com.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 85},
-	{ID: "zongheng", Name: "Tung Hoành (Zongheng)", Host: "book.zongheng.com", Kind: "Chính chủ (VIP)", Note: "Nhà xuất bản chính chủ (Kiếm Lai...), bìa HD gốc & đọc miễn phí các chương đầu.", Enabled: true, PullSupported: true, CrawlSupported: false, DefaultHealth: "vip_only", CoverRank: 100},
-	{ID: "txt80", Name: "TXT80 (八零电子书)", Host: "www.txt80.cc", Kind: "TXT trọn bộ", Note: "Kho TXT lớn >63k bộ, hỗ trợ đóng gói R2 100 ch./tệp.", Enabled: true, PullSupported: false, CrawlSupported: true, DefaultHealth: "active", CoverRank: 20},
-	{ID: "txt520", Name: "TXT520", Host: "www.txt520.com", Kind: "TXT trọn bộ", Note: "Kho TXT >52k bộ có sẵn mô tả chi tiết & dung lượng.", Enabled: true, PullSupported: false, CrawlSupported: true, DefaultHealth: "active", CoverRank: 30},
-	{ID: "zxcs", Name: "Tri Hiên Tàng Thư (ZXCS)", Host: "www.zxcs.click", Kind: "TXT tinh hiệu", Note: "Bản 精校版 đã hiệu đính sạch, ảnh bìa gốc không watermark.", Enabled: true, PullSupported: false, CrawlSupported: true, DefaultHealth: "active", CoverRank: 55},
+	{ID: "ptwxz", Name: "Phiêu Thiên (PTWXZ)", Host: "www.ptwxz.com", Kind: "Pull-on-Read", Note: "301 sang piaotia.com · 9 chuyên mục thật booksort1..9 (~14.352 công khai + ~1.740 quân sự lưu kho chặn, đủ tác giả/thể loại/số chữ/URL ảnh bìa).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 60, EstimatedTotal: 16092},
+	{ID: "qimao", Name: "Thất Miêu (Qimao)", Host: "www.qimao.com", Kind: "Chính chủ miễn phí", Note: "37 chuyên mục gốc Nam + Nữ (tách mục con vượt trần 9.990, bỏ cứng 315 官场, đủ URL ảnh bìa HD, ngày cập nhật, số chữ).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 90, EstimatedTotal: 65000},
+	{ID: "tadu", Name: "Tháp Độc (Tadu)", Host: "www.tadu.com", Kind: "Chính chủ miễn phí", Note: "28 shard sạch (Nam 98 + Nữ 122 + ACG 270; tách đúng trạng thái t/f ở ô 2 cho 6 nhóm chạm trần 500 trang; lưu cover_url & tách số chương thật; 108/113 lưu kho chặn junshi).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 85, EstimatedTotal: 125000},
+	{ID: "shuhaige", Name: "Thư Hải Các (Shuhaige)", Host: "www.shuhaige.net", Kind: "Tạm mất kết nối", Note: "Tạm hoãn (quan trọng ~326k ID): IP 107.148.95.35 đang timeout cả cổng 80/443 từ 25/12/2026; chờ server sống lại hoặc miền mới.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 55, EstimatedTotal: 326776},
+	{ID: "uukanshu", Name: "UU Khán Thư (uukanshu.cc)", Host: "uukanshu.cc", Kind: "Pull-on-Read (Phồn→Giản)", Note: "10 chuyên mục thật class_1..10 (~25.113 công khai + 1.903 class_4 lưu kho chặn junshi) + /quanben/ (Hoàn thành), đủ số chữ/lượt đọc/chương cuối/URL ảnh bìa.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 65, EstimatedTotal: 27016},
+	{ID: "twkan", Name: "Đài Loan Khán Thư (TWKan)", Host: "twkan.com", Kind: "Chặn Cloudflare (IP EC2)", Note: "Kho 105k truyện nhưng đang bị Cloudflare 403 chặn trên IP EC2.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "blocked", CoverRank: 72, EstimatedTotal: 104995},
+	{ID: "trxs", Name: "Đồng Nhân Tiểu Thuyết (TRXS)", Host: "www.trxs.cc", Kind: "Pull-on-Read (Đồng nhân)", Note: "295 trang × 20 truyện sạch Giản thể mở trực tiếp.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 60, EstimatedTotal: 5887},
+	{ID: "quanben", Name: "Toàn Bản (Quanben.io)", Host: "quanben.io", Kind: "Pull-on-Read (Hoàn thành)", Note: "18 nhóm hoàn thành Giản thể × 12/trang (4 luồng chống rate-limit).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 62, EstimatedTotal: 225732},
+	{ID: "czbooks", Name: "Tiểu Thuyết Cuồng Nhân (CZBooks)", Host: "czbooks.net", Kind: "Pull-on-Read (Phồn→Giản)", Note: "16 nhóm sạch thật (đã bổ sung girl, fanatsy, suspense, erciyuan, japan, normal, short, classicbook, finish; tối đa 2500 trang/nhóm).", Enabled: true, PullSupported: true, CrawlSupported: true, Done: false, DefaultHealth: "active", CoverRank: 70, EstimatedTotal: 470000},
+	{ID: "ttshu8", Name: "Thiên Thiên Thư Ba (TTShu8)", Host: "www.ttshu8.net", Kind: "Pull-on-Read", Note: "9 danh mục (20 trang/mục) + 6 BXH (/allvisit, /allvote, /goodnum, /lastupdate, /postdate, /full).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 58, EstimatedTotal: 357020},
+	{ID: "quanben5", Name: "Toàn Bản 5 (Quanben5)", Host: "www.quanben5.com", Kind: "Pull-on-Read (Hoàn thành)", Note: "16 nhóm thật (1..15 + 18) × 18 truyện/trang, kho truyện hoàn thành rất lớn.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 60, EstimatedTotal: 245471},
+	{ID: "qb5", Name: "Toàn Bản Tiểu Thuyết (QB5.io)", Host: "www.qb5.io", Kind: "Pull-on-Read", Note: "12 nhóm × 12 truyện/trang, 4 luồng chống rate-limit.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 58, EstimatedTotal: 225019},
+	{ID: "3ywx", Name: "Tam Nguyệt Văn Học (3YWX)", Host: "www.3ywx.com", Kind: "Pull-on-Read", Note: "7 nhóm sạch (/list1..8 bỏ list4) × 20 truyện/trang.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 52, EstimatedTotal: 90240},
+	// --- Public Domain / 100% Copyright-Free Classic Literature ---
+	{ID: "gutenberg", Name: "Project Gutenberg (Kinh điển TQ)", Host: "www.gutenberg.org", Kind: "Miễn bản quyền (Public Domain)", Note: "100% Public Domain — 444+ tác phẩm kinh điển tiếng Trung (Tam Quốc, Thủy Hử, Tây Du Ký, Hồng Lâu Mộng…) qua API Gutendex.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 80, EstimatedTotal: 444},
+	{ID: "zhwikisource", Name: "Wikisource Trung (Văn học cổ)", Host: "zh.wikisource.org", Kind: "Miễn bản quyền (Public Domain)", Note: "100% Public Domain / CC-BY-SA — hàng nghìn tiểu thuyết chương hồi Minh–Thanh–Dân Quốc qua MediaWiki API chính thức.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 80, EstimatedTotal: 5000},
+	{ID: "viwikisource", Name: "Wikisource Việt (Văn học VN)", Host: "vi.wikisource.org", Kind: "Miễn bản quyền (Public Domain)", Note: "100% Public Domain — tác phẩm văn học Việt Nam đã hết hạn bản quyền (Nam Cao, Vũ Trọng Phụng, Hồ Biểu Chánh, Truyện Kiều…).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 85, EstimatedTotal: 1500},
+	{ID: "ctext", Name: "Chinese Text Project (CText)", Host: "ctext.org", Kind: "Miễn bản quyền (Public Domain)", Note: "Kho cổ văn & tiểu thuyết kinh điển Trung Hoa lớn nhất (Public Domain, tham chiếu API chính thức).", Enabled: true, PullSupported: false, CrawlSupported: false, DefaultHealth: "active", CoverRank: 75, EstimatedTotal: 30000},
+	// --- VIP Metadata-Only Sources (Index catalog metadata only, do NOT fetch VIP chapters) ---
+	{ID: "17k", Name: "17K Tiểu Thuyết (17K)", Host: "www.17k.com", Kind: "Chính chủ VIP (Chỉ mục)", Note: "Chỉ lập chỉ mục metadata hiển thị (334 trang × 30/nhóm), không vượt VIP.", Enabled: true, PullSupported: false, CrawlSupported: true, DefaultHealth: "vip_only", CoverRank: 90, EstimatedTotal: 3618937},
+	{ID: "jjwxc", Name: "Tấn Giang (JJWXC)", Host: "www.jjwxc.net", Kind: "Chính chủ VIP (Chỉ mục)", Note: "Chỉ lập chỉ mục metadata hiển thị (không vượt VIP).", Enabled: true, PullSupported: false, CrawlSupported: false, DefaultHealth: "vip_only", CoverRank: 92, EstimatedTotal: 4657500},
+	{ID: "zongheng", Name: "Tung Hoành (Zongheng)", Host: "book.zongheng.com", Kind: "Chính chủ VIP (Chỉ mục)", Note: "27.400 mục (10.786 miễn phí), chỉ lập chỉ mục metadata, không vượt VIP.", Enabled: true, PullSupported: false, CrawlSupported: false, DefaultHealth: "vip_only", CoverRank: 100, EstimatedTotal: 27400},
+	{ID: "xbanxia", Name: "Bán Hạ (XBanxia)", Host: "www.xbanxia.cc", Kind: "Đã tắt (Lọc nội dung)", Note: "Đã tắt theo bộ lọc tuân thủ nội dung.", Enabled: false, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 65, EstimatedTotal: 432323},
+	{ID: "txt80", Name: "TXT80 (八零电子书)", Host: "www.txt80.cc", Kind: "Đã tắt (Zero-Storage)", Note: "Đã tắt tải kho TXT trọn bộ để tuân thủ chính sách không lưu trữ.", Enabled: false, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 20, EstimatedTotal: 63520},
+	{ID: "txt520", Name: "TXT520", Host: "www.txt520.com", Kind: "Đã tắt (Zero-Storage)", Note: "Đã tắt tải kho TXT trọn bộ để tuân thủ chính sách không lưu trữ.", Enabled: false, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 30, EstimatedTotal: 8315},
+	{ID: "zxcs", Name: "Tri Hiên Tàng Thư (ZXCS)", Host: "www.zxcs.click", Kind: "Đã tắt (Zero-Storage)", Note: "Đã tắt tải kho TXT trọn bộ để tuân thủ chính sách không lưu trữ.", Enabled: false, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 55, EstimatedTotal: 1725},
+	{ID: "qishu77", Name: "Qishu77 (TXT lưu trữ)", Host: "www.qishu77.cc", Kind: "Lưu trữ TXT (Tắt tự động)", Note: "Tạm lưu nhận diện nguồn TXT (trùng mã TXT80) cho luồng upload cục bộ sau này.", Enabled: false, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 20, EstimatedTotal: 61285},
+	{ID: "qikoo", Name: "Qikoo (TXT lưu trữ)", Host: "www.qikoo.cc", Kind: "Lưu trữ TXT (Tắt tự động)", Note: "Tạm lưu nhận diện nguồn TXT (302 sang down.qishu99.cc) cho luồng upload cục bộ sau này.", Enabled: false, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 20, EstimatedTotal: 59424},
+	{ID: "yakoo", Name: "Yakoo (TXT lưu trữ)", Host: "www.yakoo.cc", Kind: "Lưu trữ TXT (Tắt tự động)", Note: "Tạm lưu nhận diện nguồn TXT (302 sang d.txt80.la) cho luồng upload cục bộ sau này.", Enabled: false, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 20, EstimatedTotal: 57728},
 
 	// --- Archived / VIP / Anti-Bot / Dead Sources (Preserved with honest health badges) ---
 	{ID: "qidian", Name: "Khởi Điểm (Qidian)", Host: "www.qidian.com", Kind: "Chính chủ VIP", Note: "Chặn bot WAF / khóa chương VIP (chỉ lưu metadata đối chiếu).", Enabled: false, DefaultHealth: "blocked", CoverRank: 95},
 	{ID: "idejian", Name: "Chưởng Duyệt (iDejian)", Host: "www.idejian.com", Kind: "Chính chủ VIP", Note: "Chặn bot HTTP 202 / yêu cầu app đọc.", Enabled: false, DefaultHealth: "blocked", CoverRank: 80},
 	{ID: "fanqie", Name: "Cà Chua (Fanqie)", Host: "fanqienovel.com", Kind: "Chính chủ VIP", Note: "Mã hóa font chống bot (chỉ lưu metadata đối chiếu).", Enabled: false, DefaultHealth: "blocked", CoverRank: 88},
-	{ID: "69shu", Name: "69 Thư Ba (69shu)", Host: "www.69shuba.com", Kind: "Chặn Cloudflare", Note: "Đang bật Cloudflare JS Challenge (chỉ lưu metadata đối chiếu).", Enabled: false, DefaultHealth: "blocked", CoverRank: 50},
+	{ID: "69shu", Name: "69 Thư Ba (69shu)", Host: "www.69shuba.com", Kind: "Chặn Cloudflare", Note: "Đang bật Cloudflare JS Challenge (đã có twkan.com thay thế 1:1).", Enabled: false, DefaultHealth: "blocked", CoverRank: 50},
 	{ID: "69shuorg", Name: "69shu.org", Host: "www.69shu.org", Kind: "Lưu trữ", Note: "Nguồn cũ đổi ID truyện hoặc sai khớp mục lục.", Enabled: false, DefaultHealth: "mismatch", CoverRank: 10},
-	{ID: "uukanshu", Name: "UU Khán Thư (uukanshu)", Host: "www.uukanshu.com", Kind: "Nguồn chết", Note: "Tên miền gốc đã ngừng hoạt động (DNS không phân giải).", Enabled: false, DefaultHealth: "dead", CoverRank: 10},
 	{ID: "youyoukanshu", Name: "YouYouKanShu", Host: "www.youyoukanshu.com", Kind: "Nguồn chết", Note: "Trang nguồn không phản hồi hoặc đóng cửa.", Enabled: false, DefaultHealth: "dead", CoverRank: 10},
 	{ID: "38kanshu", Name: "38KanShu (Mijiashe)", Host: "www.mijiashe.com", Kind: "Nguồn chết", Note: "Tên miền đã ngừng hoạt động.", Enabled: false, DefaultHealth: "dead", CoverRank: 10},
 	{ID: "uuxs", Name: "UUXS", Host: "www.uuxs.tw", Kind: "Nguồn chết", Note: "Hết thời gian kết nối (Timeout).", Enabled: false, DefaultHealth: "dead", CoverRank: 10},
@@ -89,7 +117,7 @@ var providerRegistry = []providerDef{
 	{ID: "biqubu", Name: "BiQuBu", Host: "www.biqubu.com", Kind: "Nguồn chết", Note: "Lỗi chứng chỉ SSL / đóng cửa.", Enabled: false, DefaultHealth: "dead", CoverRank: 10},
 	{ID: "xbiquge", Name: "XBiQuGe", Host: "www.xbiquge.cc", Kind: "Lưu trữ", Note: "ID truyện cũ không còn khớp (đổi chủ tên miền).", Enabled: false, DefaultHealth: "mismatch", CoverRank: 10},
 	{ID: "dibaqu123", Name: "DiBaQu123", Host: "www.dibaqu123.com", Kind: "Chặn bot", Note: "Trả HTTP 403 Forbidden.", Enabled: false, DefaultHealth: "blocked", CoverRank: 10},
-	{ID: "xinshuhaige", Name: "XinShuHaiGe", Host: "www.xinshuhaige.com", Kind: "Nguồn chết", Note: "Trang nguồn trả nội dung rỗng.", Enabled: false, DefaultHealth: "dead", CoverRank: 10},
+	{ID: "xinshuhaige", Name: "XinShuHaiGe", Host: "www.xinshuhaige.com", Kind: "Nguồn chết", Note: "Tên miền cũ chết (đã chuyển sang shuhaige.net).", Enabled: false, DefaultHealth: "dead", CoverRank: 10},
 	{ID: "shubao45", Name: "ShuBao45", Host: "www.shubao45.com", Kind: "Lưu trữ", Note: "ID truyện đã gán sang bộ khác.", Enabled: false, DefaultHealth: "mismatch", CoverRank: 10},
 	{ID: "yikanxiaoshuo", Name: "YiKanXiaoShuo", Host: "www.yikanxiaoshuo.com", Kind: "Nguồn chết", Note: "Lỗi máy chủ HTTP 502 Bad Gateway.", Enabled: false, DefaultHealth: "dead", CoverRank: 10},
 	{ID: "ixdzs", Name: "Ái Hạ (ixdzs8)", Host: "www.ixdzs8.com", Kind: "Chặn bot", Note: "Tạm khóa: trang đang bật bảo vệ JS challenge.", Enabled: false, DefaultHealth: "blocked", CoverRank: 45},
@@ -97,7 +125,6 @@ var providerRegistry = []providerDef{
 	{ID: "qishuta", Name: "Kỳ Thư Tháp (Qishuta)", Host: "www.qishuta.org", Kind: "Chặn bot", Note: "Tạm khóa: trang đang bật bảo vệ JS challenge.", Enabled: false, DefaultHealth: "blocked", CoverRank: 35},
 	{ID: "faloo", Name: "Phi Lư (Faloo)", Host: "b.faloo.com", Kind: "Chính chủ VIP", Note: "Khóa chương VIP / ảnh chống copy.", Enabled: false, DefaultHealth: "vip_only", CoverRank: 75},
 	{ID: "ciweimao", Name: "Thứ Nguyên Miêu (Ciweimao)", Host: "www.ciweimao.com", Kind: "Chính chủ VIP", Note: "Khóa chương VIP đồng nhân.", Enabled: false, DefaultHealth: "vip_only", CoverRank: 75},
-	{ID: "jjwxc", Name: "Tấn Giang (JJWXC)", Host: "www.jjwxc.net", Kind: "Chính chủ VIP", Note: "Chuyên ngôn tình / đam mỹ (khóa VIP).", Enabled: false, DefaultHealth: "vip_only", CoverRank: 75},
 }
 
 func getProviderDef(id string) (providerDef, bool) {
@@ -110,6 +137,9 @@ func getProviderDef(id string) (providerDef, bool) {
 }
 
 func coverRank(provider string) int {
+	if provider == "shuqi" {
+		return 80
+	}
 	if p, ok := getProviderDef(provider); ok {
 		return p.CoverRank
 	}
@@ -120,6 +150,14 @@ var liveProviders = map[string]NovelProvider{
 	"ptwxz":    ptwxzProvider{},
 	"qimao":    qimaoProvider{},
 	"tadu":     taduProvider{},
+	"shuhaige": shuhaigeProvider{},
+	"uukanshu": uukanshuProvider{},
+	"twkan":    twkanProvider{},
+	"xbanxia":  xbanxiaProvider{},
+	"trxs":     trxsProvider{},
+	"quanben":  quanbenProvider{},
+	"czbooks":  czbooksProvider{},
+	"jjwxc":    jjwxcProvider{},
 	"zongheng": zonghengProvider{},
 	"txt80":    txt80Provider{},
 	"txt520":   txt520Provider{},
@@ -184,6 +222,61 @@ var urlMatcherRules = []urlPatternRule{
 			return ParsedNovelURL{
 				Provider: "zongheng", ExternalID: m[1],
 				CanonicalURL: fmt.Sprintf("https://book.zongheng.com/book/%s.html", m[1]),
+			}
+		},
+	},
+	// TTShu8: www.ttshu8.net/book/12345/ or /123_12345/ or /12345/
+	{
+		Provider: "ttshu8",
+		Re:       regexp.MustCompile(`(?i)ttshu8\.net/(?:book/|xs/)?(?:\d+_)?(\d+)/?`),
+		Build: func(m []string, raw string) ParsedNovelURL {
+			return ParsedNovelURL{
+				Provider: "ttshu8", ExternalID: m[1],
+				CanonicalURL: raw,
+			}
+		},
+	},
+	// Quanben5: www.quanben5.com/n/{slug}/
+	{
+		Provider: "quanben5",
+		Re:       regexp.MustCompile(`(?i)quanben5\.com/n/([a-z0-9_-]+)`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{
+				Provider: "quanben5", ExternalID: m[1],
+				CanonicalURL: fmt.Sprintf("https://www.quanben5.com/n/%s/", m[1]),
+			}
+		},
+	},
+	// QB5.io: www.qb5.io/xs-12345.html
+	{
+		Provider: "qb5",
+		Re:       regexp.MustCompile(`(?i)qb5\.io/xs-(\d+)\.html`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{
+				Provider: "qb5", ExternalID: m[1],
+				CanonicalURL: fmt.Sprintf("https://www.qb5.io/xs-%s.html", m[1]),
+			}
+		},
+	},
+	// 3YWX: www.3ywx.com/135/135245/
+	{
+		Provider: "3ywx",
+		Re:       regexp.MustCompile(`(?i)3ywx\.com/(\d+)/(\d+)/?`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{
+				Provider: "3ywx", ExternalID: m[2], DirPrefix: m[1],
+				CanonicalURL: fmt.Sprintf("https://www.3ywx.com/%s/%s/", m[1], m[2]),
+			}
+		},
+	},
+	// 17K (VIP metadata-only): www.17k.com/book/3687595.html
+	{
+		Provider: "17k",
+		Re:       regexp.MustCompile(`(?i)17k\.com/book/(\d+)\.html`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{
+				Provider: "17k", ExternalID: m[1],
+				CanonicalURL: fmt.Sprintf("https://www.17k.com/book/%s.html", m[1]),
 			}
 		},
 	},
@@ -255,12 +348,60 @@ var urlMatcherRules = []urlPatternRule{
 			return ParsedNovelURL{Provider: "69shuorg", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://www.69shu.org/book_%s/", m[1])}
 		},
 	},
-	// uukanshu
+	// shuhaige.net (replaces dead xinshuhaige.com)
+	{
+		Provider: "shuhaige",
+		Re:       regexp.MustCompile(`(?i)(?:^|//)(?:www\.|m\.)?shuhaige\.net/(\d+)`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{Provider: "shuhaige", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://www.shuhaige.net/%s/", m[1])}
+		},
+	},
+	// uukanshu (live uukanshu.cc/book/{id}/ or /book/{id}.html + legacy uukanshu.com/b/{id}/)
 	{
 		Provider: "uukanshu",
-		Re:       regexp.MustCompile(`(?i)uukanshu\.(?:com|net|cc)/(?:b/|book\.aspx\?id=)(\d+)`),
+		Re:       regexp.MustCompile(`(?i)uukanshu\.(?:com|net|cc)/(?:book/|b/|book\.aspx\?id=)(\d+)`),
 		Build: func(m []string, _ string) ParsedNovelURL {
-			return ParsedNovelURL{Provider: "uukanshu", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://www.uukanshu.com/b/%s/", m[1])}
+			return ParsedNovelURL{Provider: "uukanshu", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://uukanshu.cc/book/%s/", m[1])}
+		},
+	},
+	// twkan (live 1:1 replacement for 69shu / 69shuba)
+	{
+		Provider: "twkan",
+		Re:       regexp.MustCompile(`(?i)twkan\.com/(?:book|txt)/(\d+)`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{Provider: "twkan", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://twkan.com/book/%s.html", m[1])}
+		},
+	},
+	// xbanxia (female-oriented Romance / Danmei)
+	{
+		Provider: "xbanxia",
+		Re:       regexp.MustCompile(`(?i)xbanxia\.(?:cc|com)/books/(\d+)`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{Provider: "xbanxia", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://www.xbanxia.cc/books/%s.html", m[1])}
+		},
+	},
+	// trxs (Fanfiction / Đồng nhân)
+	{
+		Provider: "trxs",
+		Re:       regexp.MustCompile(`(?i)trxs\.(?:cc|me)/tongren/(\d+)`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{Provider: "trxs", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://www.trxs.cc/tongren/%s.html", m[1])}
+		},
+	},
+	// quanben.io (Completed / Full novels)
+	{
+		Provider: "quanben",
+		Re:       regexp.MustCompile(`(?i)quanben\.io/n/([a-z0-9_-]+)`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{Provider: "quanben", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://quanben.io/n/%s/", m[1])}
+		},
+	},
+	// czbooks.net (Mega overseas aggregator)
+	{
+		Provider: "czbooks",
+		Re:       regexp.MustCompile(`(?i)czbooks\.net/n/([a-z0-9_-]+)`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{Provider: "czbooks", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://czbooks.net/n/%s", m[1])}
 		},
 	},
 	// youyoukanshu
@@ -383,10 +524,10 @@ var urlMatcherRules = []urlPatternRule{
 			return ParsedNovelURL{Provider: "ciweimao", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://www.ciweimao.com/book/%s", m[1])}
 		},
 	},
-	// jjwxc
+	// jjwxc (web onebook.php, book2/, or Android CDN API)
 	{
 		Provider: "jjwxc",
-		Re:       regexp.MustCompile(`(?i)jjwxc\.net/onebook\.php\?novelid=(\d+)`),
+		Re:       regexp.MustCompile(`(?i)jjwxc\.net/(?:onebook\.php\?novelid=|book2/|androidapi/[a-z]+\?novelId=)(\d+)`),
 		Build: func(m []string, _ string) ParsedNovelURL {
 			return ParsedNovelURL{Provider: "jjwxc", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://www.jjwxc.net/onebook.php?novelid=%s", m[1])}
 		},
@@ -394,7 +535,7 @@ var urlMatcherRules = []urlPatternRule{
 	// SangTacViet redirect URL: sangtacviet.com/truyen/{provider}/1/{extID}/
 	{
 		Provider: "stv",
-		Re:       regexp.MustCompile(`(?i)sangtacviet\.(?:com|pro|vip)/truyen/([a-z0-9]+)/\d+/(\d+)`),
+		Re:       regexp.MustCompile(`(?i)sangtacviet\.(?:com|pro|vip)/truyen/([a-z0-9]+)/\d+/([a-z0-9_-]+)`),
 		Build: func(m []string, _ string) ParsedNovelURL {
 			prov := strings.ToLower(m[1])
 			extID := m[2]
@@ -418,6 +559,22 @@ var urlMatcherRules = []urlPatternRule{
 				p.CanonicalURL = fmt.Sprintf("https://fanqienovel.com/page/%s", extID)
 			case "69shu":
 				p.CanonicalURL = fmt.Sprintf("https://www.69shuba.com/book/%s.htm", extID)
+			case "shuhaige":
+				p.CanonicalURL = fmt.Sprintf("https://www.shuhaige.net/%s/", extID)
+			case "uukanshu":
+				p.CanonicalURL = fmt.Sprintf("https://uukanshu.cc/book/%s/", extID)
+			case "twkan":
+				p.CanonicalURL = fmt.Sprintf("https://twkan.com/book/%s.html", extID)
+			case "xbanxia":
+				p.CanonicalURL = fmt.Sprintf("https://www.xbanxia.cc/books/%s.html", extID)
+			case "trxs":
+				p.CanonicalURL = fmt.Sprintf("https://www.trxs.cc/tongren/%s.html", extID)
+			case "quanben":
+				p.CanonicalURL = fmt.Sprintf("https://quanben.io/n/%s/", extID)
+			case "czbooks":
+				p.CanonicalURL = fmt.Sprintf("https://czbooks.net/n/%s", extID)
+			case "jjwxc":
+				p.CanonicalURL = fmt.Sprintf("https://www.jjwxc.net/onebook.php?novelid=%s", extID)
 			default:
 				if def, ok := getProviderDef(prov); ok {
 					p.CanonicalURL = fmt.Sprintf("https://%s/%s/", def.Host, extID)
@@ -455,9 +612,9 @@ func ParseNovelURL(raw string) (ParsedNovelURL, bool) {
 	return ParsedNovelURL{}, false
 }
 
-// mapZhGenre maps common Chinese genre strings to our canonical Vietnamese genres.
+// mapZhGenre maps common Chinese genre strings (Simplified or Traditional) to our canonical Vietnamese genres.
 func mapZhGenre(zh string) string {
-	s := strings.TrimSpace(zh)
+	s := TradToSimp(strings.TrimSpace(zh))
 	switch {
 	case strings.Contains(s, "玄幻"), strings.Contains(s, "奇幻"), strings.Contains(s, "异界"):
 		return "Huyền huyễn"
@@ -473,9 +630,11 @@ func mapZhGenre(zh string) string {
 		return "Võng du"
 	case strings.Contains(s, "言情"), strings.Contains(s, "女频"), strings.Contains(s, "古言"), strings.Contains(s, "现言"):
 		return "Ngôn tình"
-	case strings.Contains(s, "耽美"), strings.Contains(s, "同人"), strings.Contains(s, "二次元"), strings.Contains(s, "轻小说"):
-		return "Đam mỹ, đồng nhân"
+	case strings.Contains(s, "耽美"), strings.Contains(s, "纯爱"), strings.Contains(s, "百合"):
+		return "Đam mỹ"
+	case strings.Contains(s, "同人"), strings.Contains(s, "二次元"), strings.Contains(s, "轻小说"):
+		return "Đồng nhân"
 	default:
-		return "Huyền huyễn"
+		return "Khác"
 	}
 }

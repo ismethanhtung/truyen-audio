@@ -1,0 +1,197 @@
+/* Zero-Storage Vietnamese Ink-Wash Typographic Book Cover */
+.tt-cover {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  container-type: inline-size;
+  font-family: "Noto Serif", "Times New Roman", "Be Vietnam Pro", serif;
+  text-align: left;
+  user-select: none;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.055);
+}
+
+.tt-cover-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  display: block;
+}
+
+.tt-cover-spine {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 7%;
+  min-width: 4px;
+  max-width: 11px;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.085) 0%,
+    rgba(255, 255, 255, 0.28) 45%,
+    rgba(0, 0, 0, 0.03) 75%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 2;
+}
+
+.tt-cover-content {
+  position: relative;
+  z-index: 3;
+  height: 100%;
+  width: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 11cqi 9cqi 9cqi 13cqi;
+}
+
+.tt-cover-top {
+  display: flex;
+  flex-direction: column;
+  gap: 4.5cqi;
+  min-width: 0;
+}
+
+.tt-cover-genre {
+  display: block;
+  font-family: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: clamp(7px, 6.2cqi, 10.5px);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.72;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.2;
+}
+
+.tt-cover-rule {
+  display: block;
+  width: 14cqi;
+  min-width: 12px;
+  max-width: 24px;
+  height: 1px;
+  opacity: 0.26;
+}
+
+.tt-cover-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: inherit;
+}
+
+.tt-cover-title.is-lg {
+  font-size: clamp(10px, 13.5cqi, 24px);
+  line-height: 1.2;
+}
+
+.tt-cover-title.is-md {
+  font-size: clamp(9.5px, 11.2cqi, 20px);
+  line-height: 1.24;
+}
+
+.tt-cover-title.is-sm {
+  font-size: clamp(9px, 9.8cqi, 17px);
+  line-height: 1.28;
+}
+
+.tt-cover-title.is-xs {
+  font-size: clamp(8.5px, 8.8cqi, 15px);
+  line-height: 1.3;
+  -webkit-line-clamp: 4;
+}
+
+.tt-cover-author {
+  align-self: flex-end;
+  max-width: 92%;
+  text-align: right;
+  font-size: clamp(7.5px, 6.8cqi, 12px);
+  font-weight: 500;
+  line-height: 1.25;
+  opacity: 0.85;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Compact / Mini covers (e.g. 54px–72px wide in Shelf / Mini lists) */
+@container (max-width: 74px) {
+  .tt-cover-content {
+    padding: 9cqi 7cqi 8cqi 11cqi;
+  }
+  .tt-cover-genre,
+  .tt-cover-rule {
+    display: none;
+  }
+  .tt-cover-title.is-lg,
+  .tt-cover-title.is-md,
+  .tt-cover-title.is-sm,
+  .tt-cover-title.is-xs {
+    font-size: clamp(8px, 13.5cqi, 11px);
+    line-height: 1.22;
+    -webkit-line-clamp: 3;
+  }
+  .tt-cover-author {
+    font-size: 7px;
+  }
+}
+
+@font-face {
+  font-family: "UTM Spring";
+  src: url("/fonts/font-ong-do.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Kaushan Script";
+  src: url("/fonts/kaushan/KaushanScript-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sriracha";
+  src: url("/fonts/sriracha/Sriracha-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+
+.tt-cover-illustrated .tt-cover-author {
+  background: #faf3e5ed;
+  padding: 0.12em 0.4em;
+  opacity: 1;
+}
+
+/* Use Ông Đồ (UTM Spring) uniformly across all book cover titles */
+.tt-cover .tt-cover-title {
+  font-family: "UTM Spring", "Noto Serif", Georgia, serif;
+  font-weight: 400;
+  padding: 0.1em 0.1em 0.14em 0;
+}
+
+/* Huyền huyễn */
+.tt-cover-fantasy .tt-cover-title {
+  color: #341c20;
+}
+
+/* Tiên hiệp / Võ hiệp */
+.tt-cover-xianxia .tt-cover-title {
+  color: #163029;
+}
+
+/* Ngôn tình */
+.tt-cover-romance .tt-cover-title {
+  color: #4a232e;
+}
+
+/* Đồng nhân */
+.tt-cover-fandom .tt-cover-title {
+  color: #2f2340;
+}

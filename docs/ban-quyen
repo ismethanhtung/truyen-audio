@@ -1,0 +1,972 @@
+anh đang suy nghĩ một vấn đề khá căng.
+đó là về pháp lý của một hệ thống tại Việt Nam.
+ví dụ có một hệ thống, tương tự sangtacviet - một trang web như sau:
+nó là trang web người dùng có thể nhúng truyện linh trung quốc, từ rất nhiều nguồn, có thể là từ qidian, fanqie, hoặc mọi nguồn khác từ free đến trả phí, có bản quyền đến không.
+khi người dùng nhúng vào, web sẽ sẽ thực hiện lưu một số metadataa của truyện đó nhưu link, tên truyện, tên tác giả, link ảnh.
+đồng thời sẽ là dịch luôn cho người dùng đó toàn bộ truyện đó.
+và nó có một cái là tuyên bố miễn trừ trách nhiệm, đồng thời có nói "Các truyện có đơn vị sở hữu bản quyền sẽ bị xóa, nếu cố tình đăng lại các nội dung bị xóa sẽ bị khóa tài khoản. Truy cập Diễn Đàn để báo cáo các truyện bản quyền."
+trang này có kiếm tiền bằng cách bán linh thạch và buy me a coffee.
+vậy có vi phạm bản quyền hay gì ở Việt Nam không?
+Đã xử lý trong 48 giây
+Anh đang đặt ra một vấn đề pháp lý khá thú vị, đặc biệt ở ranh giới giữa nền tảng cung cấp công cụ dịch thuật, nền tảng trung gian lưu trữ nội dung và website khai thác truyện có bản quyền.
+
+Em đã đối chiếu Luật Sở hữu trí tuệ Việt Nam, bao gồm các sửa đổi có hiệu lực trong năm 2026 và các nghị định hướng dẫn liên quan.
+
+Kết luận sơ bộ của em là nếu hệ thống hoạt động đúng như anh mô tả, không có giấy phép từ chủ sở hữu quyền tác giả, thì nguy cơ vi phạm bản quyền tại Việt Nam rất cao. Tuy nhiên, kiến trúc kỹ thuật của hệ thống có thể làm thay đổi đáng kể mức độ rủi ro pháp lý.
+
+Em sẽ phân tích kỹ từng phần, vì nếu anh đang cân nhắc xây dựng một sản phẩm tương tự thì đây là những điểm ảnh hưởng trực tiếp đến thiết kế hệ thống.
+1. Truyện Trung Quốc có được bảo hộ bản quyền tại Việt Nam không?
+Có. Kể cả khi chưa có bất kỳ công ty Việt Nam nào mua bản quyền.
+
+Việt Nam và Trung Quốc đều là thành viên của Công ước Berne về bảo hộ các tác phẩm văn học và nghệ thuật.
+- Trung Quốc tham gia từ năm 1992.
+- Việt Nam tham gia từ năm 2004.
+Theo nguyên tắc bảo hộ của Công ước Berne và Điều 13 Luật Sở hữu trí tuệ Việt Nam, các tác phẩm Trung Quốc đáp ứng điều kiện bảo hộ được bảo vệ tại Việt Nam mà không cần đăng ký bản quyền riêng tại Việt Nam.
+
+Nguồn từ WIPO về Trung Quốc và Việt Nam, cùng Luật Sở hữu trí tuệ hợp nhất năm 2026.
+
+Điều này dẫn đến một số trường hợp sau.
+Loại truyện	Có thể được bảo hộ tại Việt Nam?
+Truyện VIP trên Qidian	Có
+Truyện miễn phí trên Fanqie	Có
+Truyện tác giả tự đăng miễn phí	Có
+Truyện chưa được mua bản quyền tại Việt Nam	Có
+Truyện chưa đăng ký bản quyền	Có
+Truyện được lấy từ một website đăng lậu	Tác phẩm gốc vẫn được bảo hộ
+Truyện được tác giả cho phép dịch và khai thác thương mại	Được sử dụng trong phạm vi cho phép
+Truyện đã hết thời hạn bảo hộ quyền tài sản	Có thể khai thác, vẫn phải tôn trọng các quyền nhân thân còn được bảo hộ
+Một điểm cực kỳ quan trọng là miễn phí để đọc không đồng nghĩa với miễn phí để sao chép, dịch thuật hoặc khai thác thương mại.
+
+Vì vậy, nếu website chỉ gỡ những truyện đã có đơn vị mua bản quyền tại Việt Nam thì vẫn còn một khoảng rủi ro pháp lý rất lớn.
+2. Phân tích từng hành vi của hệ thống
+Giả sử kiến trúc của hệ thống như anh mô tả.
+Người dùng nhập URL Qidian / Fanqie
+                │
+                ▼
+       Backend lấy thông tin
+                │
+                ├── Tên truyện
+                ├── Tên tác giả
+                ├── Link ảnh bìa
+                ├── Link nguồn
+                └── Danh sách chương
+                │
+                ▼
+       Lấy nội dung tiếng Trung
+                │
+                ▼
+         Dịch sang tiếng Việt
+                │
+                ▼
+       Hiển thị cho người dùng
+Mỗi bước có thể phát sinh một vấn đề pháp lý khác nhau.
+2.1. Lưu metadata của truyện
+Ví dụ database chỉ lưu.
+{
+  "title": "Tên truyện",
+  "author": "Tên tác giả",
+  "source": "https://www.qidian.com/...",
+  "cover": "https://example.com/cover.jpg",
+  "total_chapters": 1200
+}
+Đây là phần có mức độ rủi ro bản quyền tương đối thấp.
+Dữ liệu	Rủi ro bản quyền
+URL nguồn	🟢 Thấp
+Tên tác giả	🟢 Thấp
+Số chương	🟢 Thấp
+Tên truyện	🟢 Thường thấp
+Link ảnh bìa chỉ lưu dưới dạng URL	🟢 Thấp
+Hiển thị ảnh bìa bằng hotlink	🟡 Cần xem xét
+Tải ảnh bìa về server để sử dụng	🟠 Đáng kể
+Sao chép nguyên văn giới thiệu truyện	🟠 Đáng kể
+Sao chép toàn bộ nội dung truyện	🔴 Cao
+Những thông tin mang tính dữ kiện thường có mức độ bảo hộ khác với nội dung sáng tạo của tác phẩm.
+
+Tuy nhiên, nếu hệ thống thu thập hàng loạt dữ liệu từ Qidian hay Fanqie thì còn phải xem xét điều khoản sử dụng của từng nền tảng, quyền đối với bộ sưu tập dữ liệu và phương thức truy cập.
+2.2. Tự động lấy nội dung truyện từ website nguồn
+Đây là điểm đầu tiên xuất hiện rủi ro lớn.
+
+Điều 20 Luật Sở hữu trí tuệ quy định chủ sở hữu quyền tác giả có quyền độc quyền thực hiện hoặc cho phép người khác sao chép toàn bộ hoặc một phần tác phẩm.
+
+Nếu backend thực hiện việc lấy nội dung truyện, phân tích HTML, trích xuất văn bản rồi đưa vào hệ thống xử lý, hoạt động này có thể liên quan đến quyền sao chép.
+
+Kể cả khi anh lập luận rằng hệ thống không lưu truyện vào database, vẫn cần xem xét việc tạo bản sao trong quá trình xử lý.
+
+Pháp luật có ngoại lệ đối với việc sao chép tạm thời trong một số quy trình công nghệ, nhưng ngoại lệ này có những điều kiện cụ thể, bao gồm mục đích sử dụng hợp pháp, không có mục đích kinh tế độc lập và bản sao được tự động xóa, không thể phục hồi.
+
+Nguồn Điều 20 Luật Sở hữu trí tuệ.
+
+Do đó, việc không lưu nội dung vĩnh viễn có thể giảm một phần rủi ro, nhưng chưa đủ để kết luận hệ thống hợp pháp.
+2.3. Tự động dịch toàn bộ truyện
+Đây là điểm pháp lý em đánh giá nghiêm trọng nhất trong mô hình của anh.
+
+Theo Điều 4 và Điều 20 Luật Sở hữu trí tuệ, quyền làm tác phẩm phái sinh thuộc nhóm quyền tài sản của chủ sở hữu quyền tác giả.
+
+Điều 7 Nghị định 17/2023/NĐ-CP, theo văn bản hợp nhất năm 2026, quy định rõ tác phẩm dịch là một loại tác phẩm phái sinh.
+
+Nguồn Văn bản hợp nhất nghị định về quyền tác giả năm 2026.
+
+Điều này có nghĩa là cần xem xét quyền dịch trong tất cả các trường hợp sau.
+- Dịch bằng con người.
+- Dịch bằng Google Translate.
+- Dịch bằng AI.
+- Dịch bằng mô hình ngôn ngữ tự triển khai.
+- Dịch bằng VietPhrase.
+- Dịch bằng từ điển và thuật toán thay thế từ.
+- Dịch tự động theo thời gian thực.
+Việc bản dịch hoàn toàn do máy tạo ra có được bảo hộ quyền tác giả độc lập hay không là một câu hỏi pháp lý khác. Điều đó không tự động loại bỏ quyền của tác giả đối với truyện gốc.
+
+Đặc biệt, ngay cả khi website không lưu một chữ tiếng Trung nào mà chỉ lưu bản dịch tiếng Việt thì quyền làm tác phẩm phái sinh vẫn là vấn đề cần giải quyết.
+2.4. Cung cấp bản dịch cho những người dùng khác
+Nếu một người nhúng truyện và sau đó mọi người đều có thể tìm kiếm, truy cập và đọc bản dịch, hệ thống còn có nguy cơ xâm phạm quyền truyền đạt tác phẩm đến công chúng theo điểm đ khoản 1 Điều 20.
+
+Ví dụ.
+User A nhúng truyện X
+          │
+          ▼
+Hệ thống dịch 2.000 chương
+          │
+          ├── User A đọc
+          ├── User B đọc
+          ├── User C đọc
+          └── 100.000 người khác đọc
+Trong trường hợp này, website có thể bị xem là đang tổ chức cung cấp nội dung truyện cho công chúng.
+
+Việc người đầu tiên nhập đường dẫn là người dùng sẽ khó giúp website loại trừ toàn bộ trách nhiệm.
+3. Tuyên bố miễn trừ trách nhiệm có tác dụng không?
+Đây chính là phần thú vị nhất trong câu hỏi của anh.
+Các truyện có đơn vị sở hữu bản quyền sẽ bị xóa, nếu cố tình đăng lại các nội dung bị xóa sẽ bị khóa tài khoản.
+
+Tuyên bố này có giá trị nhất định, nhưng bản thân nó không tạo ra quyền miễn trách nhiệm pháp lý.
+
+Pháp luật Việt Nam thực sự có cơ chế miễn trừ trách nhiệm cho doanh nghiệp cung cấp dịch vụ trung gian, thường được gọi là Safe Harbor.
+
+Cơ chế này được quy định tại Điều 198b Luật Sở hữu trí tuệ.
+
+Có ba nhóm hoạt động chính được xem xét miễn trừ.
+Nhóm	Hoạt động
+Truyền dẫn	Chỉ truyền tải thông tin hoặc cung cấp khả năng truy nhập
+Caching	Lưu trữ đệm tự động, tạm thời để tối ưu việc truyền dẫn
+Hosting	Lưu trữ nội dung của người dùng theo yêu cầu và đáp ứng các điều kiện luật định
+Nguồn Điều 198b Luật Sở hữu trí tuệ hiện hành.
+
+Một nền tảng lưu trữ nội dung do người dùng cung cấp có thể được miễn trách nhiệm trong những điều kiện nhất định, chẳng hạn như chưa biết nội dung xâm phạm và thực hiện việc xử lý khi biết có vi phạm theo quy định.
+
+Nhưng anh hãy để ý sự khác biệt giữa hai mô hình sau.
+Mô hình A — Người dùng đăng nội dung
+Người dùng tự có bản dịch
+         ↓
+Người dùng upload bản dịch
+         ↓
+Website lưu trữ
+         ↓
+Website xử lý khiếu nại bản quyền
+Website có cơ sở để lập luận mình là doanh nghiệp cung cấp dịch vụ trung gian lưu trữ.
+Mô hình B — Người dùng chỉ nhập đường dẫn
+Người dùng nhập URL
+         ↓
+Website tự lấy nội dung
+         ↓
+Website tự dịch nội dung
+         ↓
+Website tự cung cấp nội dung
+         ↓
+Website thu tiền
+Trong mô hình này, website trực tiếp tham gia nhiều công đoạn khai thác tác phẩm.
+
+Đây là điểm khiến khả năng áp dụng miễn trừ trách nhiệm suy yếu đáng kể.
+Có một điều khoản đặc biệt quan trọng
+Khoản 6 Điều 111 Nghị định 17/2023/NĐ-CP, theo văn bản hợp nhất hiện hành, quy định rằng khi doanh nghiệp trung gian khai thác, sử dụng nội dung được bảo hộ do người dùng đăng tải vì mục đích thương mại thì doanh nghiệp phải thực hiện nghĩa vụ xin phép và trả tiền bản quyền theo quy định.
+
+Khoản 2 Điều 112 cũng quy định doanh nghiệp trung gian trực tiếp thực hiện hành vi xâm phạm phải chịu trách nhiệm pháp lý tương ứng.
+
+Nguồn Điều 111 và Điều 112 của nghị định hướng dẫn quyền tác giả.
+
+Đây là hai điều khoản mà em nghĩ anh đặc biệt cần quan tâm nếu đang xây dựng một hệ thống tương tự.
+4. Có cơ chế báo cáo và xóa truyện thì đã đủ chưa?
+Chưa.
+
+Điều 111 đến Điều 114 của nghị định nói trên quy định khá cụ thể về trách nhiệm của doanh nghiệp trung gian.
+
+Ví dụ, đối với yêu cầu hợp lệ của chủ thể quyền trong trường hợp thông thường.
+- Phải có công cụ tiếp nhận yêu cầu gỡ bỏ.
+- Phải công bố quy trình xử lý khiếu nại theo quy định.
+- Trong vòng 72 giờ kể từ khi nhận được yêu cầu đáp ứng điều kiện, phải tạm gỡ bỏ hoặc ngăn chặn truy nhập.
+- Phải thông báo cho các bên liên quan.
+- Có quy trình tiếp nhận phản đối và xử lý tiếp theo.
+Một đường dẫn đến diễn đàn để báo cáo bản quyền chưa đủ chứng minh website đã đáp ứng toàn bộ các nghĩa vụ này.
+
+Quan trọng hơn, cơ chế gỡ bỏ chủ yếu giải quyết trách nhiệm trung gian đối với nội dung vi phạm của người dùng.
+
+Nếu chính website thực hiện việc khai thác trái phép thì việc gỡ bỏ sau khi bị phát hiện không đương nhiên xóa trách nhiệm đã phát sinh trước đó.
+5. Bán linh thạch và Buy Me a Coffee có ảnh hưởng gì?
+Có. Và cần xem xét bản chất của từng nguồn doanh thu.
+Hình thức kiếm tiền	Mức độ liên quan đến khai thác truyện
+Người dùng tự nguyện ủng hộ, không nhận quyền lợi	Thấp hơn
+Buy Me a Coffee kèm quyền lợi VIP	Cao
+Bán linh thạch để mở khóa chương	Rất cao
+Bán linh thạch để dịch chương	Cao
+Thu phí đọc truyện không quảng cáo	Cao
+Thu phí để tải EPUB	Rất cao
+Thu phí để dịch nhanh hơn	Cao
+Thu phí sử dụng công cụ dịch văn bản đa mục đích	Phụ thuộc cách triển khai
+Bán phần mềm từ điển độc lập	Thấp hơn
+Hiển thị quảng cáo trong trang đọc truyện	Cao
+Đây là đánh giá rủi ro tương đối, không phải bảng phân loại chính thức của pháp luật.
+
+Ví dụ website nói rằng:
+Chúng tôi không bán truyện. Chúng tôi chỉ bán linh thạch để thanh toán chi phí máy chủ và dịch thuật.
+
+Lập luận này vẫn có thể gặp vấn đề nếu trên thực tế người dùng mua linh thạch để tiếp cận bản dịch của các tác phẩm được bảo hộ.
+
+Cơ quan có thẩm quyền có thể xem xét bản chất hoạt động kinh doanh, luồng tiền và quyền lợi mà người dùng nhận được.
+
+Ngược lại, việc đóng hoàn toàn chức năng kiếm tiền cũng không bảo đảm website hết vi phạm bản quyền. Nhiều quyền độc quyền của chủ sở hữu vẫn áp dụng trong trường hợp không thu phí.
+6. Nếu chỉ dịch cho cá nhân người dùng thì sao?
+Đây là trường hợp em nghĩ anh nên nghiên cứu sâu nhất.
+
+Giả sử hệ thống có các đặc điểm sau.
+- Không có danh sách truyện công khai.
+- Không có bảng xếp hạng.
+- Không có chức năng tìm truyện của người khác.
+- Không chia sẻ bản dịch.
+- Không lưu nội dung truyện gốc.
+- Không lưu bản dịch trên server.
+- Mỗi người tự nhập URL.
+- Chỉ người nhập URL mới đọc được.
+Mô hình này có mức độ rủi ro thấp hơn đáng kể so với một thư viện truyện công khai.
+
+Tuy nhiên, vẫn có hai vấn đề.
+Thứ nhất, quyền dịch tác phẩm
+Điều 25 Luật Sở hữu trí tuệ có quy định một số trường hợp ngoại lệ, bao gồm tự sao chép một bản phục vụ nghiên cứu khoa học, học tập cá nhân, không nhằm mục đích thương mại và phải đáp ứng các điều kiện liên quan.
+
+Nhưng pháp luật không thiết lập một ngoại lệ chung cho phép doanh nghiệp tự động dịch toàn bộ tiểu thuyết có bản quyền nhằm phục vụ nhu cầu đọc giải trí cá nhân.
+
+Nguồn Điều 25 Luật Sở hữu trí tuệ.
+Thứ hai, ai là người thực hiện hành vi?
+Nếu máy chủ của doanh nghiệp trực tiếp lấy truyện và dịch truyện thì doanh nghiệp vẫn có thể bị xem là chủ thể thực hiện hành vi khai thác.
+
+Nếu người dùng tự truy cập nguồn hợp pháp và sử dụng phần mềm chạy trên thiết bị của mình để hỗ trợ đọc hiểu, vị thế pháp lý của nhà cung cấp phần mềm có thể thuận lợi hơn.
+
+Đây là sự khác biệt rất đáng quan tâm về mặt kiến trúc.
+7. Nếu thiết kế lại hệ thống thì mức độ rủi ro thay đổi thế nào?
+Em thử chia thành sáu cấp độ để anh dễ hình dung, với giả định chưa xin phép chủ sở hữu quyền tác giả.
+Mô hình	Rủi ro tương đối
+Crawl toàn bộ truyện, dịch, lưu database, bán chương	🔴 Rất cao
+Người dùng nhúng URL, server dịch và công khai cho mọi người	🔴 Rất cao
+Người dùng nhúng URL, server dịch theo yêu cầu, không lưu, mọi người đều truy cập được	🔴 Cao
+Người dùng nhúng URL, server dịch riêng tư, không chia sẻ	🟠 Trung bình đến cao
+Extension dịch trực tiếp trên trình duyệt khi người dùng truy cập nguồn hợp pháp	🟡 Thấp hơn đáng kể
+Phần mềm dịch offline, người dùng tự cung cấp văn bản hợp pháp	🟢 Tương đối thấp
+Các mức này là nhận định phân tích của em. Chưa có cơ sở để khẳng định mọi hệ thống thuộc nhóm màu xanh đều mặc nhiên hợp pháp.
+Kiến trúc em sẽ cân nhắc nếu anh muốn làm sản phẩm lâu dài
+┌────────────────────────────────────┐
+│           Nguồn chính thức         │
+│         Qidian / Fanqie            │
+└─────────────────┬──────────────────┘
+                  │
+          Người dùng truy cập
+          bằng tài khoản của họ
+                  │
+                  ▼
+┌────────────────────────────────────┐
+│          Trình duyệt người dùng    │
+│                                    │
+│  ┌──────────────────────────────┐  │
+│  │ Extension hỗ trợ đọc hiểu    │  │
+│  │                              │  │
+│  │ • Từ điển                    │  │
+│  │ • VietPhrase                 │  │
+│  │ • Dịch cục bộ                │  │
+│  │ • Chỉnh sửa tên riêng        │  │
+│  │ • Lưu tiến độ đọc            │  │
+│  └──────────────────────────────┘  │
+└─────────────────┬──────────────────┘
+                  │
+           Đồng bộ tùy chọn
+                  │
+                  ▼
+┌────────────────────────────────────┐
+│             Server SaaS            │
+│                                    │
+│  • Tài khoản                       │
+│  • Gói đăng ký                     │
+│  • Cấu hình cá nhân                │
+│  • Từ điển do người dùng tạo       │
+│  • Bookmark và tiến độ đọc         │
+│                                    │
+│  Không cung cấp kho truyện         │
+└────────────────────────────────────┘
+Với kiến trúc này, sản phẩm có thể kiếm tiền từ các chức năng như:
+- Công cụ hỗ trợ đọc tiếng Trung.
+- Quản lý từ điển cá nhân.
+- Đồng bộ dữ liệu đa thiết bị.
+- Mô hình dịch offline.
+- Công cụ phân tích ngữ pháp.
+- Công cụ quản lý tên riêng.
+- Giao diện đọc nâng cao.
+Điều kiện quan trọng là không vượt qua cơ chế bảo vệ nội dung, không dùng tài khoản dùng chung để lấy chương VIP và không tổ chức phân phối lại truyện trái phép.
+
+Nếu muốn cung cấp thư viện truyện công khai thì phương án chắc chắn hơn về pháp lý vẫn là xin quyền dịch, quyền sao chép và quyền cung cấp tác phẩm trực tuyến phù hợp.
+8. Truyện trả phí còn có thêm một rủi ro khác
+Giả sử người dùng mua chương VIP trên Qidian bằng tiền của mình.
+
+Việc mua chương thường chỉ mang lại quyền đọc theo phạm vi mà nền tảng cho phép. Người mua không mặc nhiên nhận được quyền dịch thương mại hay phân phối lại.
+
+Mức độ rủi ro sẽ tăng thêm nếu hệ thống có các chức năng như:
+- Vượt paywall.
+- Vô hiệu hóa biện pháp bảo vệ bản quyền.
+- Dùng một tài khoản VIP để cung cấp nội dung cho nhiều người.
+- Lấy nội dung trả phí từ nguồn đăng lậu.
+- Tự động khai thác nội dung vượt quá phạm vi được phép truy cập.
+Điều 28 Luật Sở hữu trí tuệ còn điều chỉnh một số hành vi liên quan đến việc cố ý hủy bỏ hoặc vô hiệu hóa biện pháp công nghệ hữu hiệu để thực hiện hành vi xâm phạm.
+
+Ngoài bản quyền, còn có thể phát sinh tranh chấp về điều khoản dịch vụ và vấn đề truy cập hệ thống thông tin, tùy cách triển khai cụ thể.
+9. Nếu bị xử lý thì hậu quả như thế nào?
+Hiện nay có Nghị định 341/2025/NĐ-CP quy định xử phạt vi phạm hành chính trong lĩnh vực quyền tác giả, quyền liên quan.
+
+Riêng Điều 10 về hành vi xâm phạm quyền làm tác phẩm phái sinh đã quy định mức phạt sau.
+Hành vi	Cá nhân	Tổ chức
+Làm tác phẩm phái sinh không được phép theo quy định	10–20 triệu	20–40 triệu
+Làm tác phẩm phái sinh ảnh hưởng đến quyền bảo vệ sự toàn vẹn tác phẩm mà thiếu sự đồng ý bằng văn bản theo quy định	20–30 triệu	40–60 triệu
+Ngoài ra còn có thể bị áp dụng các biện pháp như:
+- Buộc gỡ bỏ hoặc xóa bản sao vi phạm.
+- Buộc trả lại số lợi bất hợp pháp nếu có.
+- Bồi thường thiệt hại dân sự.
+- Xử lý thêm các hành vi xâm phạm quyền sao chép, truyền đạt tác phẩm nếu đáp ứng điều kiện.
+Nguồn Nghị định 341/2025/NĐ-CP trên Công báo Chính phủ.
+
+Đây mới chỉ là mức phạt của một nhóm hành vi. Không thể lấy con số này nhân cơ học với số lượng truyện để tính tổng tiền phạt, cũng không nên coi đây là giới hạn tổng trách nhiệm của website.
+10. Vậy tại sao những website như Sáng Tác Việt vẫn có thể hoạt động?
+Việc một website đang hoạt động không phải là bằng chứng website đó đã được xác nhận hợp pháp.
+
+Có nhiều khả năng có thể xảy ra.
+- Website có những thỏa thuận bản quyền mà bên ngoài không biết.
+- Chủ sở hữu quyền chưa thực hiện biện pháp bảo vệ quyền.
+- Chi phí thực thi quyền xuyên biên giới tương đối lớn.
+- Website chủ động xử lý các khiếu nại phát sinh.
+- Kiến trúc kỹ thuật thực tế khác với những gì người dùng quan sát được.
+- Chưa có cơ quan có thẩm quyền đưa ra kết luận đối với mô hình cụ thể.
+Em chưa kiểm tra được hợp đồng bản quyền, mã nguồn, hạ tầng và hoạt động nội bộ của Sáng Tác Việt, nên không thể kết luận chính website này đang vi phạm pháp luật. Phân tích trên áp dụng cho mô hình giả định anh mô tả.
+11. Điều em thực sự muốn làm rõ với anh
+Nếu anh đang suy nghĩ về việc xây dựng một hệ thống tương tự thì em muốn biết chính xác hơn năm chi tiết kiến trúc sau.
+Câu hỏi	Phương án A	Phương án B
+Ai lấy nội dung truyện?	Backend của anh	Trình duyệt người dùng
+Ai thực hiện dịch?	Server của anh	Thiết bị người dùng
+Bản dịch được lưu ở đâu?	Database server	Local hoặc không lưu
+Ai được đọc bản dịch?	Tất cả thành viên	Chỉ người nhúng
+Người dùng trả tiền cho cái gì?	Quyền đọc hoặc dịch truyện	Phần mềm và công cụ hỗ trợ
+Và còn một câu hỏi đặc biệt quan trọng.
+
+Nếu anh A nhúng một bộ truyện Qidian vào hệ thống, thì anh B có thể tìm thấy bộ truyện đó và đọc ngay mà không cần tự truy cập Qidian hay không?
+
+Bởi vì theo em, đây là một trong những điểm quyết định mức độ rủi ro của toàn bộ mô hình.
+
+Nếu mục tiêu của anh là xây dựng một sản phẩm dịch truyện Trung Quốc có thể thương mại hóa lâu dài, em cho rằng vẫn có hướng đi đáng nghiên cứu. Hướng khả thi hơn là xây dựng một công cụ hỗ trợ đọc và dịch ngôn ngữ trên nội dung mà người dùng có quyền truy cập hợp pháp, kết hợp với việc cấp phép cho những nội dung được cung cấp công khai.
+
+Trước khi đầu tư lớn hoặc mở bán, anh nên để luật sư chuyên về sở hữu trí tuệ và công nghệ tại Việt Nam rà soát trực tiếp kiến trúc và mô hình doanh thu. Phần phân tích của em là đánh giá pháp lý sơ bộ dựa trên quy định hiện hành.
+
+nhưng nó không hề dịch cho nhiều người đọc, nó giống như là khi mỗi người nhấp vào truyện đó, nó sẽ dịch truyện đó cho người đó, tóm lại là không hề lưu một tí text nào ngoài metadata.
+nói chung là anh vẫn muốn làm trên web của anh, chứ không phải làm extention, suy nghĩ cho anh xem có cách nào ngon không. dùng chất xám đi. tức là ở mỗi chỗ có vấn đề, hãy tìm thử giải pháp giải quyết, cố lên nhé
+Đã xử lý trong 28 giây
+À, giờ em hiểu chính xác mô hình anh đang nói rồi. Chi tiết không lưu bất kỳ nội dung truyện nào, kể cả bản dịch, và mỗi người đều phải thực hiện một lần dịch riêng biệt thực sự làm thay đổi đáng kể cách phân tích pháp lý.
+
+Em nghĩ chúng ta nên tiếp cận bài toán này dưới góc độ thiết kế sản phẩm kết hợp với pháp lý. Giữ trải nghiệm người dùng gần như Sáng Tác Việt, nhưng tổ chức lại kiến trúc để giảm thiểu những hành vi có thể dẫn đến trách nhiệm pháp lý.
+
+Và em đồng ý giữ nguyên yêu cầu của anh là 100% website, không extension, không bắt người dùng cài phần mềm.
+1. Trước tiên, xác định chính xác mô hình của anh
+Giả sử hệ thống hoạt động như sau.
+                 DATABASE
+        ┌──────────────────────┐
+        │ Tên truyện           │
+        │ Tác giả              │
+        │ URL nguồn            │
+        │ URL ảnh bìa          │
+        │ Danh sách URL chương │
+        │ Metadata             │
+        └──────────┬───────────┘
+                   │
+          ┌────────┴────────┐
+          ▼                 ▼
+        User A            User B
+          │                 │
+     Lấy chương 1      Lấy chương 1
+          │                 │
+     Dịch chương 1     Dịch chương 1
+          │                 │
+      Hiển thị A        Hiển thị B
+          │                 │
+       Hủy dữ liệu       Hủy dữ liệu
+Không có bất kỳ sự chia sẻ nội dung nào giữa hai request.
+
+Về mặt kỹ thuật, điều này khác với website lưu trữ truyện truyền thống.
+
+Về mặt pháp lý, nó giải quyết được một phần vấn đề, nhưng vẫn còn những điểm sau.
+Vấn đề	Trạng thái
+Lưu trữ trái phép toàn bộ truyện	🟢 Giảm đáng kể
+Lưu trữ bản dịch trái phép	🟢 Giảm đáng kể
+Chia sẻ bản dịch giữa người dùng	🟢 Đã loại bỏ theo mô tả
+Sao chép tạm thời khi xử lý	🟡 Cần xem xét
+Quyền dịch tác phẩm	🔴 Vẫn còn
+Truyền đạt tác phẩm đến công chúng	🟠 Vẫn có khả năng
+Khai thác thương mại	🟠 Phụ thuộc mô hình
+Điều khoản của nguồn truyện	🟠 Phụ thuộc nguồn
+Truy cập nội dung trả phí	🔴 Nếu không được phép
+Đặc biệt, việc dịch riêng từng request chưa chắc loại bỏ được yếu tố truyền đạt đến công chúng. Nếu bất kỳ ai cũng có thể truy cập cùng một tác phẩm thông qua dịch vụ của anh tại thời điểm họ lựa chọn, cơ quan có thẩm quyền vẫn có thể xem xét bản chất của toàn bộ dịch vụ.
+
+Bây giờ mình giải quyết từng vấn đề.
+2. Giải pháp quan trọng nhất — Biến website thành ứng dụng dịch chạy ngay trong trình duyệt
+Anh không cần extension để làm điều này.
+
+Website hiện đại hoàn toàn có thể chạy những tác vụ xử lý ngôn ngữ phức tạp ngay trên thiết bị người dùng bằng JavaScript, WebAssembly, Web Workers và WebGPU trên thiết bị hỗ trợ.
+
+Ví dụ, nếu anh sử dụng VietPhrase, QuickTranslator hoặc một hệ thống dịch dựa trên từ điển và thuật toán riêng thì có thể đưa toàn bộ engine xuống frontend.
+Kiến trúc đề xuất
+┌────────────────────────────────────────────┐
+│               WEBSITE CỦA ANH              │
+│                                            │
+│   Backend                                  │
+│   ├── Authentication                       │
+│   ├── Metadata                             │
+│   ├── Dictionary                           │
+│   ├── User preferences                     │
+│   ├── Subscription                         │
+│   └── Reading progress                     │
+│                                            │
+└─────────────────────┬──────────────────────┘
+                      │
+          Tải ứng dụng và từ điển
+                      │
+                      ▼
+┌────────────────────────────────────────────┐
+│             TRÌNH DUYỆT USER               │
+│                                            │
+│    Nội dung được phép sử dụng              │
+│                   │                        │
+│                   ▼                        │
+│          Translation Engine                │
+│          WebAssembly / JS                  │
+│                   │                        │
+│                   ▼                        │
+│          Vietnamese Reader                 │
+│                                            │
+│        Dữ liệu chương chỉ tồn tại RAM      │
+└────────────────────────────────────────────┘
+Người dùng vẫn vào website của anh, vẫn đăng nhập, vẫn có giao diện đọc đẹp, vẫn có khả năng chuyển chương, chỉnh tên riêng, thay đổi từ điển.
+
+Nhưng server của anh không cần tiếp nhận nội dung chương để thực hiện dịch.
+Lợi ích
+- Giảm sự tham gia trực tiếp của backend vào quá trình dịch.
+- Giảm chi phí CPU và RAM của server.
+- Mỗi người sử dụng từ điển riêng.
+- Không có bản dịch dùng chung.
+- Không cần lưu bản dịch.
+- Có thể hỗ trợ đọc offline đối với tài liệu người dùng có quyền sử dụng.
+- Dễ mở rộng số lượng người dùng.
+Đây là giải pháp em đánh giá rất đáng làm nếu sản phẩm của anh tập trung vào dịch convert Trung – Việt.
+
+Tuy nhiên, nó dẫn đến một bài toán kỹ thuật lớn.
+3. Làm thế nào để lấy nội dung từ Qidian, Fanqie ngay trên website của anh?
+Đây mới là nút thắt thực sự.
+
+Giả sử website của anh là reader.vn.
+
+Frontend muốn thực hiện:
+fetch("https://www.qidian.com/chapter/...")
+Trình duyệt có thể chặn quyền đọc phản hồi do chính sách Same-Origin Policy và CORS.
+
+Ngay cả khi anh nhúng website nguồn vào iframe, JavaScript trên website của anh cũng không thể tùy ý truy cập DOM của iframe khác origin.
+
+Đây là giới hạn bảo mật thực tế của trình duyệt. Tài liệu MDN về Same-Origin Policy.
+
+Vậy có những phương án nào?
+Phương án A — Tích hợp nguồn được phép
+Đây là phương án tốt nhất cho trải nghiệm tự động.
+
+Mỗi nguồn có một connector riêng.
+Source Manager
+    │
+    ├── Nguồn có API được cấp phép
+    ├── Nguồn cho phép tích hợp nội dung
+    ├── Website của tác giả hợp tác
+    ├── Nguồn tác phẩm hết hạn bảo hộ
+    └── Nguồn nội dung do người dùng sở hữu
+Khi nguồn cho phép truy cập và dịch, hệ thống có thể tự động lấy chương, chuyển tới trình duyệt và dịch tại chỗ.
+
+Không nhất thiết anh phải mua độc quyền xuất bản cả bộ truyện. Anh có thể đàm phán một phạm vi quyền hẹp hơn, chẳng hạn:
+- Quyền cung cấp công cụ dịch máy theo yêu cầu.
+- Quyền xử lý nội dung tạm thời.
+- Quyền hiển thị bản dịch trong phiên đọc.
+- Không cho tải hoặc phân phối lại.
+- Giữ nguyên cơ chế thanh toán của nguồn.
+- Chia sẻ doanh thu.
+Đây là đề xuất đàm phán thương mại. Em chưa xác minh Qidian hoặc Fanqie hiện có cung cấp loại giấy phép này hay không.
+Phương án B — Người dùng cung cấp nội dung trực tiếp
+Website hỗ trợ:
+- Paste văn bản.
+- Kéo thả TXT.
+- Kéo thả EPUB.
+- Mở HTML từ thiết bị.
+- Mở tài liệu người dùng được phép sử dụng.
+Toàn bộ thao tác diễn ra trong trình duyệt thông qua File API.
+
+Không upload lên server.
+
+Tài liệu MDN về xử lý file trực tiếp trong ứng dụng web.
+
+Điểm hay là với file EPUB, người dùng chỉ cần chọn file một lần trong phiên đọc. Website có thể tự phân tích mục lục, chia chương, hiển thị tiến độ, dịch chương đang đọc.
+
+Trải nghiệm sau đó gần như một website đọc truyện thông thường.
+Phương án C — Backend lấy nội dung theo yêu cầu rồi truyền thẳng xuống trình duyệt
+Đây có lẽ là phương án gần nhất với hệ thống ban đầu anh nghĩ đến.
+User
+  │
+  ▼
+Website
+  │
+  ▼
+Backend lấy chương từ nguồn
+  │
+  ▼
+Truyền nội dung về trình duyệt
+  │
+  ▼
+Frontend tự dịch
+Ưu điểm là trải nghiệm rất mượt. Người dùng chỉ cần nhập URL.
+
+Nhưng em sẽ không coi đây là giải pháp đã xử lý xong bản quyền.
+
+Backend vẫn trực tiếp lấy và truyền nội dung. Việc chuyển công đoạn dịch xuống frontend giúp giảm một phần trách nhiệm tiềm ẩn, nhưng quyền sao chép, quyền truyền đạt và điều kiện truy cập nguồn vẫn cần được giải quyết.
+
+Em chỉ khuyến nghị sử dụng phương án này cho những nguồn đã xác định được quyền tích hợp phù hợp.
+
+Không có kỹ thuật frontend thuần web nào vừa bảo đảm đọc được nội dung từ mọi website bất kỳ, vừa bỏ qua được sự phụ thuộc vào chính sách truy cập của website nguồn.
+4. Giải quyết vấn đề metadata và thư viện truyện công khai
+Anh hoàn toàn có thể cân nhắc giữ lại tính năng thư viện truyện. Em nghĩ đây là phần quan trọng về mặt kinh doanh, vì nó tạo ra khả năng khám phá tác phẩm và giữ chân người dùng.
+
+Nhưng em sẽ tách hệ thống thành hai khối độc lập về chức năng.
+Khối 1 — Discovery
+Một hệ thống khám phá và quản lý thông tin tiểu thuyết.
+┌──────────────────────────────────┐
+│  Tên truyện                      │
+│  Tác giả                         │
+│  Thể loại                        │
+│  Trạng thái                      │
+│  Số chương                       │
+│  Đánh giá cộng đồng              │
+│                                  │
+│  [Theo dõi]  [Đến trang gốc]     │
+└──────────────────────────────────┘
+Có thể cung cấp các chức năng:
+- Tìm kiếm.
+- Đánh giá.
+- Bình luận.
+- Review do người dùng tự viết.
+- Danh sách yêu thích.
+- Đề xuất truyện.
+- Theo dõi cập nhật.
+- Phân loại thể loại.
+- Bảng xếp hạng dựa trên dữ liệu nội bộ.
+Ưu tiên sử dụng thông tin dữ kiện, nội dung tự biên soạn và hình ảnh được phép sử dụng.
+Khối 2 — Reader
+Một ứng dụng đọc và dịch tài liệu cá nhân.
+┌──────────────────────────────────┐
+│  Trình đọc cá nhân               │
+│                                  │
+│  ○ Mở tài liệu                   │
+│  ○ Dán văn bản                   │
+│  ○ Kết nối nguồn được hỗ trợ     │
+│  ○ Tiếp tục phiên đọc            │
+│                                  │
+│  Từ điển và thiết lập cá nhân    │
+└──────────────────────────────────┘
+Hai khối có thể cùng một domain, cùng tài khoản, cùng giao diện.
+
+Điểm quan trọng là sự phân tách phải phản ánh đúng hành vi thực tế. Nếu trang metadata vẫn cho phép bất kỳ ai bấm một nút để tự động lấy và dịch mọi truyện chưa được cấp phép thì việc tách module kỹ thuật không giúp thay đổi bản chất pháp lý.
+5. Một ý tưởng em đánh giá cao — Hệ thống phân quyền theo từng nguồn và từng tác phẩm
+Thay vì thiết kế hệ thống theo tư duy tất cả các truyện đều được phép cho đến khi bị báo cáo, anh có thể xây dựng một hệ thống quản lý quyền sử dụng.
+
+Ví dụ database có bảng source_permissions.
+{
+  "source": "example.com",
+  "metadata": true,
+  "cover_image": false,
+  "chapter_listing": true,
+  "content_fetch": false,
+  "machine_translation": false,
+  "commercial_use": false,
+  "public_display": false,
+  "download": false,
+  "license_status": "unverified"
+}
+Và có thể ghi đè quyền ở cấp độ từng truyện khi có giấy phép riêng.
+Loại nguồn	Metadata	Đọc trên web	Dịch	Thương mại
+Tác phẩm hết hạn bảo hộ, bản nguồn hợp lệ	✅	✅	✅	✅
+Tác giả hợp tác cấp đủ quyền	✅	✅	✅	✅
+Nguồn cho phép dịch phi thương mại	✅	✅	✅	❌
+Nguồn chỉ cho phép hiển thị thông tin	✅	❌	❌	Theo điều kiện
+Truyện chưa xác minh quyền	Hạn chế	❌	❌	❌
+Tài liệu cá nhân có quyền sử dụng	Riêng tư	✅	Theo quyền	Theo quyền
+Cái hay của kiến trúc này là khi anh có một thỏa thuận mới với tác giả hoặc nhà cung cấp, anh chỉ cần cập nhật quyền của nguồn.
+
+Không phải xây lại toàn bộ hệ thống.
+
+Anh cũng có thể cho tác giả tự đăng ký, xác minh quyền sở hữu và lựa chọn cho phép dịch máy, chia sẻ doanh thu.
+6. Xử lý vấn đề không lưu bất kỳ text nào
+Nếu anh thực sự muốn khẳng định hệ thống không lưu nội dung truyện, thì cần làm chặt hơn việc không tạo bảng chapters trong database.
+
+Có rất nhiều nơi nội dung có thể vô tình bị lưu.
+Thành phần	Giải pháp
+PostgreSQL / MySQL	Chỉ lưu metadata
+Redis	Không cache nội dung chương
+CDN	Không cache phản hồi chứa chương
+Nginx	Kiểm soát buffering và file tạm
+Application logs	Không ghi request hoặc response body chứa truyện
+Error tracking	Loại bỏ nội dung chương khỏi báo cáo lỗi
+Analytics	Không thu thập nội dung vùng đọc
+Session replay	Tắt trên giao diện đọc
+Browser storage	Không lưu chương vào LocalStorage hoặc IndexedDB
+Service Worker	Không cache tài nguyên chứa nội dung truyện
+AI API bên thứ ba	Kiểm tra chính sách lưu giữ và sử dụng dữ liệu
+Backup	Không chứa nội dung chương
+Đối với nội dung được phép truyền qua backend có thể sử dụng chính sách HTTP như:
+Cache-Control: private, no-store
+Nhưng cần hiểu đây là một biện pháp kỹ thuật hỗ trợ việc không lưu trữ. Nó không tự tạo ra quyền sử dụng tác phẩm.
+
+Khoản 3 Điều 20 Luật Sở hữu trí tuệ cho phép một số hoạt động sao chép tạm thời trong quy trình công nghệ với những điều kiện cụ thể. Trong đó có yêu cầu liên quan đến mục đích sử dụng hợp pháp và không có mục đích kinh tế độc lập. Xem quy định tại Điều 20.
+
+Bởi vậy, thiết kế không lưu dữ liệu rất tốt, nhưng cần kết hợp với quyền sử dụng đầu vào.
+7. Giải quyết quyền dịch bằng cách thay đổi tính năng sản phẩm
+Đây là một hướng khá thú vị mà em nghĩ anh có thể khai thác, nhất là với người đọc truyện convert.
+
+Thay vì chỉ có một chế độ dịch toàn chương, anh xây dựng nhiều chế độ hỗ trợ đọc.
+Chế độ 1 — Hán Việt
+原文：他突然睁开了双眼。
+Hán Việt: Tha đột nhiên tranh khai liễu song nhãn.
+Chế độ 2 — Từ điển tương tác
+他        突然       睁开       了       双眼
+Hắn     Đột nhiên    Mở ra     ...      Đôi mắt
+Người dùng nhấn vào từng cụm để xem nghĩa, cách dùng hoặc thay đổi cách hiểu.
+Chế độ 3 — Hỗ trợ học tiếng Trung
+- Phân tích cấu trúc câu.
+- Pinyin.
+- Hán Việt.
+- Tra nghĩa từ vựng.
+- Giải thích thành ngữ.
+- Lưu từ mới.
+- Nhận diện tên nhân vật.
+- Phân tích đại từ và ngữ cảnh.
+Chế độ 4 — Dịch hoàn chỉnh
+Hắn đột nhiên mở hai mắt ra.
+Chế độ này áp dụng cho nội dung có quyền dịch phù hợp.
+
+Về sản phẩm, cả bốn chế độ đều rất hữu ích.
+
+Về pháp lý, công cụ tra cứu từ vựng theo lựa chọn của người dùng có thể có vị thế thuận lợi hơn một dịch vụ tự động tạo toàn bộ bản dịch tiểu thuyết.
+
+Tuy nhiên, nếu hệ thống thực tế vẫn chuyển đổi toàn bộ tác phẩm sang tiếng Việt thì việc gọi nó là Hán Việt, convert hay hỗ trợ học tập chưa chắc thay đổi đánh giá pháp lý. Điều 8 Công ước Berne bảo hộ riêng quyền dịch tác phẩm. Văn bản Công ước Berne của WIPO.
+8. Kiếm tiền thế nào để giảm rủi ro?
+Em sẽ giữ mô hình SaaS và vẫn có thể giữ linh thạch nếu anh thích cơ chế gamification.
+
+Nhưng em sẽ thiết kế doanh thu dựa trên những giá trị phần mềm độc lập.
+Gói Free
+- Bộ từ điển cơ bản.
+- Đọc tài liệu cá nhân.
+- Cấu hình giao diện.
+- Bookmark.
+- Dịch cục bộ cơ bản.
+Gói Pro
+Ví dụ 49.000 đồng/tháng.
+- Từ điển nâng cao có quyền sử dụng phù hợp.
+- Đồng bộ từ điển cá nhân.
+- Quản lý tên nhân vật.
+- Đồng bộ tiến độ đa thiết bị.
+- Phân tích ngữ pháp.
+- Công cụ biên tập bản dịch.
+- Tùy chỉnh thuật toán dịch.
+- Công cụ học từ vựng.
+- Các tính năng AI cho nội dung được phép xử lý.
+Linh thạch
+Có thể dùng cho:
+- Mua giao diện.
+- Mua bộ từ điển.
+- Mua tài nguyên ngôn ngữ.
+- Mua lượt sử dụng tính năng AI hợp lệ.
+- Ủng hộ tác giả đã tham gia chương trình hợp tác.
+- Mở chương có giấy phép.
+Em sẽ tránh để linh thạch trở thành điều kiện để mở khóa hoặc dịch truyện chưa được cấp quyền.
+
+Đặc biệt, khoản 6 Điều 111 nghị định hướng dẫn Luật Sở hữu trí tuệ quy định nghĩa vụ xin phép và trả tiền bản quyền khi doanh nghiệp trung gian khai thác thương mại nội dung được bảo hộ do người sử dụng đăng tải. Nguồn văn bản hợp nhất năm 2026.
+
+Vì vậy, sản phẩm cần thực sự có giá trị thương mại ngay cả khi không có kho truyện của bên thứ ba.
+9. Xây dựng cơ chế bảo vệ bản quyền bài bản
+Thay vì chỉ viết một đoạn miễn trừ trách nhiệm ở footer, em sẽ xây dựng hẳn một hệ thống quản trị bản quyền.
+Copyright Center
+   │
+   ├── Tiếp nhận yêu cầu
+   ├── Xác minh người yêu cầu
+   ├── Xác minh quyền sở hữu
+   ├── Tạm ngừng truy cập
+   ├── Thông báo người dùng
+   ├── Xử lý phản đối
+   ├── Quản lý tác phẩm bị hạn chế
+   ├── Quản lý người dùng tái phạm
+   └── Lưu lịch sử xử lý
+Ngoài URL, hệ thống có thể lưu các định danh để tránh trường hợp cùng một truyện bị nhúng lại từ nhiều đường dẫn.
+{
+  "original_title": "...",
+  "original_author": "...",
+  "source_book_id": "...",
+  "alternative_titles": [],
+  "rights_holder": "...",
+  "restriction": "blocked",
+  "reason": "copyright_claim"
+}
+Anh cũng nên có:
+- Điều khoản sử dụng.
+- Chính sách bản quyền.
+- Chính sách quyền riêng tư.
+- Quy định nội dung được phép nhập.
+- Quy trình xử lý yêu cầu gỡ bỏ.
+- Cơ chế xác minh tác giả và chủ sở hữu.
+- Kênh liên hệ pháp lý chính thức.
+- Nhật ký xử lý khiếu nại.
+Điều 198b Luật Sở hữu trí tuệ và Điều 110–114 nghị định hướng dẫn là cơ sở để thiết kế phần này.
+
+Tuy nhiên, em vẫn nhấn mạnh rằng miễn trừ trách nhiệm trung gian chỉ có thể áp dụng cho những hoạt động đáp ứng điều kiện tương ứng. Nó không bao phủ mặc nhiên mọi chức năng của website.
+10. So sánh các kiến trúc có thể triển khai
+Em đánh giá theo giả định nguồn truyện vẫn còn bản quyền và chưa có giấy phép dịch riêng.
+Kiến trúc	Trải nghiệm	Chi phí server	Rủi ro bản quyền
+Backend crawl, dịch, lưu truyện	10/10	Cao	🔴 Rất cao
+Backend lấy và dịch từng request, không lưu	10/10	Cao	🔴 Cao
+Backend lấy, frontend dịch, không lưu	9/10	Thấp hơn	🟠 Đáng kể
+Frontend lấy trực tiếp từ nguồn cho phép kết nối, chưa rõ quyền dịch	9/10	Thấp	🟠 Còn rủi ro
+Frontend dịch tài liệu cá nhân có quyền sử dụng phù hợp	8/10	Rất thấp	🟢 Thấp hơn
+Tích hợp nguồn có đầy đủ quyền dịch và hiển thị	10/10	Tùy kiến trúc	🟢 Thấp
+Thư viện metadata kết hợp trình đọc cá nhân hợp lệ	8/10	Thấp	🟢 Thấp hơn
+Điểm trải nghiệm là đánh giá sản phẩm chủ quan của em, còn mức rủi ro là so sánh tương đối.
+11. Nếu em là CTO của dự án này, em sẽ xây thế nào?
+Em sẽ xây một nền tảng gồm năm module.
+                      PLATFORM
+                         │
+       ┌─────────┬───────┼────────┬──────────┐
+       ▼         ▼       ▼        ▼          ▼
+   Discovery   Reader  Engine  Community   Rights
+       │         │       │        │          │
+   Metadata    EPUB    WASM     Review    Licensing
+   Ranking     TXT     JS       Forum     Claims
+   Bookmark    HTML    Dict     Rating    Permissions
+   Search      API     AI       Lists     Takedown
+Công nghệ dự kiến
+Thành phần	Công nghệ
+Frontend	Next.js hoặc Nuxt
+Backend	Go / Node.js
+Database	PostgreSQL
+Search	Meilisearch hoặc PostgreSQL
+Translation Engine	Rust + WebAssembly
+Dịch nền	Web Workers
+Từ điển local	IndexedDB
+Mô hình AI local	WebGPU nếu thiết bị hỗ trợ
+Đồng bộ	API chỉ nhận dữ liệu cần thiết
+Quản lý quyền	Policy engine theo nguồn và tác phẩm
+Điều quan trọng nhất là translation engine có thể hoạt động độc lập với backend cung cấp nội dung.
+
+Ngay cả khi ngày mai anh phải ngừng tích hợp một nguồn truyện vì tranh chấp bản quyền, phần lớn giá trị sản phẩm vẫn còn nguyên.
+12. Quan điểm cuối cùng của em về trường hợp của anh
+Em nghĩ cần tách ba mục tiêu.
+1. Người dùng có thể đọc và dịch truyện ngay trên website của anh.
+2. Người dùng chỉ cần nhập một URL bất kỳ là hệ thống tự động xử lý mọi thứ.
+3. Hệ thống có mức độ an toàn pháp lý cao để kinh doanh lâu dài.
+Mục tiêu 1 và 3 hoàn toàn có thể kết hợp.
+
+Mục tiêu 2 và 3 chỉ có thể kết hợp một cách vững chắc khi anh xử lý được quyền truy cập và quyền khai thác của từng nguồn.
+
+Việc không lưu text, dịch riêng từng request, đưa engine xuống frontend, không chia sẻ bản dịch là những cải tiến đáng giá. Nhưng em chưa tìm thấy cơ sở pháp lý nào trong luật Việt Nam hiện hành cho phép khẳng định rằng chỉ cần kết hợp tất cả những kỹ thuật này thì website được quyền tự do lấy và dịch mọi tiểu thuyết có bản quyền.
+Tuy nhiên, em còn muốn đào sâu một hướng rất phù hợp với bài toán của anh.
+
+Anh cho em biết thêm ba điểm này nhé.
+- Thứ nhất, anh định dịch bằng VietPhrase, QuickTranslator tự phát triển hay bằng LLM như Gemini, GPT, DeepSeek?
+- Thứ hai, anh có bắt buộc phải hỗ trợ việc nhập một URL bất kỳ từ hàng trăm website truyện Trung Quốc, kể cả các nguồn đăng lại truyện, hay chỉ cần hỗ trợ một số nguồn nhất định?
+- Thứ ba, anh có muốn người dùng A nhúng một truyện xong thì metadata truyện đó xuất hiện công khai trên trang chủ, để người dùng B có thể nhấp vào và hệ thống thực hiện một phiên dịch hoàn toàn mới cho B không?
+Đặc biệt là câu thứ ba. Nếu đúng như vậy, em nghĩ bài toán đáng nghiên cứu tiếp theo là ranh giới pháp lý giữa một công cụ tìm kiếm nội dung kết hợp công cụ dịch web theo yêu cầu và một nền tảng cung cấp tác phẩm dịch cho công chúng.
+
+Đó mới là điểm có thể quyết định mô hình của anh có vận hành được theo đúng trải nghiệm mà anh mong muốn hay không.
+
+quá dài, anh vẫn chưa hiểu cái của em làm cách nào để có thể giải quyết được các vấn đề đó, em có thể nói ngắn hơn và dễ hiểu hơn không?
+Nói ngắn gọn thế này anh.
+
+Em đề xuất vẫn giữ nguyên website như Sáng Tác Việt, nhưng thay đổi cách xử lý dữ liệu bên trong.
+Vấn đề	Giải pháp
+Lưu trữ truyện trái phép	Chỉ lưu metadata, như anh đang định làm
+Website trực tiếp dịch truyện	Đưa bộ dịch xuống trình duyệt bằng WebAssembly
+Chia sẻ bản dịch	Mỗi người tự dịch trên thiết bị của mình
+Kiếm tiền từ truyện	Bán tính năng phần mềm, từ điển, đồng bộ, công cụ AI
+Khiếu nại bản quyền	Xây dựng hệ thống tiếp nhận và xử lý, chặn nhúng lại
+Lấy nội dung từ nguồn	Cần nguồn cho phép truy cập và sử dụng phù hợp
+Trải nghiệm người dùng vẫn như cũ
+1. Vào website của anh.
+2. Nhúng link truyện.
+3. Nhấn vào chương muốn đọc.
+4. Trình duyệt tự dịch và hiển thị tiếng Việt.
+5. Đóng trang thì nội dung biến mất.
+Không cần extension, không cần cài đặt.
+Nhưng còn hai vấn đề chưa giải quyết triệt để
+- CORS: Trình duyệt không thể tự lấy nội dung từ mọi website Trung Quốc. Nếu backend của anh đứng ra lấy hộ thì vẫn phát sinh rủi ro pháp lý.
+- Quyền dịch: Dù dịch trên trình duyệt và không lưu gì, pháp luật vẫn chưa có ngoại lệ chung cho phép tự do dịch toàn bộ truyện có bản quyền.
+Nói thật với anh, chuyển dịch xuống frontend là cách giảm rủi ro, chưa phải cách hợp pháp hóa toàn bộ mô hình.
+
+Nếu anh muốn giữ nguyên khả năng nhúng mọi nguồn, tự động lấy truyện, tự động dịch và kiếm tiền mà không cần xin phép chủ sở hữu, thì hiện tại em chưa thấy phương án nào bảo đảm an toàn pháp lý.
+
+Website trực tiếp dịch truyện	Đưa bộ dịch xuống trình duyệt bằng WebAssembly
+là sao nhỉ?
+
+có phải rằng nếu như vậy thì là người dùng dịch chứ không phải anh dịch không?
+Đúng về mặt kỹ thuật anh ạ. Còn về mặt pháp lý thì chưa thể khẳng định hoàn toàn như vậy.
+
+Cách 1 — Server của anh dịch
+Người dùng yêu cầu đọc
+        ↓
+Server anh lấy tiếng Trung
+        ↓
+Server anh dịch sang tiếng Việt
+        ↓
+Gửi tiếng Việt cho người dùng
+Ở đây, hệ thống của anh trực tiếp thực hiện việc dịch.
+
+Cách 2 — WebAssembly (WASM)
+Người dùng truy cập website
+        ↓
+Tải bộ dịch của anh về trình duyệt
+        ↓
+Trình duyệt nhận văn bản tiếng Trung
+        ↓
+CPU điện thoại/máy tính người dùng tự dịch
+        ↓
+Hiển thị tiếng Việt
+Server của anh thậm chí không cần biết nội dung bản dịch là gì.
+
+Nó giống như anh cung cấp một chiếc máy tính toán, còn người dùng nhập phép tính và nhận kết quả trên thiết bị của họ.
+Về mặt pháp lý
+Anh sẽ có cơ sở tốt hơn để lập luận rằng:
+- Anh là nhà cung cấp phần mềm dịch thuật.
+- Người dùng tự lựa chọn nội dung cần dịch.
+- Việc dịch diễn ra trên thiết bị người dùng.
+- Anh không tạo, lưu trữ hoặc phân phối bản dịch từ server.
+Nhưng vị trí thực thi mã không tự động quyết định ai chịu trách nhiệm pháp lý. Nếu website của anh vẫn chủ động tổ chức nguồn truyện, lấy nội dung và tự động kích hoạt dịch thì anh vẫn có thể chịu trách nhiệm.
+
+Điểm hay là nếu anh dùng VietPhrase thì hoàn toàn có thể triển khai theo hướng này, thậm chí giảm đáng kể chi phí vận hành server, mà trải nghiệm người dùng gần như không thay đổi.
+
+thế có cách nào để trình duyệt của người dùng tự lấy luôn nội dung truyện từ nguồn mà không cần thông qua server của anh không? giải quyết cái CORS ấy?
+đoạn này anh cũng chưa hiểu lắm, là mục đích của chúng ta chỉ là hiển thị metadata của truyện (cái này an toàn) người dùng nhấn vào là người dùng tự lấy chap truyện về web chúng ta phải không? và chúng ta không lưu phải không? và như vậy cũng an toàn phải không?
+Đã xử lý trong 11 giây
+Đúng rồi anh, anh đang hiểu đúng kiến trúc mà em muốn hướng tới.
+1. Mô hình lý tưởng của chúng ta
+       SERVER CỦA ANH
+    ┌───────────────────┐
+    │ Metadata truyện   │
+    │ Link nguồn        │
+    │ Bộ dịch VietPhrase│
+    │ Giao diện đọc     │
+    └─────────┬─────────┘
+              │
+              ▼
+    TRÌNH DUYỆT NGƯỜI DÙNG
+    ┌───────────────────┐
+    │ 1. Nhấn đọc chương│
+    │ 2. Tự lấy nội dung│◄──── Qidian/Fanqie
+    │ 3. Tự dịch        │
+    │ 4. Tự hiển thị    │
+    │ 5. Đóng là mất    │
+    └───────────────────┘
+Như vậy:
+- Server anh không lấy nội dung truyện.
+- Server anh không lưu nội dung truyện.
+- Server anh không dịch truyện.
+- Server anh không phân phối bản dịch.
+- Server anh chỉ cung cấp metadata và phần mềm dịch.
+Đây là kiến trúc em rất muốn hướng tới.
+2. Vậy CORS là gì mà lại cản trở?
+Giả sử người dùng đang ở webcuaanh.com.
+
+Website anh yêu cầu trình duyệt lấy nội dung từ qidian.com.
+
+Trình duyệt sẽ kiểm tra xem Qidian có cho phép website anh đọc dữ liệu đó không. Nếu không, JavaScript của anh không đọc được nội dung, dù người dùng vẫn có thể mở Qidian bằng một tab khác bình thường.
+
+Đó là cơ chế bảo mật của trình duyệt.
+3. Có cách nào giải quyết CORS không?
+Phương án	Khả thi	Không qua server anh
+Fetch trực tiếp nếu nguồn cho phép CORS	✅	✅
+API chính thức của nguồn hỗ trợ trình duyệt	✅	✅
+Nguồn tích hợp qua postMessage	✅ Nếu nguồn hợp tác	✅
+Người dùng kéo thả file hoặc dán nội dung	✅	✅
+WebAssembly tự gọi HTTP để vượt CORS	❌	—
+Service Worker vượt CORS	❌	—
+Iframe tự đọc nội dung khác domain	❌	—
+Fetch với no-cors rồi đọc text	❌	—
+Backend proxy	✅	❌
+Nguồn MDN về CORS và chế độ no-cors.
+
+Điểm khó là website thuần túy không có cách chung để tự đọc nội dung của mọi website khác khi nguồn không cho phép. Em cũng chưa kiểm tra trực tiếp từng nguồn Qidian, Fanqie nên chưa kết luận nguồn nào hỗ trợ.
+4. Giả sử giải quyết được CORS thì có an toàn pháp lý không?
+Em đánh giá như sau.
+Yếu tố	Rủi ro
+Chỉ lưu metadata dạng dữ kiện	🟢 Thấp
+Người dùng trực tiếp lấy nội dung hợp pháp	🟢 Thấp hơn
+Server không tiếp xúc nội dung truyện	🟢 Có lợi
+Dịch hoàn toàn trên thiết bị người dùng	🟢 Có lợi
+Không lưu hoặc chia sẻ bản dịch	🟢 Có lợi
+Tổ chức thư viện truyện công khai kèm chức năng tự động dịch	🟠 Vẫn cần xem xét
+Quyền dịch tác phẩm có bản quyền	🟠 Chưa giải quyết hoàn toàn
+CORS cho phép truy cập về mặt kỹ thuật cũng không đồng nghĩa chủ sở hữu cấp quyền dịch theo Điều 20 Luật Sở hữu trí tuệ.
+
+Nếu thực hiện được kiến trúc trên, em đánh giá vị thế pháp lý của anh sẽ tốt hơn đáng kể so với mô hình backend tự lấy và dịch truyện. Nhưng em chưa thể khẳng định an toàn tuyệt đối.
+
+Nói cách khác, hướng đi của anh hoàn toàn đáng nghiên cứu. Và nút thắt kỹ thuật lớn nhất lúc này chính là làm thế nào để người dùng trực tiếp lấy được nội dung từ nguồn ngay trong website của anh, với quyền truy cập phù hợp, mà không cần extension hay server trung chuyển.
+
+vậy anh muốn hỏi lại một lần nữa cho chắc. có phải kiến trúc hệ thống mà em đề xuất là như sau không?
+hệ thống sẽ lưu metadata truyện - tên truyện, tên tác giả, link ảnh, ngoài ra không lưu bất cứ gì khác liên quan đến truyện.
+khi người dùng vào, họ có thể nhúng truyện, thì kể cả như vậy sẽ chỉ lưu metadata thôi.
+khi người dùng nhúng truyện, hoặc nhấp vào cái link đó, là người dùng tự lấy data truyện để up lên trang của chúng ta. chúng ta hiển thị chứ không lưu.
+trang có nút dịch - cũng là cũng là dịch trên máy người dùng, người dùng nhấn nút dịch để dịch, chúng ta cũng không dịch.
+chúng ta bản chất chỉ là hiển thị các quyển truyện, còn không lấy chap truyện, cũng không dịch truyện, có đúng không?
+Đúng anh. Đó chính xác là kiến trúc em đề xuất, nhưng em chỉnh một chi tiết quan trọng trong cách diễn đạt của anh.
+
+Người dùng không upload nội dung truyện lên server của chúng ta. Nội dung chỉ tồn tại trong trình duyệt của họ.
+1. Phía server của chúng ta
+Chỉ lưu:
+- Tên truyện.
+- Tên tác giả.
+- URL ảnh bìa.
+- URL nguồn truyện.
+- Metadata cần thiết.
+Không lưu nguyên văn, không lưu bản dịch, không lấy nội dung chương, không thực hiện dịch.
+2. Phía người dùng
+Người dùng nhấn vào truyện
+          ↓
+Trình duyệt trực tiếp lấy chương từ nguồn
+          ↓
+Hiển thị nguyên văn tiếng Trung
+          ↓
+Người dùng chủ động nhấn nút Dịch
+          ↓
+Bộ dịch chạy trên thiết bị người dùng
+          ↓
+Hiển thị tiếng Việt
+          ↓
+Đóng trang, nội dung không được lưu lại
+Toàn bộ quá trình này diễn ra trên thiết bị người dùng, với điều kiện nguồn cho phép truy cập trực tiếp.
+3. Phân chia vai trò
+Hành động	Chúng ta	Người dùng và thiết bị của họ
+Cung cấp danh mục truyện	✅
+Cung cấp phần mềm dịch	✅
+Lựa chọn truyện		✅
+Trực tiếp tải nội dung chương		✅
+Quyết định có dịch hay không		✅
+Thực thi thuật toán dịch		✅
+Lưu nội dung chương trên server	❌
+Lưu bản dịch trên server	❌
+Về mặt kiến trúc kỹ thuật, anh hiểu hoàn toàn đúng.
+
+Về mặt pháp lý, chúng ta có cơ sở để lập luận mình cung cấp danh mục thông tin và công cụ hỗ trợ đọc, dịch thuật cá nhân. Tuy nhiên, vì chúng ta vẫn thiết kế phần mềm tự động lấy và dịch nội dung, nên chưa thể mặc nhiên kết luận mọi trách nhiệm bản quyền đều thuộc về người dùng.
+
+Đó là ranh giới pháp lý còn cần làm rõ, dù kiến trúc kỹ thuật đã tách biệt được các vai trò.

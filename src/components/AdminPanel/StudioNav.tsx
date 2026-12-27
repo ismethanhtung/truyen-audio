@@ -15,6 +15,9 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     title: "QUẢN LÝ CHUNG",
     items: [
       { id: "overview", label: "Tổng quan hệ thống", icon: "disk", keywords: "tong quan he thong thong ke" },
+      { id: "takedowns", label: "Báo cáo & Yêu cầu gỡ", icon: "copy", keywords: "bao cao yeu cau go truyen khieu nai takedown vi pham" },
+      { id: "feedback", label: "Góp ý độc giả", icon: "copy", keywords: "gop y feedback phan hoi doc gia" },
+      { id: "compliance", label: "An toàn & Bản quyền", icon: "copy", keywords: "an toan ban quyen tu khoa chu quyen 18 blacklist quet" },
       { id: "users", label: "Quản lý người dùng", icon: "user", keywords: "nguoi dung user tai khoan" },
     ],
   },
@@ -23,7 +26,7 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { id: "sources", label: "Quản lý nguồn", icon: "disk", keywords: "quan ly nguon source txt80 dong bo quet moi" },
       { id: "translation", label: "Dịch thuật", icon: "book", keywords: "dich thuat vietphrase tu dien luat nhan loi chu han" },
-      { id: "catalog2", label: "Kho nguồn (63k+)", icon: "copy", keywords: "kho nguon txt80 nhap truyen 2" },
+      { id: "catalog2", label: "Kho nguồn đa nguồn", icon: "copy", keywords: "kho nguon da nguon txt80 nhap truyen 2" },
       { id: "library", label: "Thư viện truyện", icon: "book", keywords: "thu vien danh sach truyen", showCount: true },
       { id: "importer", label: "Nhập tự động", icon: "download", keywords: "nhap tu dong hang loat" },
       { id: "editor", label: "Thêm thủ công", icon: "plus", keywords: "them thu cong upload txt" },
@@ -48,9 +51,7 @@ export function StudioNav({
       <div className="ht-sidebar-top">
         <div className="ht-sidebar-header">
           <div className="ht-brand">
-            <span className="ht-logo">
-              <Icon name="book" />
-            </span>
+            <img className="ht-logo" src="/icons/thong-tha-flag.svg" alt="" />
             <div>
               <strong>Thong Thả</strong>
               <span>Trang Quản Trị</span>

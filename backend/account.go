@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -79,7 +80,7 @@ var passwords = make(chan struct{}, 2)
 
 type credentials struct {
 	Email, Password, Credential, Page string
-	Story, Paragraph                  int
+	Story, Seq, Paragraph             int
 	Seconds                           float64
 	Saved                             *bool
 }
@@ -105,10 +106,41 @@ func (s Server) account(w http.ResponseWriter, r *http.Request) {
 	state := func(key string) {
 		out := object{"clientId": client, "items": []any{}}
 		if uid > 0 {
-			items, err := rows(ctx, db, `SELECT s.*,c.seq FROM shelf s LEFT JOIN chapters c ON c.id=s.chapter_id AND c.published=1 WHERE s.user_id=? ORDER BY s.updated DESC`, uid)
+			items, err := rows(ctx, db, `SELECT s.story_id AS story, s.saved, s.chapter_id AS page, s.seconds, s.paragraph, s.updated, c.seq FROM shelf s LEFT JOIN chapters c ON c.id=s.chapter_id AND c.published=1 WHERE s.user_id=? ORDER BY s.updated DESC`, uid)
 			if err != nil {
 				respond(w, nil, err)
 				return
+			}
+			for _, it := range items {
+				if v, ok := it["story"]; ok {
+					if n, perr := strconv.Atoi(fmt.Sprint(v)); perr == nil {
+						it["story"] = n
+					}
+				}
+				if v, ok := it["saved"]; ok {
+					if n, perr := strconv.Atoi(fmt.Sprint(v)); perr == nil {
+						it["saved"] = n
+					}
+				}
+				if v, ok := it["paragraph"]; ok && v != nil {
+					if n, perr := strconv.Atoi(fmt.Sprint(v)); perr == nil {
+						it["paragraph"] = n
+					}
+				}
+				if v, ok := it["updated"]; ok && v != nil {
+					if n, perr := strconv.ParseInt(fmt.Sprint(v), 10, 64); perr == nil {
+						it["updated"] = n
+					}
+				}
+				if it["seq"] == nil {
+					if pg, ok := it["page"].(string); ok && strings.HasPrefix(pg, "seq:") {
+						if n, perr := strconv.Atoi(strings.TrimPrefix(pg, "seq:")); perr == nil && n > 0 {
+							it["seq"] = n
+						}
+					}
+				} else if n, perr := strconv.Atoi(fmt.Sprint(it["seq"])); perr == nil {
+					it["seq"] = n
+				}
 			}
 			out["items"] = items
 			out["email"] = email
@@ -118,7 +150,7 @@ func (s Server) account(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonResponse(w, 200, out)
 	}
-	if action == "me" || action == "shelf" {
+	if action == "me" || action == "me/delete" || action == "shelf" {
 		err := db.QueryRowContext(ctx, "SELECT users.id,email FROM sessions JOIN users ON users.id=sessions.user_id WHERE token=? AND expires>?", hash, now()).Scan(&uid, &email)
 		if err != nil && err != sql.ErrNoRows {
 			respond(w, nil, err)
@@ -126,6 +158,22 @@ func (s Server) account(w http.ResponseWriter, r *http.Request) {
 		}
 		if action == "me" && r.Method == "GET" {
 			state("")
+			return
+		}
+		if action == "me/delete" {
+			if r.Method != "POST" {
+				w.WriteHeader(405)
+				return
+			}
+			if uid == 0 {
+				failure(w, 401, "Hãy đăng nhập để xóa dữ liệu cá nhân.")
+				return
+			}
+			if err := deleteUserAccount(ctx, db, uid); err != nil {
+				respond(w, nil, err)
+				return
+			}
+			jsonResponse(w, 200, object{"deleted": true, "message": "Đã xóa toàn bộ tài khoản và dữ liệu cá nhân của bạn."})
 			return
 		}
 	}
@@ -183,7 +231,13 @@ func (s Server) account(w http.ResponseWriter, r *http.Request) {
 			failure(w, 401, "Google chưa xác minh được đăng nhập.")
 			return
 		}
-		_, err = db.ExecContext(ctx, "INSERT IGNORE INTO users(email,google) VALUES(?,?)", strings.ToLower(claims.Email), id.Subject)
+		if isSQLite() {
+			sqliteWriteMu.Lock()
+			_, err = db.ExecContext(ctx, "INSERT OR IGNORE INTO users(email,google) VALUES(?,?)", strings.ToLower(claims.Email), id.Subject)
+			sqliteWriteMu.Unlock()
+		} else {
+			_, err = db.ExecContext(ctx, "INSERT IGNORE INTO users(email,google) VALUES(?,?)", strings.ToLower(claims.Email), id.Subject)
+		}
 		if err == nil {
 			err = db.QueryRowContext(ctx, "SELECT id,email FROM users WHERE google=?", id.Subject).Scan(&uid, &email)
 		}
@@ -225,7 +279,15 @@ func (s Server) account(w http.ResponseWriter, r *http.Request) {
 		}
 		derived := hex.EncodeToString(key)
 		if action == "register" {
-			res, err := db.ExecContext(ctx, "INSERT IGNORE INTO users(email,hash) VALUES(?,?)", email, salt+":"+derived)
+			var res sql.Result
+			var err error
+			if isSQLite() {
+				sqliteWriteMu.Lock()
+				res, err = db.ExecContext(ctx, "INSERT OR IGNORE INTO users(email,hash) VALUES(?,?)", email, salt+":"+derived)
+				sqliteWriteMu.Unlock()
+			} else {
+				res, err = db.ExecContext(ctx, "INSERT IGNORE INTO users(email,hash) VALUES(?,?)", email, salt+":"+derived)
+			}
 			if err != nil {
 				respond(w, nil, err)
 				return
@@ -257,41 +319,76 @@ func updateShelf(ctx context.Context, db *sql.DB, user int, in credentials) erro
 	if in.Story < 1 || in.Seconds < 0 || in.Seconds > 86400 || in.Paragraph < 0 || in.Paragraph > 1000000 {
 		return sql.ErrNoRows
 	}
+	if isSQLite() {
+		sqliteWriteMu.Lock()
+		defer sqliteWriteMu.Unlock()
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+
 	var id int
-	if err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=? FOR UPDATE", user).Scan(&id); err != nil {
+	if isSQLite() {
+		err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=?", user).Scan(&id)
+	} else {
+		err = tx.QueryRowContext(ctx, "SELECT id FROM users WHERE id=? FOR UPDATE", user).Scan(&id)
+	}
+	if err != nil {
 		return err
 	}
-	t := now()
-	if in.Saved != nil {
+
+	// Verify novel exists in modern `novels` table (fallback to legacy `stories`)
+	novelExists := tx.QueryRowContext(ctx, "SELECT id FROM novels WHERE id=?", in.Story).Scan(&id) == nil
+	if !novelExists {
 		if err = tx.QueryRowContext(ctx, "SELECT id FROM stories WHERE id=?", in.Story).Scan(&id); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO shelf(user_id,story_id,saved,updated) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE saved=VALUES(saved),updated=VALUES(updated)`, user, in.Story, *in.Saved, t)
-	} else {
-		var audio sql.NullInt64
-		if err = tx.QueryRowContext(ctx, "SELECT active_audio FROM chapters WHERE id=? AND story_id=? AND published=1 AND quality='ok'", in.Page, in.Story).Scan(&audio); err != nil {
-			return err
+	}
+
+	t := now()
+	if in.Saved != nil {
+		savedInt := 0
+		if *in.Saved {
+			savedInt = 1
 		}
-		if !audio.Valid && in.Seconds > 0 {
+		if isSQLite() {
+			_, err = tx.ExecContext(ctx, `INSERT INTO shelf(user_id,story_id,saved,updated) VALUES(?,?,?,?) ON CONFLICT(user_id,story_id) DO UPDATE SET saved=excluded.saved,updated=excluded.updated`, user, in.Story, savedInt, t)
+		} else {
+			_, err = tx.ExecContext(ctx, `INSERT INTO shelf(user_id,story_id,saved,updated) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE saved=VALUES(saved),updated=VALUES(updated)`, user, in.Story, savedInt, t)
+		}
+	} else {
+		chapterRef := strings.TrimSpace(in.Page)
+		if in.Seq > 0 {
+			chapterRef = fmt.Sprintf("seq:%d", in.Seq)
+		}
+		if chapterRef == "" {
 			return sql.ErrNoRows
 		}
 		var sec float64
-		err = tx.QueryRowContext(ctx, "SELECT seconds FROM reading_history WHERE user_id=? AND chapter_id=?", user, in.Page).Scan(&sec)
+		err = tx.QueryRowContext(ctx, "SELECT seconds FROM reading_history WHERE user_id=? AND chapter_id=?", user, chapterRef).Scan(&sec)
 		fresh := err == sql.ErrNoRows
 		if err != nil && !fresh {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO reading_history(user_id,chapter_id,updated,paragraph,seconds) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE updated=VALUES(updated),paragraph=VALUES(paragraph),seconds=VALUES(seconds)`, user, in.Page, t, in.Paragraph, in.Seconds)
-		if err == nil {
-			_, err = tx.ExecContext(ctx, `INSERT INTO shelf(user_id,story_id,chapter_id,seconds,updated,paragraph) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE chapter_id=VALUES(chapter_id),seconds=VALUES(seconds),updated=VALUES(updated),paragraph=VALUES(paragraph)`, user, in.Story, in.Page, in.Seconds, t, in.Paragraph)
+		if isSQLite() {
+			_, err = tx.ExecContext(ctx, `INSERT INTO reading_history(user_id,chapter_id,updated,paragraph,seconds) VALUES(?,?,?,?,?) ON CONFLICT(user_id,chapter_id) DO UPDATE SET updated=excluded.updated,paragraph=excluded.paragraph,seconds=excluded.seconds`, user, chapterRef, t, in.Paragraph, in.Seconds)
+			if err == nil {
+				_, err = tx.ExecContext(ctx, `INSERT INTO shelf(user_id,story_id,chapter_id,seconds,updated,paragraph) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,story_id) DO UPDATE SET chapter_id=excluded.chapter_id,seconds=excluded.seconds,updated=excluded.updated,paragraph=excluded.paragraph`, user, in.Story, chapterRef, in.Seconds, t, in.Paragraph)
+			}
+		} else {
+			_, err = tx.ExecContext(ctx, `INSERT INTO reading_history(user_id,chapter_id,updated,paragraph,seconds) VALUES(?,?,?,?,?) ON DUPLICATE KEY UPDATE updated=VALUES(updated),paragraph=VALUES(paragraph),seconds=VALUES(seconds)`, user, chapterRef, t, in.Paragraph, in.Seconds)
+			if err == nil {
+				_, err = tx.ExecContext(ctx, `INSERT INTO shelf(user_id,story_id,chapter_id,seconds,updated,paragraph) VALUES(?,?,?,?,?,?) ON DUPLICATE KEY UPDATE chapter_id=VALUES(chapter_id),seconds=VALUES(seconds),updated=VALUES(updated),paragraph=VALUES(paragraph)`, user, in.Story, chapterRef, in.Seconds, t, in.Paragraph)
+			}
 		}
-		if err == nil {
-			_, err = tx.ExecContext(ctx, `UPDATE stories SET read_count=read_count+?,listens=listens+? WHERE id=?`, fresh, in.Seconds > 0 && sec == 0, in.Story)
+		if err == nil && fresh {
+			if novelExists {
+				_, _ = tx.ExecContext(ctx, `UPDATE novels SET read_count=read_count+1 WHERE id=?`, in.Story)
+			} else {
+				_, _ = tx.ExecContext(ctx, `UPDATE stories SET read_count=read_count+1 WHERE id=?`, in.Story)
+			}
 		}
 	}
 	if err != nil {

@@ -1,8 +1,9 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
+import { BookCover } from "../BookCover/BookCover";
+import { useI18n } from "../../lib/i18n";
 import {
   type Book,
   base,
-  cover,
   demo,
   embedNovelUrl,
   format,
@@ -24,20 +25,9 @@ type Result = {
 type Kind = "lib" | "search" | "rank";
 
 function CoverImg({ book: b, className }: { book: Book; className: string }) {
-  const [broken, setBroken] = useState(false);
-  const src = broken ? "" : cover(b);
   return (
     <span className={className}>
-      <b>{b.title?.[0] || "T"}</b>
-      {src && (
-        <img
-          src={src}
-          loading="lazy"
-          alt={b.title}
-          referrerPolicy="no-referrer"
-          onError={() => setBroken(true)}
-        />
-      )}
+      <BookCover title={b.title} author={b.author} genre={b.genre} />
     </span>
   );
 }
@@ -51,12 +41,92 @@ function Card({
   index: number;
   kind: Kind;
 }) {
-  if (k === "search" || k === "rank") {
+  if (k === "search") {
+    const primaryGenre = genre(b).split(",")[0].trim() || "Khác";
+    return (
+      <article className="stv-card">
+        <a href={"/truyen/" + b.id} className="stv-card-cover-wrap">
+          <CoverImg book={b} className="stv-card-cover" />
+          <div className="stv-card-stats" aria-hidden="true">
+            <span className="stv-stat-pill">
+              {format(b.reads || 0)}
+              <svg
+                viewBox="0 0 24 24"
+                width="13"
+                height="13"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12Z" />
+                <circle
+                  cx="12"
+                  cy="12"
+                  r="3"
+                  fill="currentColor"
+                  stroke="none"
+                />
+                <circle cx="13.2" cy="10.8" r="0.9" fill="#fff" stroke="none" />
+              </svg>
+            </span>
+            <span className="stv-stat-pill">
+              {format(b.total || 0)}
+              <svg
+                viewBox="0 0 24 24"
+                width="13"
+                height="13"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.1"
+              >
+                <circle cx="12" cy="12" r="9.2" />
+                <text
+                  x="12"
+                  y="16"
+                  textAnchor="middle"
+                  fontSize="12"
+                  fontWeight="800"
+                  fill="currentColor"
+                  stroke="none"
+                  fontFamily="system-ui, sans-serif"
+                >
+                  C
+                </text>
+              </svg>
+            </span>
+          </div>
+        </a>
+        <div className="stv-card-body">
+          <h3 className="stv-card-title">
+            <a href={"/truyen/" + b.id} title={b.title}>
+              {b.title}
+            </a>
+          </h3>
+          <a
+            href={"/tim-kiem?q=" + encodeURIComponent(b.author || "")}
+            className="stv-card-author"
+            title={b.author}
+          >
+            {b.author || "Đang cập nhật"}
+          </a>
+          <div className="stv-card-tags">
+            <span className="stv-tag">{primaryGenre}</span>
+            <span className="stv-tag is-status">{b.status || "Đang ra"}</span>
+          </div>
+        </div>
+      </article>
+    );
+  }
+  if (k === "rank") {
     return (
       <div className={k === "rank" ? "rank-row" : "search-row"}>
         <a href={"/truyen/" + b.id} className={k + "-cover-link"}>
           {k === "rank" && (
-            <span className={"rank-tag" + (index < 3 ? ` is-top-${index + 1}` : "")}>
+            <span
+              className={"rank-tag" + (index < 3 ? ` is-top-${index + 1}` : "")}
+            >
               {index + 1}
             </span>
           )}
@@ -79,11 +149,12 @@ function Card({
             )}
           </p>
           <p className={k + "-desc"}>
-            {b.description ||
-              "Bản dịch VietPhrase 1,38 triệu mục, hỗ trợ tra từ gốc chữ Hán và nghe Audio TTS."}
+            {`${format(b.total || 0)} chương · ${genre(b)}.`}
           </p>
           <p className={k + "-foot"}>
-            {b.latest ? `Mới nhất: ${b.latest}` : `${format(b.total || 0)} chương`}
+            {b.latest
+              ? `Mới nhất: ${b.latest}`
+              : `${format(b.total || 0)} chương`}
           </p>
         </div>
         <div className={k + "-right"}>
@@ -100,7 +171,9 @@ function Card({
               Chi tiết truyện
             </a>
             <a
-              href={b.total > 0 ? `/truyen/${b.id}/chuong/1` : `/truyen/${b.id}`}
+              href={
+                b.total > 0 ? `/truyen/${b.id}/chuong/1` : `/truyen/${b.id}`
+              }
               className="qd-row-blue"
             >
               Đọc ngay
@@ -128,8 +201,7 @@ function Card({
           <span>{b.status || "Đang ra"}</span>
         </p>
         <p className="lib-card-desc">
-          {b.description ||
-            `${format(b.total || 0)} chương · Đọc miễn phí trên Thong Thả.`}
+          {`${format(b.total || 0)} chương · ${genre(b)}.`}
         </p>
         <p className="lib-card-update">
           <span>
@@ -140,7 +212,6 @@ function Card({
           {(b.sourceCount ?? 0) > 1 && (
             <span className="lib-badge">{b.sourceCount} nguồn</span>
           )}
-          {b.audioCount > 0 && <span className="lib-badge">Có audio</span>}
         </p>
       </div>
     </div>
@@ -152,7 +223,6 @@ const boards = {
   reads: "Bảng Lượt Đọc",
   chapters: "Bảng Nhiều Chương",
   sources: "Bảng Đa Nguồn",
-  audio: "Bảng Có Audio",
 };
 
 export function Rankings() {
@@ -174,10 +244,16 @@ export function Rankings() {
   );
   const sortFor = (bKey: string) => {
     const arr = [...filtered];
-    if (bKey === "audio") arr.sort((a, b) => (b.audioCount || 0) - (a.audioCount || 0));
-    else if (bKey === "chapters") arr.sort((a, b) => (b.total || 0) - (a.total || 0));
+    if (bKey === "audio")
+      arr.sort((a, b) => (b.audioCount || 0) - (a.audioCount || 0));
+    else if (bKey === "chapters")
+      arr.sort((a, b) => (b.total || 0) - (a.total || 0));
     else if (bKey === "sources")
-      arr.sort((a, b) => (b.sourceCount || 0) - (a.sourceCount || 0) || (b.total || 0) - (a.total || 0));
+      arr.sort(
+        (a, b) =>
+          (b.sourceCount || 0) - (a.sourceCount || 0) ||
+          (b.total || 0) - (a.total || 0),
+      );
     else arr.sort((a, b) => (b.reads || 0) - (a.reads || 0));
     return arr;
   };
@@ -194,9 +270,24 @@ export function Rankings() {
   }
 
   const overviewBoards = [
-    { id: "reads", title: "Bảng Lượt Đọc", items: sortFor("reads").slice(0, 10), val: (b: Book) => `${format(b.reads || 0)} đọc` },
-    { id: "chapters", title: "Bảng Nhiều Chương", items: sortFor("chapters").slice(0, 10), val: (b: Book) => `${format(b.total || 0)} ch.` },
-    { id: "sources", title: "Bảng Đa Nguồn", items: sortFor("sources").slice(0, 10), val: (b: Book) => `${b.sourceCount || 1} nguồn` },
+    {
+      id: "reads",
+      title: "Bảng Lượt Đọc",
+      items: sortFor("reads").slice(0, 10),
+      val: (b: Book) => `${format(b.reads || 0)} đọc`,
+    },
+    {
+      id: "chapters",
+      title: "Bảng Nhiều Chương",
+      items: sortFor("chapters").slice(0, 10),
+      val: (b: Book) => `${format(b.total || 0)} ch.`,
+    },
+    {
+      id: "sources",
+      title: "Bảng Đa Nguồn",
+      items: sortFor("sources").slice(0, 10),
+      val: (b: Book) => `${b.sourceCount || 1} nguồn`,
+    },
   ];
 
   return (
@@ -207,10 +298,12 @@ export function Rankings() {
           <div className="rank-nav-section">
             <button
               type="button"
-              className={"rank-nav-top" + (board === "pick" ? " is-active" : "")}
+              className={
+                "rank-nav-top" + (board === "pick" ? " is-active" : "")
+              }
               onClick={() => select("pick", filter)}
             >
-              Bảng Nhân Khí (Tổng hợp)
+              Bảng Tổng Hợp
             </button>
           </div>
           <div className="rank-nav-section">
@@ -221,7 +314,9 @@ export function Rankings() {
                 <button
                   key={id}
                   type="button"
-                  className={"rank-nav-item" + (board === id ? " is-active" : "")}
+                  className={
+                    "rank-nav-item" + (board === id ? " is-active" : "")
+                  }
                   onClick={() => select(id, filter)}
                 >
                   {name}
@@ -236,7 +331,9 @@ export function Rankings() {
             <h1 className="rank-title" id="rankTitle">
               {boards[board as keyof typeof boards] || boards.pick}
             </h1>
-            <p className="rank-note">Cập nhật theo dữ liệu thực tế trên Thong Thả</p>
+            <p className="rank-note">
+              Cập nhật theo dữ liệu thực tế trên Thong Thả
+            </p>
           </div>
 
           <div className="rank-genre-strip">
@@ -244,7 +341,9 @@ export function Rankings() {
               <button
                 key={g}
                 type="button"
-                className={"rank-genre-btn" + (g === filter ? " is-active" : "")}
+                className={
+                  "rank-genre-btn" + (g === filter ? " is-active" : "")
+                }
                 onClick={() => select(board, g)}
               >
                 {g === "all" ? "Tất cả thể loại" : g}
@@ -274,7 +373,10 @@ export function Rankings() {
                       <div className="rank-ov-no1">
                         <div style={{ minWidth: 0 }}>
                           <span className="rank-ov-badge">NO.1</span>
-                          <a href={"/truyen/" + top1.id} className="rank-ov-title">
+                          <a
+                            href={"/truyen/" + top1.id}
+                            className="rank-ov-title"
+                          >
                             {top1.title}
                           </a>
                           <div className="rank-ov-metric">{ob.val(top1)}</div>
@@ -442,8 +544,8 @@ function SearchBox({
         </form>
         {isUrl && !embedError && (
           <p className="so-embed-hint">
-            Phát hiện liên kết truyện Trung — bấm <b>Nhúng truyện</b> (hoặc Enter)
-            để tự động lấy metadata &amp; mở trang đọc ngay.
+            Phát hiện liên kết truyện Trung — bấm <b>Nhúng truyện</b> (hoặc
+            Enter) để tự động lấy metadata &amp; mở trang đọc ngay.
           </p>
         )}
         {embedError && (
@@ -455,7 +557,11 @@ function SearchBox({
           <div className="search-recent">
             <span>Tìm gần đây:</span>
             {recent.map((v) => (
-              <button key={v} className="sr-chip" onClick={() => void submit(v)}>
+              <button
+                key={v}
+                className="sr-chip"
+                onClick={() => void submit(v)}
+              >
                 {v}
               </button>
             ))}
@@ -476,6 +582,7 @@ function SearchBox({
 }
 
 export function Catalog({ search = false }: { search?: boolean }) {
+  const { t, tGenre } = useI18n();
   const [params, set] = useState(new URLSearchParams());
   const { data: featured = [] } = useBooks();
 
@@ -497,8 +604,14 @@ export function Catalog({ search = false }: { search?: boolean }) {
     if (key === "page") window.scrollTo(0, 0);
   };
 
+  const queryStr = useMemo(() => {
+    if (!search) return params.toString();
+    const p = new URLSearchParams(params);
+    if (!p.get("limit")) p.set("limit", "48");
+    return p.toString();
+  }, [params, search]);
   const { data, error } = useData<Result>(
-    demo ? "" : base + "/api/library?" + params,
+    demo ? "" : base + "/api/library?" + queryStr,
   );
   const { data: samples } = useData<Book[]>(demo ? "/stories.json" : "");
   const items = data?.items ?? samples ?? [];
@@ -559,34 +672,72 @@ export function Catalog({ search = false }: { search?: boolean }) {
     </div>
   );
 
-  const pagination = (
-    <nav className={k + "-pagination"} aria-label="Phân trang">
-      {[
-        ...new Set([
-          1,
-          page - 2,
-          page - 1,
-          page,
-          page + 1,
-          page + 2,
-          pages,
-        ]),
-      ]
-        .filter((n) => n >= 1 && n <= pages)
-        .map((n) => (
-          <button
-            key={n}
-            type="button"
-            className={k + "-page-btn" + (n === page ? " is-active" : "")}
-            onClick={() => change("page", String(n))}
-          >
-            {n}
-          </button>
-        ))}
-    </nav>
-  );
+  const pageNums = [
+    ...new Set([1, page - 2, page - 1, page, page + 1, page + 2, pages]),
+  ]
+    .filter((n) => n >= 1 && n <= pages)
+    .sort((a, b) => a - b);
 
-  // 1:1 Qidian Search Layout (so.qidian.com): #F7F6F2 top search bar + 2-col (Main | 225px Đề cử tuần này)
+  const pagination =
+    pages > 1 ? (
+      <nav className={k + "-pagination tt-pager"} aria-label="Phân trang">
+        <button
+          type="button"
+          className={k + "-page-btn"}
+          disabled={page <= 1}
+          aria-label="Trang đầu"
+          onClick={() => change("page", "1")}
+        >
+          «
+        </button>
+        <button
+          type="button"
+          className={k + "-page-btn"}
+          disabled={page <= 1}
+          aria-label="Trang trước"
+          onClick={() => change("page", String(Math.max(1, page - 1)))}
+        >
+          ‹ Trước
+        </button>
+        {pageNums.map((n, idx) => (
+          <span key={n} className="tt-pager-item">
+            {idx > 0 && n - pageNums[idx - 1] > 1 && (
+              <span className="tt-pager-ellipsis" aria-hidden="true">
+                …
+              </span>
+            )}
+            <button
+              type="button"
+              className={k + "-page-btn" + (n === page ? " is-active" : "")}
+              aria-current={n === page ? "page" : undefined}
+              onClick={() => change("page", String(n))}
+            >
+              {n}
+            </button>
+          </span>
+        ))}
+        <button
+          type="button"
+          className={k + "-page-btn"}
+          disabled={page >= pages}
+          aria-label="Trang sau"
+          onClick={() => change("page", String(Math.min(pages, page + 1)))}
+        >
+          Sau ›
+        </button>
+        <button
+          type="button"
+          className={k + "-page-btn"}
+          disabled={page >= pages}
+          aria-label="Trang cuối"
+          onClick={() => change("page", String(pages))}
+        >
+          »
+        </button>
+      </nav>
+    ) : null;
+
+  // Full-width Search Layout: filter bar on top + 4-column card grid (no right sidebar)
   if (search) {
     return (
       <main className="search-main">
@@ -594,55 +745,68 @@ export function Catalog({ search = false }: { search?: boolean }) {
           query={params.get("q") || ""}
           onSearch={(q) => change("q", q)}
         />
-        <div className="so-body so-center">
+        <div className="so-body so-center is-full">
           <div className="so-main-col">
             <div className="search-filter-panel">
-              {filterGroup("genre", "Thể loại", [
-                ["all", "Tất cả"],
-                ...genres.map((g) => [g, g]),
+              {filterGroup("genre", t("catalog.genre"), [
+                ["all", t("catalog.all")],
+                ...genres
+                  .filter((g) => !/quân sự|đam mỹ|quan trường/i.test(g))
+                  .map((g) => [g, tGenre(g)]),
               ])}
-              {filterGroup("format", "Hình thức", [
-                ["all", "Tất cả"],
-                ["ready", "Đọc ngay"],
-                ["audio", "Có audio"],
-                ["text", "Chỉ đọc chữ"],
+              {filterGroup("status", t("catalog.status"), [
+                ["all", t("catalog.all")],
+                ["Hoàn thành", t("catalog.finished")],
+                ["Đang ra", t("catalog.ongoing")],
               ])}
-              {filterGroup("size", "Số chương", [
-                ["all", "Tất cả"],
-                ["short", "Dưới 10"],
+              {filterGroup("size", t("catalog.chapters"), [
+                ["all", t("catalog.all")],
+                ["short", "< 10"],
                 ["mid", "10–100"],
-                ["long", "Trên 100"],
+                ["long", "100+"],
+                ["500", "500+"],
+                ["1000", "1000+"],
+              ])}
+              {filterGroup("format", t("catalog.format"), [
+                ["all", t("catalog.all")],
+                ["ready", t("catalog.readNow")],
+                ["text", t("catalog.textOnly")],
+              ])}
+              {filterGroup("sort", t("catalog.sort"), [
+                ["pick", t("catalog.sortPick")],
+                ["chapters", t("catalog.sortChapters")],
+                ["views", t("catalog.sortReads")],
+                ["az", t("catalog.sortTitle")],
               ])}
             </div>
-            {sortBar}
-            <div className="search-list" id="searchList">
-              {error ||
-                (!data && !samples
-                  ? "Đang tải…"
-                  : !items.length
-                    ? "Không tìm thấy truyện phù hợp."
-                    : items.map((b, i) => (
-                        <Card kind="search" key={b.id} index={i} book={b} />
-                      )))}
+            <div className="stv-result-count">
+              {t("catalog.booksCount", { count: format(data?.total ?? total) })}
+            </div>
+            <div className="stv-grid" id="searchList">
+              {error ? (
+                <div className="stv-state">{error}</div>
+              ) : !data && !samples ? (
+                Array.from({ length: 48 }).map((_, i) => (
+                  <div
+                    key={i}
+                    className="stv-card stv-card-sk"
+                    aria-hidden="true"
+                  >
+                    <div className="stv-sk-cover" />
+                    <div className="stv-sk-line" />
+                    <div className="stv-sk-line is-short" />
+                  </div>
+                ))
+              ) : !items.length ? (
+                <div className="stv-state">Không tìm thấy truyện phù hợp.</div>
+              ) : (
+                items.map((b, i) => (
+                  <Card kind="search" key={b.id} index={i} book={b} />
+                ))
+              )}
             </div>
             {pagination}
           </div>
-
-          <aside className="so-right-side">
-            <h3>Đề cử tuần này</h3>
-            <div className="so-rec-list">
-              {featured.slice(0, 6).map((rb) => (
-                <a key={rb.id} href={"/truyen/" + rb.id} className="so-rec-item">
-                  <CoverImg book={rb} className="so-rec-cover" />
-                  <div style={{ minWidth: 0 }}>
-                    <strong>{rb.title}</strong>
-                    <small>{rb.author}</small>
-                    <span>{format(rb.total || 0)} chương</span>
-                  </div>
-                </a>
-              ))}
-            </div>
-          </aside>
         </div>
       </main>
     );
@@ -656,7 +820,9 @@ export function Catalog({ search = false }: { search?: boolean }) {
           <div className="lib-site-tabs">
             <button
               type="button"
-              className={(params.get("format") || "all") === "all" ? "is-active" : ""}
+              className={
+                (params.get("format") || "all") === "all" ? "is-active" : ""
+              }
               onClick={() => change("format", "all")}
             >
               Tất cả
@@ -667,13 +833,6 @@ export function Catalog({ search = false }: { search?: boolean }) {
               onClick={() => change("format", "ready")}
             >
               Đọc ngay
-            </button>
-            <button
-              type="button"
-              className={params.get("format") === "audio" ? "is-active" : ""}
-              onClick={() => change("format", "audio")}
-            >
-              Audio
             </button>
           </div>
           {filterGroup("genre", "Thể loại", [

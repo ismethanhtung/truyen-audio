@@ -109,7 +109,7 @@ CREATE TABLE IF NOT EXISTS reading_history (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS source_catalog (
-  source_id VARCHAR(16) NOT NULL PRIMARY KEY,
+  source_id VARCHAR(64) NOT NULL PRIMARY KEY,
   source_provider VARCHAR(24) NOT NULL DEFAULT 'txt80',
   source_number BIGINT UNSIGNED NOT NULL,
   section VARCHAR(24) NOT NULL,
@@ -121,7 +121,7 @@ CREATE TABLE IF NOT EXISTS source_catalog (
   source_status VARCHAR(80) NOT NULL,
   cover_url VARCHAR(1200) NOT NULL,
   cover_state ENUM('legacy', 'clean', 'checked') NOT NULL DEFAULT 'legacy',
-  source_url VARCHAR(300) NOT NULL,
+  source_url VARCHAR(512) NOT NULL,
   source_date VARCHAR(10) NOT NULL,
   file_size VARCHAR(32) NOT NULL,
   description TEXT,
@@ -199,6 +199,11 @@ CREATE TABLE IF NOT EXISTS novels (
   cover_url VARCHAR(1024) NOT NULL DEFAULT '',
   cover_source VARCHAR(24) NOT NULL DEFAULT '',
   best_chapter_count INT NOT NULL DEFAULT 0,
+  word_count BIGINT NOT NULL DEFAULT 0,
+  source_views BIGINT NOT NULL DEFAULT 0,
+  source_likes BIGINT NOT NULL DEFAULT 0,
+  rating DECIMAL(3,1) NOT NULL DEFAULT 0.0,
+  hot_score BIGINT NOT NULL DEFAULT 0,
   source_count SMALLINT NOT NULL DEFAULT 0,
   read_count INT NOT NULL DEFAULT 0,
   audio_count INT NOT NULL DEFAULT 0,
@@ -209,7 +214,11 @@ CREATE TABLE IF NOT EXISTS novels (
   UNIQUE KEY uq_novel_legacy_story (legacy_story_id),
   KEY idx_novel_title (title(100)),
   KEY idx_novel_author (author(100)),
-  KEY idx_novel_genre_reads (genre, read_count DESC, id DESC),
+  KEY idx_novel_orig_author (original_author(80)),
+  KEY idx_novel_hot (hot_score DESC, id DESC),
+  KEY idx_novel_genre_hot (genre, hot_score DESC, id DESC),
+  KEY idx_novel_views (source_views DESC, hot_score DESC, id DESC),
+  KEY idx_novel_updated (updated_at DESC, id DESC),
   KEY idx_novel_chapters (best_chapter_count DESC, id DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
@@ -245,4 +254,34 @@ CREATE TABLE IF NOT EXISTS source_chapters (
   UNIQUE KEY uq_sc_source_seq (source_id, seq),
   KEY idx_sc_ext (source_id, external_chapter_id),
   FOREIGN KEY (source_id) REFERENCES novel_sources(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- 7-Layer Compliance: Rights Blacklist & Instant Takedown Audit Log
+CREATE TABLE IF NOT EXISTS rights_blacklist (
+  id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  novel_id BIGINT UNSIGNED NULL,
+  original_title VARCHAR(255) NOT NULL DEFAULT '',
+  title VARCHAR(300) NOT NULL DEFAULT '',
+  rights_holder VARCHAR(255) NOT NULL DEFAULT '',
+  reason VARCHAR(255) NOT NULL DEFAULT 'copyright_claim',
+  official_url VARCHAR(512) NOT NULL DEFAULT '',
+  status ENUM('quarantined','blocked') NOT NULL DEFAULT 'quarantined',
+  created_at BIGINT NOT NULL,
+  KEY idx_rb_novel (novel_id),
+  KEY idx_rb_orig_title (original_title(190)),
+  KEY idx_rb_title (title(190))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE IF NOT EXISTS takedown_requests (
+  id BIGINT UNSIGNED PRIMARY KEY AUTO_INCREMENT,
+  novel_id BIGINT UNSIGNED NULL,
+  target_url VARCHAR(512) NOT NULL DEFAULT '',
+  claimant_name VARCHAR(200) NOT NULL,
+  claimant_email VARCHAR(254) NOT NULL,
+  organization VARCHAR(255) NOT NULL DEFAULT '',
+  proof_note TEXT NOT NULL,
+  status ENUM('quarantined','resolved','rejected') NOT NULL DEFAULT 'quarantined',
+  created_at BIGINT NOT NULL,
+  KEY idx_td_novel (novel_id),
+  KEY idx_td_status (status, created_at DESC)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

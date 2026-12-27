@@ -4,6 +4,9 @@ import { CatalogPanel } from "./CatalogPanel";
 import { UsersPanel } from "./UsersPanel";
 import { OverviewPanel } from "./OverviewPanel";
 import { SourcesPanel } from "./SourcesPanel";
+import { CompliancePanel } from "./CompliancePanel";
+import { TakedownsPanel } from "./TakedownsPanel";
+import { FeedbackPanel } from "./FeedbackPanel";
 import { TranslationPanel } from "./TranslationPanel";
 import { BookTable, type Book } from "./BookTable";
 import { Editor } from "./Editor";
@@ -15,6 +18,9 @@ const VALID_TABS = new Set([
   "overview",
   "users",
   "sources",
+  "takedowns",
+  "feedback",
+  "compliance",
   "translation",
   "catalog2",
   "library",
@@ -107,6 +113,9 @@ export function Studio() {
           {tab === "overview" && <OverviewPanel onNavigate={view} />}
           {tab === "users" && <UsersPanel />}
           {tab === "sources" && <SourcesPanel onNavigate={view} />}
+          {tab === "takedowns" && <TakedownsPanel />}
+          {tab === "feedback" && <FeedbackPanel />}
+          {tab === "compliance" && <CompliancePanel />}
           {tab === "translation" && <TranslationPanel />}
           {tab === "catalog2" && (
             <CatalogPanel

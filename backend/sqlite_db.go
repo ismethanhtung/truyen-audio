@@ -1,0 +1,514 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
+	_ "modernc.org/sqlite"
+)
+
+var (
+	usingSQLite   atomic.Bool
+	sqliteWriteMu sync.Mutex
+)
+
+func isSQLite() bool {
+	return usingSQLite.Load()
+}
+
+// normalizeVI converts Vietnamese/Chinese text to lowercase ASCII-folded searchable form:
+// "Kiếm Lai" -> "kiem lai", "Đấu Phá Thương Khung" -> "dau pha thuong khung", "剑来" -> "剑来".
+func normalizeVI(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	s = strings.NewReplacer("đ", "d", "Đ", "d").Replace(s)
+	decomposed := norm.NFD.String(s)
+	var b strings.Builder
+	b.Grow(len(decomposed))
+	prevSpace := false
+	for _, r := range decomposed {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
+		if unicode.IsSpace(r) {
+			if !prevSpace && b.Len() > 0 {
+				b.WriteByte(' ')
+				prevSpace = true
+			}
+			continue
+		}
+		b.WriteRune(unicode.ToLower(r))
+		prevSpace = false
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// buildFTS5Query converts user input like "kiem lai" or "Toàn Chức Pháp Sư" into an FTS5 prefix MATCH expression:
+// `"kiem"* "lai"*` so both accentless and accented queries match anywhere in title/author/original_title!
+func buildFTS5Query(raw string) string {
+	normed := normalizeVI(raw)
+	if normed == "" {
+		return ""
+	}
+	// Split into safe alphanumeric/CJK tokens
+	var tokens []string
+	var cur strings.Builder
+	flush := func() {
+		if cur.Len() > 0 {
+			tokens = append(tokens, cur.String())
+			cur.Reset()
+		}
+	}
+	for _, r := range normed {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			cur.WriteRune(r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	if len(tokens) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(tokens))
+	for _, tok := range tokens {
+		parts = append(parts, `"`+tok+`"*`)
+	}
+	return strings.Join(parts, " ")
+}
+
+// openSQLiteDB opens a WAL + FTS5 SQLite database optimized for high-concurrency reads
+// and batched writes on constrained RAM (e.g. EC2 t4g.small 2GB).
+func openSQLiteDB(dbPath string) (*sql.DB, error) {
+	if dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file:") {
+		dir := filepath.Dir(dbPath)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fmt.Errorf("mkdir sqlite dir: %w", err)
+		}
+		if os.Getenv("SQLITE_TMPDIR") == "" {
+			_ = os.Setenv("SQLITE_TMPDIR", dir)
+		}
+		if os.Getenv("TMPDIR") == "" {
+			_ = os.Setenv("TMPDIR", dir)
+		}
+	}
+	sep := "?"
+	if strings.Contains(dbPath, "?") {
+		sep = "&"
+	}
+	dsn := dbPath + sep + strings.Join([]string{
+		"_pragma=journal_mode(WAL)",
+		"_pragma=synchronous(NORMAL)",
+		"_pragma=busy_timeout(15000)",
+		"_pragma=wal_autocheckpoint(4000)",
+		"_pragma=cache_size(-8192)",
+		"_pragma=temp_store(MEMORY)",
+		"_pragma=mmap_size(0)",
+		"_pragma=foreign_keys(ON)",
+	}, "&")
+
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	if dbPath == ":memory:" {
+		db.SetMaxOpenConns(1)
+	} else {
+		db.SetMaxOpenConns(12)
+		db.SetMaxIdleConns(4)
+	}
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if err := ensureSQLiteSchema(context.Background(), db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	usingSQLite.Store(true)
+	return db, nil
+}
+
+func ensureSQLiteSchema(ctx context.Context, db *sql.DB) error {
+	stmts := []string{
+		`CREATE TABLE IF NOT EXISTS novels (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			original_title TEXT NOT NULL UNIQUE,
+			original_author TEXT NOT NULL DEFAULT '',
+			title TEXT NOT NULL,
+			author TEXT NOT NULL DEFAULT '',
+			title_norm TEXT NOT NULL DEFAULT '',
+			author_norm TEXT NOT NULL DEFAULT '',
+			genre TEXT NOT NULL DEFAULT 'Khác',
+			status TEXT NOT NULL DEFAULT 'Đang ra',
+			original_description TEXT NOT NULL DEFAULT '',
+			description TEXT NOT NULL DEFAULT '',
+			cover_url TEXT NOT NULL DEFAULT '',
+			cover_source TEXT NOT NULL DEFAULT '',
+			best_chapter_count INTEGER NOT NULL DEFAULT 0,
+			word_count INTEGER NOT NULL DEFAULT 0,
+			source_views INTEGER NOT NULL DEFAULT 0,
+			source_likes INTEGER NOT NULL DEFAULT 0,
+			source_popularity INTEGER NOT NULL DEFAULT 0,
+			rating REAL NOT NULL DEFAULT 0.0,
+			hot_score INTEGER NOT NULL DEFAULT 0,
+			source_count INTEGER NOT NULL DEFAULT 0,
+			read_count INTEGER NOT NULL DEFAULT 0,
+			audio_count INTEGER NOT NULL DEFAULT 0,
+			legacy_story_id INTEGER NULL UNIQUE,
+			created_at INTEGER NOT NULL DEFAULT 0,
+			updated_at INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_novel_hot ON novels(hot_score DESC, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_novel_genre_hot ON novels(genre, hot_score DESC, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_novel_views ON novels(source_views DESC, hot_score DESC, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_novel_chapters ON novels(best_chapter_count DESC, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_novel_updated ON novels(updated_at DESC, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_novel_title_norm ON novels(title_norm)`,
+
+		// FTS5 Full-Text Search index (accent-stripped Vietnamese + original Chinese!)
+		`CREATE VIRTUAL TABLE IF NOT EXISTS novels_fts USING fts5(
+			title_norm, author_norm, original_title, original_author,
+			content='novels', content_rowid='id',
+			tokenize='unicode61 remove_diacritics 2'
+		)`,
+		`CREATE TRIGGER IF NOT EXISTS novels_ai AFTER INSERT ON novels BEGIN
+			INSERT INTO novels_fts(rowid, title_norm, author_norm, original_title, original_author)
+			VALUES (new.id, new.title_norm, new.author_norm, new.original_title, new.original_author);
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS novels_ad AFTER DELETE ON novels BEGIN
+			INSERT INTO novels_fts(novels_fts, rowid, title_norm, author_norm, original_title, original_author)
+			VALUES ('delete', old.id, old.title_norm, old.author_norm, old.original_title, old.original_author);
+		END`,
+		`CREATE TRIGGER IF NOT EXISTS novels_au AFTER UPDATE OF title_norm, author_norm, original_title, original_author ON novels BEGIN
+			INSERT INTO novels_fts(novels_fts, rowid, title_norm, author_norm, original_title, original_author)
+			VALUES ('delete', old.id, old.title_norm, old.author_norm, old.original_title, old.original_author);
+			INSERT INTO novels_fts(rowid, title_norm, author_norm, original_title, original_author)
+			VALUES (new.id, new.title_norm, new.author_norm, new.original_title, new.original_author);
+		END`,
+
+		`CREATE TABLE IF NOT EXISTS novel_sources (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			novel_id INTEGER NOT NULL,
+			provider TEXT NOT NULL,
+			external_id TEXT NOT NULL,
+			source_url TEXT NOT NULL,
+			cover_url TEXT NOT NULL DEFAULT '',
+			chapter_count INTEGER NOT NULL DEFAULT 0,
+			latest_chapter_title TEXT NOT NULL DEFAULT '',
+			health TEXT NOT NULL DEFAULT 'active',
+			health_note TEXT NOT NULL DEFAULT '',
+			legacy_story_id INTEGER NULL,
+			toc_fetched_at INTEGER NOT NULL DEFAULT 0,
+			last_checked_at INTEGER NOT NULL DEFAULT 0,
+			updated_at INTEGER NOT NULL DEFAULT 0,
+			UNIQUE(provider, external_id),
+			FOREIGN KEY (novel_id) REFERENCES novels(id) ON DELETE CASCADE
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_ns_novel_order ON novel_sources(novel_id, health, chapter_count DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_ns_provider ON novel_sources(provider, updated_at DESC)`,
+
+		`CREATE TABLE IF NOT EXISTS source_chapters (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			source_id INTEGER NOT NULL,
+			seq INTEGER NOT NULL,
+			external_chapter_id TEXT NOT NULL,
+			original_title TEXT NOT NULL,
+			r2_cached INTEGER NOT NULL DEFAULT 0,
+			chars INTEGER NOT NULL DEFAULT 0,
+			UNIQUE(source_id, seq),
+			FOREIGN KEY (source_id) REFERENCES novel_sources(id) ON DELETE CASCADE
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_sc_ext ON source_chapters(source_id, external_chapter_id)`,
+
+		`CREATE TABLE IF NOT EXISTS users (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			email TEXT UNIQUE NOT NULL,
+			hash TEXT,
+			google TEXT UNIQUE
+		)`,
+		`CREATE TABLE IF NOT EXISTS sessions (
+			token TEXT PRIMARY KEY,
+			user_id INTEGER NOT NULL,
+			expires INTEGER NOT NULL,
+			FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+		)`,
+		`CREATE TABLE IF NOT EXISTS shelf (
+			user_id INTEGER NOT NULL,
+			story_id INTEGER NOT NULL,
+			saved INTEGER NOT NULL DEFAULT 0,
+			chapter_id TEXT,
+			seconds REAL NOT NULL DEFAULT 0,
+			paragraph INTEGER NOT NULL DEFAULT 0,
+			updated INTEGER,
+			PRIMARY KEY (user_id, story_id)
+		)`,
+		`CREATE TABLE IF NOT EXISTS reading_history (
+			user_id INTEGER NOT NULL,
+			chapter_id TEXT NOT NULL,
+			updated INTEGER NOT NULL,
+			paragraph INTEGER NOT NULL DEFAULT 0,
+			seconds REAL NOT NULL DEFAULT 0,
+			PRIMARY KEY (user_id, chapter_id)
+		)`,
+		`CREATE TABLE IF NOT EXISTS dict_overrides (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			story_id INTEGER NOT NULL DEFAULT 0,
+			chinese TEXT NOT NULL,
+			vietnamese TEXT NOT NULL,
+			note TEXT NOT NULL DEFAULT '',
+			enabled INTEGER NOT NULL DEFAULT 1,
+			updated_at INTEGER NOT NULL DEFAULT 0,
+			UNIQUE(story_id, chinese)
+		)`,
+		`CREATE TABLE IF NOT EXISTS rights_blacklist (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			novel_id INTEGER NULL,
+			original_title TEXT NOT NULL DEFAULT '',
+			title TEXT NOT NULL DEFAULT '',
+			rights_holder TEXT NOT NULL DEFAULT '',
+			reason TEXT NOT NULL DEFAULT 'copyright_claim',
+			official_url TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'quarantined',
+			created_at INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE TABLE IF NOT EXISTS takedown_requests (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			novel_id INTEGER NULL,
+			target_url TEXT NOT NULL DEFAULT '',
+			claimant_name TEXT NOT NULL DEFAULT '',
+			claimant_email TEXT NOT NULL DEFAULT '',
+			organization TEXT NOT NULL DEFAULT '',
+			proof_note TEXT NOT NULL DEFAULT '',
+			status TEXT NOT NULL DEFAULT 'quarantined',
+			created_at INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE TABLE IF NOT EXISTS compliance_metrics (
+			metric_key TEXT PRIMARY KEY,
+			metric_value INTEGER NOT NULL DEFAULT 0,
+			updated_at INTEGER NOT NULL DEFAULT 0
+		)`,
+		`CREATE TABLE IF NOT EXISTS safety_keywords (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			category TEXT NOT NULL,
+			keyword TEXT NOT NULL,
+			created_at INTEGER NOT NULL DEFAULT 0,
+			UNIQUE(category, keyword)
+		)`,
+		`CREATE TABLE IF NOT EXISTS blocked_catalog_log (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			provider TEXT NOT NULL DEFAULT '',
+			original_title TEXT NOT NULL,
+			title TEXT NOT NULL DEFAULT '',
+			author TEXT NOT NULL DEFAULT '',
+			reason TEXT NOT NULL,
+			matched_rule TEXT NOT NULL DEFAULT '',
+			created_at INTEGER NOT NULL DEFAULT 0,
+			UNIQUE(original_title, reason)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_bcl_reason_time ON blocked_catalog_log(reason, created_at DESC, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_bcl_time ON blocked_catalog_log(created_at DESC, id DESC)`,
+		`CREATE TABLE IF NOT EXISTS sync_jobs (
+			job_key TEXT PRIMARY KEY,
+			state TEXT NOT NULL DEFAULT 'idle',
+			next_page INTEGER NOT NULL DEFAULT 0,
+			source_pages INTEGER NOT NULL DEFAULT 0,
+			inserted INTEGER NOT NULL DEFAULT 0,
+			note TEXT NOT NULL DEFAULT '',
+			updated_at INTEGER NOT NULL DEFAULT 0
+		)`,
+		// Lightweight empty stub tables for legacy query compatibility (Zero-Storage)
+		`CREATE TABLE IF NOT EXISTS stories (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, author TEXT, original_title TEXT, original_author TEXT, genre TEXT, description TEXT, language TEXT, status TEXT, tags TEXT, cover BLOB, cover_hash TEXT, read_count INTEGER NOT NULL DEFAULT 0, listens INTEGER NOT NULL DEFAULT 0, created_at INTEGER, updated_at INTEGER)`,
+		`CREATE TABLE IF NOT EXISTS chapters (id TEXT PRIMARY KEY, story_id INTEGER NOT NULL, seq INTEGER NOT NULL, title TEXT, body TEXT, source TEXT, kind TEXT, published INTEGER NOT NULL DEFAULT 1, quality TEXT NOT NULL DEFAULT 'ok', source_hash TEXT, source_number TEXT, chars INTEGER, active_audio INTEGER)`,
+		`CREATE TABLE IF NOT EXISTS source_catalog (source_id TEXT PRIMARY KEY, source_provider TEXT NOT NULL DEFAULT '', source_number INTEGER NOT NULL DEFAULT 0, section TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', original_title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', original_author TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', source_status TEXT NOT NULL DEFAULT '', cover_url TEXT NOT NULL DEFAULT '', cover_state TEXT NOT NULL DEFAULT '', synopsis_state TEXT NOT NULL DEFAULT '', story_id INTEGER NULL, file_size TEXT NOT NULL DEFAULT '', source_url TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0)`,
+		`CREATE TABLE IF NOT EXISTS assets (hash TEXT PRIMARY KEY, size INTEGER NOT NULL, packed BLOB)`,
+	}
+	for _, s := range stmts {
+		if _, err := db.ExecContext(ctx, s); err != nil {
+			return fmt.Errorf("sqlite schema: %w (sql: %.80s)", err, s)
+		}
+	}
+	// Idempotent column migration for existing SQLite databases
+	var hasPop int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('novels') WHERE name='source_popularity'").Scan(&hasPop); err == nil && hasPop == 0 {
+		_, _ = db.ExecContext(ctx, "ALTER TABLE novels ADD COLUMN source_popularity INTEGER NOT NULL DEFAULT 0")
+	}
+	return nil
+}
+
+// sqliteBatchUpsertEntries performs a single-writer, single-transaction bulk upsert into SQLite (WAL + FTS5).
+// Because all writes are serialized through sqliteWriteMu and batched in 1 transaction,
+// concurrent WAL readers experience 0ms blocking and zero SQLITE_BUSY errors!
+func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEntry) (int64, int64, error) {
+	if len(safe) == 0 {
+		return 0, 0, nil
+	}
+	sqliteWriteMu.Lock()
+	defer sqliteWriteMu.Unlock()
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer tx.Rollback()
+
+	stmtNovel, err := tx.PrepareContext(ctx, `
+		INSERT INTO novels(
+			original_title, original_author, title, author, title_norm, author_norm,
+			genre, status, original_description, description, cover_url,
+			best_chapter_count, word_count, source_views, source_likes, source_popularity, rating, hot_score,
+			source_count, read_count, audio_count, created_at, updated_at
+		) VALUES (?,?,?,?,?,?,?,?,'','',?,?,?,?,?,?,?,?,0,0,0,?,?)
+		ON CONFLICT(original_title) DO UPDATE SET
+			author = CASE WHEN novels.author='' OR novels.author='Đang cập nhật' THEN excluded.author ELSE novels.author END,
+			author_norm = CASE WHEN novels.author='' OR novels.author='Đang cập nhật' THEN excluded.author_norm ELSE novels.author_norm END,
+			original_author = CASE WHEN novels.original_author='' THEN excluded.original_author ELSE novels.original_author END,
+			status = CASE WHEN excluded.status='Hoàn thành' THEN 'Hoàn thành' ELSE novels.status END,
+			cover_url = CASE WHEN novels.cover_url='' AND excluded.cover_url!='' THEN excluded.cover_url ELSE novels.cover_url END,
+			best_chapter_count = MAX(novels.best_chapter_count, excluded.best_chapter_count),
+			word_count = MAX(novels.word_count, excluded.word_count),
+			source_views = MAX(novels.source_views, excluded.source_views),
+			source_likes = MAX(novels.source_likes, excluded.source_likes),
+			source_popularity = MAX(novels.source_popularity, excluded.source_popularity),
+			rating = MAX(novels.rating, excluded.rating),
+			hot_score = MAX(novels.hot_score, excluded.hot_score),
+			updated_at = excluded.updated_at
+		RETURNING id`)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer stmtNovel.Close()
+
+	stmtSource, err := tx.PrepareContext(ctx, `
+		INSERT INTO novel_sources(
+			novel_id, provider, external_id, source_url, chapter_count,
+			cover_url, latest_chapter_title, health, health_note,
+			last_checked_at, updated_at
+		) VALUES (?,?,?,?,?,?,?,'active','',?,?)
+		ON CONFLICT(provider, external_id) DO UPDATE SET
+			source_url = CASE WHEN excluded.source_url!='' THEN excluded.source_url ELSE novel_sources.source_url END,
+			cover_url = CASE WHEN excluded.cover_url!='' THEN excluded.cover_url ELSE novel_sources.cover_url END,
+			chapter_count = MAX(novel_sources.chapter_count, excluded.chapter_count),
+			latest_chapter_title = CASE WHEN excluded.latest_chapter_title!='' THEN excluded.latest_chapter_title ELSE novel_sources.latest_chapter_title END,
+			updated_at = excluded.updated_at`)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer stmtSource.Close()
+
+	stmtJunshiBlock, err := tx.PrepareContext(ctx, `
+		INSERT INTO rights_blacklist(novel_id, original_title, title, rights_holder, reason, status, created_at)
+		SELECT ?, ?, ?, 'Bộ lọc Thể loại (Quân sự / Lịch sử)', 'auto_category_junshi', 'blocked', ?
+		WHERE NOT EXISTS (SELECT 1 FROM rights_blacklist WHERE novel_id=? AND status IN ('blocked','quarantined'))`)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer stmtJunshiBlock.Close()
+
+	stmtAgg, err := tx.PrepareContext(ctx, `
+		UPDATE novels
+		SET source_count = (SELECT COUNT(*) FROM novel_sources WHERE novel_id = novels.id),
+		    best_chapter_count = COALESCE(
+		        NULLIF((SELECT MAX(chapter_count) FROM novel_sources WHERE novel_id = novels.id AND toc_fetched_at > 0), 0),
+		        (SELECT MAX(chapter_count) FROM novel_sources WHERE novel_id = novels.id),
+		        0
+		    )
+		WHERE id = ?`)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer stmtAgg.Close()
+
+	// Deduplicate by normalized original_title
+	sort.Slice(safe, func(i, j int) bool {
+		return safe[i].OriginalTitle < safe[j].OriginalTitle
+	})
+	ts := now()
+	idByTitle := make(map[string]int64, len(safe))
+	touchedIDs := make(map[int64]struct{}, len(safe))
+	var updatedSources int64
+	junshiBlocked := false
+
+	for _, e := range safe {
+		nt := normalizeOrigTitle(e.OriginalTitle)
+		if nt == "" {
+			continue
+		}
+		coverURL := cut(strings.TrimSpace(e.CoverURL), 500)
+		nid, ok := idByTitle[nt]
+		if !ok {
+			genreLabel := sections[e.Section]
+			if genreLabel == "" {
+				genreLabel = "Khác"
+			}
+			hot := computeHotScore(e.SourceViews, e.SourceLikes, e.SourcePopularity, 1, e.ChapterCount, 0)
+			if err := stmtNovel.QueryRowContext(ctx,
+				nt,
+				cut(strings.TrimSpace(e.OriginalAuthor), 155),
+				cut(e.Title, 295),
+				cut(e.Author, 195),
+				cut(normalizeVI(e.Title), 295),
+				cut(normalizeVI(e.Author), 195),
+				cut(genreLabel, 60),
+				cut(e.Status, 30),
+				coverURL,
+				e.ChapterCount,
+				e.WordCount,
+				e.SourceViews,
+				e.SourceLikes,
+				e.SourcePopularity,
+				e.Rating,
+				hot,
+				ts, ts,
+			).Scan(&nid); err != nil {
+				return 0, updatedSources, err
+			}
+			idByTitle[nt] = nid
+		}
+		if isJunshiSection(e.Section) {
+			_, _ = stmtJunshiBlock.ExecContext(ctx, nid, cut(nt, 250), cut(e.Title, 250), ts, nid)
+			junshiBlocked = true
+		}
+		extID := catalogExternalID(e)
+		res, err := stmtSource.ExecContext(ctx,
+			nid,
+			cut(e.Provider, 24),
+			cut(extID, 64),
+			cut(e.SourceURL, 500),
+			e.ChapterCount,
+			coverURL,
+			cut(strings.TrimSpace(e.LatestChapter), 250),
+			ts, ts,
+		)
+		if err != nil {
+			return 0, updatedSources, err
+		}
+		if aff, _ := res.RowsAffected(); aff > 0 {
+			updatedSources += aff
+		}
+		touchedIDs[nid] = struct{}{}
+	}
+
+	for nid := range touchedIDs {
+		_, _ = stmtAgg.ExecContext(ctx, nid)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, updatedSources, err
+	}
+	if junshiBlocked {
+		invalidateRightsCache()
+	}
+	return int64(len(safe)), updatedSources, nil
+}

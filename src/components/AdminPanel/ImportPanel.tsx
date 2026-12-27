@@ -227,10 +227,7 @@ export function ImportPanel({
           <div className="tools">
             <div>
               <h2 id="sourceHeading">Danh mục TXT80</h2>
-              <p>
-                Duyệt toàn bộ danh mục theo trang. Bản VietPhrase giúp đọc tên
-                và tác giả.
-              </p>
+              <p>Duyệt toàn bộ danh mục theo trang. Giúp đọc tên và tác giả.</p>
             </div>
             <input
               id="sourceQuery"

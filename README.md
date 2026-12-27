@@ -15,15 +15,15 @@ Mở http://127.0.0.1:3090. Chế độ này chuyển tiếp API và thao tác S
 
 Để chạy độc lập, tạo database MySQL 8 với charset utf8mb4 và collation utf8mb4_0900_as_cs. Nạp `internal/httpapi/schema.sql` cho database mới hoặc khôi phục bản sao lưu. Đặt các biến môi trường trong shell chạy máy chủ.
 
-| Biến | Ý nghĩa |
-| --- | --- |
-| DB_DRIVER | Đặt thành mysql khi chạy độc lập |
-| DB_HOST, DB_PORT | Địa chỉ MySQL, mặc định cổng 3306 |
-| DB_NAME, DB_USER, DB_PASSWORD | Database và tài khoản ứng dụng |
-| DB_SERVER_PUBLIC_KEY | Đường dẫn PEM tùy chọn khi kết nối qua đường hầm |
-| ADMIN_PASSWORD | Mật khẩu Studio tại /thanhtung |
+| Biến                               | Ý nghĩa                                                       |
+| ---------------------------------- | ------------------------------------------------------------- |
+| DB_DRIVER                          | Đặt thành mysql khi chạy độc lập                              |
+| DB_HOST, DB_PORT                   | Địa chỉ MySQL, mặc định cổng 3306                             |
+| DB_NAME, DB_USER, DB_PASSWORD      | Database và tài khoản ứng dụng                                |
+| DB_SERVER_PUBLIC_KEY               | Đường dẫn PEM tùy chọn khi kết nối qua đường hầm              |
+| ADMIN_PASSWORD                     | Mật khẩu Studio tại /thanhtung                                |
 | ACCOUNTS_ENABLED, GOOGLE_CLIENT_ID | Đặt true để bật tài khoản, thêm client ID để đăng nhập Google |
-| HOST, PORT | Mặc định 127.0.0.1 và 3080 |
+| HOST, PORT                         | Mặc định 127.0.0.1 và 3080                                    |
 
 ```sh
 npm run build:server
@@ -81,3 +81,5 @@ Tác vụ backfill chạy đồng bộ danh mục cũ và mô tả trong cùng t
 Dịch vụ backup giữ 16 bản tự động, mỗi bản cách nhau 3 giờ. Kiểm tra file bằng `gzip -t` rồi phục hồi vào database trống để đối chiếu trước khi chuyển ứng dụng. Các lệnh SQLite và script bảo trì Node của bản cũ đã ngừng sử dụng.
 
 Dịch vụ sync dùng cùng image với app, chỉ nhận biến kết nối MySQL, không mở cổng HTTP. Trên máy có compose.override.yaml, thêm `-f compose.override.yaml` trước `-f compose.sync.yaml`. Sau khi triển khai, chạy `node tests/production.ts` để kiểm tra bằng Chromium ở chế độ khách.
+
+ssh bằng: ssh -NT -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -i "/Users/thanhtung/Downloads/key-pair/tung-ec2.pem" -L 127.0.0.1:3307:127.0.0.1:3307 ec2-user@52.77.72.207

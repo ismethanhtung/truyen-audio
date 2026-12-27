@@ -177,7 +177,7 @@ func syncDescriptions(ctx context.Context, db *sql.DB) (err error) {
 			}
 			continue
 		}
-		pending, e := rows(ctx, db, `SELECT source_id,source_url,original_title,original_author FROM source_catalog WHERE synopsis_state='pending' ORDER BY source_number DESC,source_id DESC LIMIT 60`)
+		pending, e := rows(ctx, db, `SELECT source_id,source_url,original_title,original_author FROM source_catalog WHERE synopsis_state='pending' AND source_provider='txt80' ORDER BY source_number DESC,source_id DESC LIMIT 60`)
 		if e != nil {
 			return e
 		}
@@ -313,10 +313,17 @@ func syncCovers(ctx context.Context, db *sql.DB) (err error) {
 				cleanCover, _ = lookupShuqiCover(ctx, client, title, author)
 			}
 			if cleanCover != "" {
-				if _, err = db.ExecContext(ctx, "UPDATE source_catalog SET cover_url=?, cover_state='clean', updated_at=? WHERE source_id=?", cleanCover, now(), id); err != nil {
+				ts := now()
+				if _, err = db.ExecContext(ctx, "UPDATE source_catalog SET cover_url=?, cover_state='clean', updated_at=? WHERE source_id=?", cleanCover, ts, id); err != nil {
 					return err
 				}
-				_, _ = db.ExecContext(ctx, "UPDATE sync_jobs SET inserted=inserted+1, updated_at=? WHERE job_key='covers'", now())
+				// Propagate clean Shuqi covers into novels when novel has no cover or a low-rank TXT cover
+				if normTitle := normalizeOrigTitle(title); normTitle != "" {
+					_, _ = db.ExecContext(ctx,
+						"UPDATE novels SET cover_url=?, cover_source='shuqi', updated_at=? WHERE original_title=? AND (cover_url='' OR cover_source IN ('','txt80','txt520'))",
+						cleanCover, ts, normTitle)
+				}
+				_, _ = db.ExecContext(ctx, "UPDATE sync_jobs SET inserted=inserted+1, updated_at=? WHERE job_key='covers'", ts)
 			} else {
 				if _, err = db.ExecContext(ctx, "UPDATE source_catalog SET cover_state='checked' WHERE source_id=?", id); err != nil {
 					return err

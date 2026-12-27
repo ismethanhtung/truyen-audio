@@ -1,6 +1,7 @@
 services:
   db:
     image: mysql:8.0
+    profiles: [mysql]
     restart: unless-stopped
     command:
       - --character-set-server=utf8mb4
@@ -31,9 +32,11 @@ services:
   app:
     build: .
     image: truyen-audio-app:latest
-    mem_limit: 512m
+    mem_limit: 768m
     environment:
-      DB_DRIVER: mysql
+      GOMEMLIMIT: 560MiB
+      DB_DRIVER: ${DB_DRIVER:-sqlite}
+      SQLITE_PATH: ${SQLITE_PATH:-/app/data/thongtha.db}
       DB_HOST: db
       DB_PORT: 3306
       DB_NAME: thongtha
@@ -46,9 +49,6 @@ services:
       R2_BUCKET: ${R2_BUCKET:-}
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
-    depends_on:
-      db:
-        condition: service_healthy
     pull_policy: never
     networks:
       default:
@@ -60,6 +60,7 @@ services:
     volumes:
       - ./api:/app/api:ro
       - ./dict:/app/dict:ro
+      - ./data:/app/data
     healthcheck:
       test: ["CMD", "/app/api", "-health"]
       interval: 10s
@@ -68,6 +69,7 @@ services:
   backup:
     user: "1000:1000"
     image: mysql:8.0
+    profiles: [mysql]
     restart: unless-stopped
     depends_on:
       db:

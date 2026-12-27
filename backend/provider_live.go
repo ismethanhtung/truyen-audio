@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,7 +63,8 @@ func (ptwxzProvider) resolveDir(extID, rawURL string) string {
 func (p ptwxzProvider) FetchMetadata(ctx context.Context, extID, rawURL string) (*SourceMeta, error) {
 	dir := p.resolveDir(extID, rawURL)
 	infoURL := fmt.Sprintf("https://www.ptwxz.com/bookinfo/%s/%s.html", dir, extID)
-	doc, err := fetchExternalDoc(ctx, infoURL)
+	fetchURL := fmt.Sprintf("https://www.piaotia.com/bookinfo/%s/%s.html", dir, extID)
+	doc, err := fetchExternalDoc(ctx, fetchURL)
 	if err != nil {
 		return nil, err
 	}
@@ -71,6 +73,7 @@ func (p ptwxzProvider) FetchMetadata(ctx context.Context, extID, rawURL string) 
 		return nil, validation("PTWXZ: không đọc được tên truyện.")
 	}
 	var rawAuthor, genreZh, statusZh, desc, coverURL string
+	var wordCount, sourceLikes, sourcePop int64
 	doc.Find("td").Each(func(_ int, td *goquery.Selection) {
 		t := strings.TrimSpace(td.Text())
 		if strings.Contains(t, "作") && strings.Contains(t, "者：") && rawAuthor == "" {
@@ -83,9 +86,24 @@ func (p ptwxzProvider) FetchMetadata(ctx context.Context, extID, rawURL string) 
 				genreZh = strings.TrimSpace(after)
 			}
 		}
-		if strings.Contains(t, "连载状态：") && statusZh == "" {
-			if _, after, ok := strings.Cut(t, "连载状态："); ok {
+		if (strings.Contains(t, "文章状态：") || strings.Contains(t, "连载状态：")) && statusZh == "" {
+			if _, after, ok := strings.Cut(t, "状态："); ok {
 				statusZh = strings.TrimSpace(after)
+			}
+		}
+		if strings.Contains(t, "全文长度：") && wordCount == 0 {
+			if _, after, ok := strings.Cut(t, "全文长度："); ok {
+				wordCount = parseChineseCount(after)
+			}
+		}
+		if strings.Contains(t, "收藏数：") && sourceLikes == 0 {
+			if _, after, ok := strings.Cut(t, "收藏数："); ok {
+				sourceLikes = parseChineseCount(after)
+			}
+		}
+		if strings.Contains(t, "总推荐数：") && sourcePop == 0 {
+			if _, after, ok := strings.Cut(t, "总推荐数："); ok {
+				sourcePop = parseChineseCount(after)
 			}
 		}
 	})
@@ -117,22 +135,25 @@ func (p ptwxzProvider) FetchMetadata(ctx context.Context, extID, rawURL string) 
 		status = "Hoàn thành"
 	}
 	return &SourceMeta{
-		Provider:       "ptwxz",
-		ExternalID:     extID,
-		SourceURL:      infoURL,
-		OriginalTitle:  rawTitle,
-		OriginalAuthor: rawAuthor,
-		Genre:          mapZhGenre(genreZh),
-		Status:         status,
-		Description:    cut(desc, 3000),
-		CoverURL:       coverURL,
-		Health:         "active",
+		Provider:         "ptwxz",
+		ExternalID:       extID,
+		SourceURL:        infoURL,
+		OriginalTitle:    rawTitle,
+		OriginalAuthor:   rawAuthor,
+		Genre:            mapZhGenre(genreZh),
+		Status:           status,
+		Description:      cut(desc, 3000),
+		CoverURL:         coverURL,
+		WordCount:        wordCount,
+		SourceLikes:      sourceLikes,
+		SourcePopularity: sourcePop,
+		Health:           "active",
 	}, nil
 }
 
 func (p ptwxzProvider) FetchTOC(ctx context.Context, extID, rawURL string) ([]TOCEntry, error) {
 	dir := p.resolveDir(extID, rawURL)
-	catURL := fmt.Sprintf("https://www.ptwxz.com/html/%s/%s/index.html", dir, extID)
+	catURL := fmt.Sprintf("https://www.piaotia.com/html/%s/%s/index.html", dir, extID)
 	doc, err := fetchExternalDoc(ctx, catURL)
 	if err != nil {
 		return nil, fmt.Errorf("PTWXZ mục lục: %w", err)
@@ -163,8 +184,8 @@ func (p ptwxzProvider) FetchTOC(ctx context.Context, extID, rawURL string) ([]TO
 
 func (p ptwxzProvider) FetchChapter(ctx context.Context, extID, rawURL, chExtID string) (string, error) {
 	dir := p.resolveDir(extID, rawURL)
-	catURL := fmt.Sprintf("https://www.ptwxz.com/html/%s/%s/index.html", dir, extID)
-	chURL := fmt.Sprintf("https://www.ptwxz.com/html/%s/%s/%s", dir, extID, chExtID)
+	catURL := fmt.Sprintf("https://www.piaotia.com/html/%s/%s/index.html", dir, extID)
+	chURL := fmt.Sprintf("https://www.piaotia.com/html/%s/%s/%s", dir, extID, chExtID)
 	rawBytes, code, err := httpGetBytes(ctx, chURL, catURL)
 	if err != nil {
 		return "", err
@@ -254,17 +275,66 @@ func (qimaoProvider) FetchMetadata(ctx context.Context, extID, _ string) (*Sourc
 	if strings.HasPrefix(coverURL, "//") {
 		coverURL = "https:" + coverURL
 	}
+	// Parse Qimao factual stats cleanly without mixing metrics:
+	// "409.98万字" -> WordCount, "0.1万次阅读" -> SourceViews, "2.5万累计人气值" -> SourcePopularity, "9.4分" -> Rating
+	var wordCount, sourceViews, sourcePopularity int64
+	var rating float64
+	var chapterCount int
+	var latestChapter string
+	doc.Find(".statistics-wrap span, .book-data span, .data-txt span, .statistics span, .score-box, .score").Each(func(_ int, el *goquery.Selection) {
+		t := strings.TrimSpace(el.Text())
+		if t == "" {
+			return
+		}
+		if wordCount == 0 && strings.Contains(t, "字") && !strings.Contains(t, "阅读") && !strings.Contains(t, "人气") {
+			wordCount = parseChineseCount(t)
+		}
+		if sourceViews == 0 && strings.Contains(t, "次阅读") {
+			sourceViews = parseChineseCount(t)
+		}
+		if sourcePopularity == 0 && strings.Contains(t, "人气") {
+			sourcePopularity = parseChineseCount(t)
+		}
+		if rating == 0 && strings.Contains(t, "分") {
+			rating = extractRating(t)
+		}
+	})
+	if m := regexp.MustCompile(`作品目录\s*(\d+)\s*章`).FindStringSubmatch(doc.Text()); m != nil {
+		chapterCount, _ = strconv.Atoi(m[1])
+	}
+	doc.Find("script").Each(func(_ int, s *goquery.Selection) {
+		if latestChapter != "" {
+			return
+		}
+		txt := s.Text()
+		if m := regexp.MustCompile(`latest_chapter_title:"((?:[^"\\]|\\.)*)"`).FindStringSubmatch(txt); m != nil {
+			if unq, err := strconv.Unquote(`"` + m[1] + `"`); err == nil {
+				latestChapter = strings.TrimSpace(unq)
+			} else {
+				latestChapter = strings.TrimSpace(m[1])
+			}
+		}
+	})
+	if chapterCount == 0 && latestChapter != "" {
+		chapterCount = extractChapterCountFromTitle(latestChapter)
+	}
 	return &SourceMeta{
-		Provider:       "qimao",
-		ExternalID:     extID,
-		SourceURL:      pageURL,
-		OriginalTitle:  rawTitle,
-		OriginalAuthor: rawAuthor,
-		Genre:          mapZhGenre(genreZh),
-		Status:         status,
-		Description:    cut(desc, 3000),
-		CoverURL:       coverURL,
-		Health:         "active",
+		Provider:         "qimao",
+		ExternalID:       extID,
+		SourceURL:        pageURL,
+		OriginalTitle:    rawTitle,
+		OriginalAuthor:   rawAuthor,
+		Genre:            mapZhGenre(genreZh),
+		Status:           status,
+		Description:      cut(desc, 3000),
+		CoverURL:         coverURL,
+		ChapterCount:     chapterCount,
+		LatestChapter:    latestChapter,
+		WordCount:        wordCount,
+		SourceViews:      sourceViews,
+		SourcePopularity: sourcePopularity,
+		Rating:           rating,
+		Health:           "active",
 	}, nil
 }
 
@@ -368,7 +438,8 @@ func (taduProvider) ID() string { return "tadu" }
 
 func (taduProvider) FetchMetadata(ctx context.Context, extID, _ string) (*SourceMeta, error) {
 	pageURL := "https://www.tadu.com/book/" + extID
-	var rawTitle, rawAuthor, desc, coverURL, genreZh string
+	var rawTitle, rawAuthor, desc, coverURL, genreZh, statusZh string
+	var wordCount int64
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
 			if wait(ctx, time.Duration(attempt)*700*time.Millisecond) != nil {
@@ -394,14 +465,28 @@ func (taduProvider) FetchMetadata(ctx context.Context, extID, _ string) (*Source
 		rawAuthor = strings.TrimSpace(doc.Find(".author").First().Text())
 		rawAuthor = strings.TrimSpace(strings.TrimSuffix(strings.ReplaceAll(rawAuthor, "\u00a0", " "), "著"))
 		desc = strings.TrimSpace(doc.Find("p.intro").First().Text())
-		coverURL = strings.TrimSpace(doc.Find("meta[property='og:image']").First().AttrOr("content", ""))
+		coverURL = cleanTaduCoverURL(doc.Find("meta[property='og:image']").First().AttrOr("content", ""))
 		genreZh = strings.TrimSpace(doc.Find(".sortList a").First().Text())
+		statusZh = strings.TrimSpace(doc.Find("meta[property='og:novel:status']").First().AttrOr("content", ""))
+		if statusZh == "" {
+			statusZh = strings.TrimSpace(doc.Find(".datum, .bookInfo, .condition").First().Text())
+		}
+		doc.Find(".datum span, .datum em, .bookInfo span").Each(func(_ int, el *goquery.Selection) {
+			t := strings.TrimSpace(el.Text())
+			if wordCount == 0 && strings.Contains(t, "字") {
+				wordCount = parseChineseCount(t)
+			}
+		})
 		if rawTitle != "" {
 			break
 		}
 	}
 	if rawTitle == "" {
 		return nil, validation("Tadu: tạm bị giới hạn tải trang truyện, thử lại sau vài giây.")
+	}
+	status := "Đang ra"
+	if strings.Contains(statusZh, "完") {
+		status = "Hoàn thành"
 	}
 	return &SourceMeta{
 		Provider:       "tadu",
@@ -410,9 +495,10 @@ func (taduProvider) FetchMetadata(ctx context.Context, extID, _ string) (*Source
 		OriginalTitle:  rawTitle,
 		OriginalAuthor: rawAuthor,
 		Genre:          mapZhGenre(genreZh),
-		Status:         "Hoàn thành",
+		Status:         status,
 		Description:    cut(desc, 3000),
 		CoverURL:       coverURL,
+		WordCount:      wordCount,
 		Health:         "active",
 	}, nil
 }

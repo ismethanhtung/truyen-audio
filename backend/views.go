@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,7 +44,7 @@ func (s Server) view(w http.ResponseWriter, r *http.Request) {
 		if clean != "." && !strings.HasPrefix(clean, "..") {
 			candidate := filepath.Join(s.DistDir, clean)
 			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
-				http.ServeFile(w, r, candidate)
+				serveStaticFile(w, r, candidate, info)
 				return
 			}
 		}
@@ -57,9 +58,19 @@ func (s Server) serveSPA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	index := filepath.Join(s.DistDir, "index.html")
-	if _, err := os.Stat(index); err != nil {
+	info, err := os.Stat(index)
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
-	http.ServeFile(w, r, index)
+	serveStaticFile(w, r, index, info)
+}
+
+func serveStaticFile(w http.ResponseWriter, r *http.Request, path string, info os.FileInfo) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	http.ServeContent(w, r, filepath.Base(path), info.ModTime(), bytes.NewReader(data))
 }

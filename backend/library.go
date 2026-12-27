@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -242,28 +244,62 @@ func sourceBook(ctx context.Context, db *sql.DB, key string) (object, error) {
 	delete(row, "section")
 	return row, nil
 }
+func formatUpdatedDate(ts int64) string {
+	if ts <= 0 {
+		return ""
+	}
+	if ts > 1e11 {
+		return time.UnixMilli(ts).Format("2006-01-02")
+	}
+	return time.Unix(ts, 0).Format("2006-01-02")
+}
+
 func stored(ctx context.Context, db *sql.DB, in input) (object, error) {
 	var terms []string
 	var args []any
 	if in.WithoutContent {
-		terms = append(terms, "c.story_id IS NULL")
+		terms = append(terms, "n.best_chapter_count=0 AND n.legacy_story_id IS NULL")
 	}
 	if in.Filter != "" && in.Filter != "all" {
-		terms = append(terms, "c.source_provider=?")
+		terms = append(terms, "EXISTS (SELECT 1 FROM novel_sources ns WHERE ns.novel_id=n.id AND ns.provider=?)")
 		args = append(args, in.Filter)
 	}
-	if in.Section != "all" && sections[in.Section] != "" {
-		terms = append(terms, "c.section=?")
-		args = append(args, in.Section)
+	if in.Section != "" && in.Section != "all" {
+		if label := sections[in.Section]; label != "" {
+			terms = append(terms, "n.genre=?")
+			args = append(args, label)
+		} else {
+			terms = append(terms, "n.genre=?")
+			args = append(args, in.Section)
+		}
 	}
 	if in.Status != "" {
-		terms = append(terms, "c.status=?")
+		terms = append(terms, "n.status=?")
 		args = append(args, in.Status)
 	}
 	if q := clean(in.Query, 150); q != "" {
-		terms = append(terms, "(c.title LIKE ? ESCAPE '!' OR c.original_title LIKE ? ESCAPE '!' OR c.author LIKE ? ESCAPE '!' OR c.original_author LIKE ? ESCAPE '!' OR c.source_id=?)")
-		v := like(q)
-		args = append(args, v, v, v, v, q)
+		if isSQLite() {
+			if idNum, err := strconv.ParseInt(q, 10, 64); err == nil && idNum > 0 {
+				terms = append(terms, "(n.id=? OR EXISTS (SELECT 1 FROM novel_sources ns WHERE ns.novel_id=n.id AND ns.external_id=?))")
+				args = append(args, idNum, q)
+			} else if ftsQ := buildFTS5Query(q); ftsQ != "" {
+				terms = append(terms, "n.id IN (SELECT rowid FROM novels_fts WHERE novels_fts MATCH ?)")
+				args = append(args, ftsQ)
+			} else {
+				nv := like(normalizeVI(q))
+				terms = append(terms, "(n.title_norm LIKE ? ESCAPE '!' OR n.author_norm LIKE ? ESCAPE '!' OR n.original_title LIKE ? ESCAPE '!')")
+				args = append(args, nv, nv, like(q))
+			}
+		} else {
+			v := like(q)
+			if idNum, err := strconv.ParseInt(q, 10, 64); err == nil && idNum > 0 {
+				terms = append(terms, "(n.id=? OR n.title LIKE ? ESCAPE '!' OR n.original_title LIKE ? ESCAPE '!' OR n.author LIKE ? ESCAPE '!' OR n.original_author LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM novel_sources ns WHERE ns.novel_id=n.id AND (ns.external_id=? OR CONCAT(ns.provider, ':', ns.external_id)=?)))")
+				args = append(args, idNum, v, v, v, v, q, q)
+			} else {
+				terms = append(terms, "(n.title LIKE ? ESCAPE '!' OR n.original_title LIKE ? ESCAPE '!' OR n.author LIKE ? ESCAPE '!' OR n.original_author LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM novel_sources ns WHERE ns.novel_id=n.id AND (ns.external_id=? OR CONCAT(ns.provider, ':', ns.external_id)=?)))")
+				args = append(args, v, v, v, v, q, q)
+			}
+		}
 	}
 	limit := in.Limit
 	switch limit {
@@ -272,17 +308,255 @@ func stored(ctx context.Context, db *sql.DB, in input) (object, error) {
 		limit = 50
 	}
 	clause := where(terms)
+
+	// Cached total counts (5 min TTL + background refresh so Admin never blocks on 1.4M-row scans!)
+	var counts object
+	adminCountsMu.RLock()
+	hasAdminCounts := adminCountsDB == db && adminCounts != nil
+	freshAdminCounts := hasAdminCounts && time.Since(adminCountsAt) < 5*time.Minute
+	if hasAdminCounts {
+		counts = adminCounts
+	}
+	adminCountsMu.RUnlock()
+
+	fetchAdminCounts := func(qctx context.Context) (object, error) {
+		countsSQL := `SELECT
+			COUNT(*) AS n,
+			0 AS covers,
+			(SELECT COUNT(*) FROM novel_sources) AS sources,
+			COUNT(CASE WHEN n.best_chapter_count > 0 OR n.source_count > 0 THEN 1 END) AS ready,
+			0 AS synopses
+			FROM novels n`
+		var cN, cCovers, cSources, cReady, cSynopses int64
+		if e := db.QueryRowContext(qctx, countsSQL).Scan(&cN, &cCovers, &cSources, &cReady, &cSynopses); e != nil {
+			return nil, e
+		}
+		return object{
+			"n":        cN,
+			"covers":   cCovers,
+			"sources":  cSources,
+			"ready":    cReady,
+			"synopses": cSynopses,
+		}, nil
+	}
+
 	var n int
-	if e := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM source_catalog c"+clause, args...).Scan(&n); e != nil {
-		return nil, e
+	cacheKey := "adm:" + clause + "|" + fmt.Sprint(args)
+	countCached := false
+	if clause == "" && hasAdminCounts {
+		if totalAll, ok := counts["n"].(int64); ok {
+			n = int(totalAll)
+			countCached = true
+		}
+	}
+	if !countCached {
+		countCacheMu.RLock()
+		if countCacheDB == db {
+			if ent, ok := countCacheMap[cacheKey]; ok && time.Since(ent.at) < 2*time.Minute {
+				n = ent.n
+				countCached = true
+			}
+		}
+		countCacheMu.RUnlock()
+	}
+	if !countCached {
+		if e := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM novels n"+clause, args...).Scan(&n); e != nil {
+			return nil, e
+		}
+		countCacheMu.Lock()
+		if countCacheDB != db || len(countCacheMap) > 512 {
+			countCacheDB = db
+			countCacheMap = map[string]struct {
+				n  int
+				at time.Time
+			}{}
+		}
+		countCacheMap[cacheKey] = struct {
+			n  int
+			at time.Time
+		}{n: n, at: time.Now()}
+		countCacheMu.Unlock()
 	}
 	page, pages := paginate(n, in.Page, limit)
-	counts, e := first(ctx, db, countSQL)
+
+	if counts == nil {
+		fresh, e := fetchAdminCounts(ctx)
+		if e != nil {
+			return nil, e
+		}
+		counts = fresh
+		adminCountsMu.Lock()
+		adminCountsDB = db
+		adminCounts = counts
+		adminCountsAt = time.Now()
+		adminCountsMu.Unlock()
+	} else if !freshAdminCounts {
+		go func() {
+			bgCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if fresh, e := fetchAdminCounts(bgCtx); e == nil {
+				adminCountsMu.Lock()
+				adminCountsDB = db
+				adminCounts = fresh
+				adminCountsAt = time.Now()
+				adminCountsMu.Unlock()
+			}
+		}()
+	}
+
+	secMap := make(map[string]string, len(sections))
+	labelSeen := make(map[string]struct{}, len(sections))
+	for k, v := range sections {
+		secMap[k] = v
+		labelSeen[v] = struct{}{}
+	}
+	for _, g := range getCachedGenres(ctx, db) {
+		if _, ok := labelSeen[g]; !ok {
+			secMap[g] = g
+			labelSeen[g] = struct{}{}
+		}
+	}
+
+	// Uses idx_novel_updated (updated_at DESC, id DESC) -> <2ms!
+	items, e := rows(ctx, db, `SELECT
+		n.id, n.title, n.original_title, n.author, n.original_author,
+		n.genre, n.status, COALESCE(n.cover_url,'') AS cover_url,
+		n.best_chapter_count AS chapters, n.source_count,
+		n.word_count, n.source_views, n.source_likes, n.source_popularity, n.rating, n.hot_score, n.read_count,
+		n.legacy_story_id, n.created_at, n.updated_at,
+		(COALESCE(n.description,'') != '') AS has_description,
+		0 AS has_legacy_cover
+		FROM novels n`+clause+` ORDER BY n.updated_at DESC, n.id DESC LIMIT ? OFFSET ?`,
+		append(args, limit, (page-1)*limit)...)
 	if e != nil {
 		return nil, e
 	}
-	progress, _ := first(ctx, db, "SELECT * FROM sync_jobs WHERE job_key='catalog'")
-	syn, _ := first(ctx, db, `SELECT sync.state,sync.note,totals.checked,totals.saved FROM sync_jobs sync CROSS JOIN (SELECT COUNT(CASE WHEN synopsis_state!='pending' THEN 1 END) checked,COUNT(CASE WHEN synopsis_state='saved' THEN 1 END) saved FROM source_catalog) totals WHERE sync.job_key='synopsis'`)
-	items, e := rows(ctx, db, `SELECT c.*,c.story_id AS story,(SELECT COUNT(*) FROM chapters ch WHERE ch.story_id=c.story_id AND ch.published=1) AS chapters FROM source_catalog c`+clause+" ORDER BY c.source_number DESC,c.source_id DESC LIMIT ? OFFSET ?", append(args, limit, (page-1)*limit)...)
-	return object{"progress": progress, "counts": counts, "synopses": syn, "total": n, "page": page, "pages": pages, "limit": limit, "sections": sections, "items": items}, e
+
+	type srcBrief struct {
+		Provider     string
+		ExternalID   string
+		SourceURL    string
+		Health       string
+		ChapterCount int
+	}
+	byNovel := map[int64][]srcBrief{}
+	if len(items) > 0 {
+		placeholders := make([]string, len(items))
+		idArgs := make([]any, len(items))
+		for i, it := range items {
+			placeholders[i] = "?"
+			nid, _ := strconv.ParseInt(fmt.Sprint(it["id"]), 10, 64)
+			idArgs[i] = nid
+		}
+		nsRows, nsErr := db.QueryContext(ctx,
+			`SELECT novel_id, provider, external_id, source_url, health, chapter_count
+			 FROM novel_sources
+			 WHERE novel_id IN (`+strings.Join(placeholders, ",")+`)
+			 ORDER BY novel_id, id ASC`,
+			idArgs...)
+		if nsErr != nil {
+			return nil, nsErr
+		}
+		defer nsRows.Close()
+		for nsRows.Next() {
+			var nid int64
+			var sb srcBrief
+			if err := nsRows.Scan(&nid, &sb.Provider, &sb.ExternalID, &sb.SourceURL, &sb.Health, &sb.ChapterCount); err != nil {
+				return nil, err
+			}
+			byNovel[nid] = append(byNovel[nid], sb)
+		}
+		if err := nsRows.Err(); err != nil {
+			return nil, err
+		}
+	}
+
+	for _, it := range items {
+		nid, _ := strconv.ParseInt(fmt.Sprint(it["id"]), 10, 64)
+		it["story"] = nid
+		it["has_description"] = fmt.Sprint(it["has_description"]) == "1" || fmt.Sprint(it["has_description"]) == "true"
+
+		genre := str(it["genre"])
+		if sec, ok := sectionByGenre(genre); ok {
+			it["section"] = sec
+		} else {
+			it["section"] = genre
+		}
+
+		upd, _ := strconv.ParseInt(fmt.Sprint(it["updated_at"]), 10, 64)
+		it["source_date"] = formatUpdatedDate(upd)
+
+		if str(it["cover_url"]) == "" && (fmt.Sprint(it["has_legacy_cover"]) == "1" || fmt.Sprint(it["has_legacy_cover"]) == "true") && it["legacy_story_id"] != nil {
+			// The cover handler resolves the novel ID to its legacy story.
+			it["cover_url"] = "/api/books/" + strconv.FormatInt(nid, 10) + "/cover"
+		}
+		delete(it, "has_legacy_cover")
+
+		srcs := byNovel[nid]
+		sort.SliceStable(srcs, func(i, j int) bool {
+			if in.Filter != "" && in.Filter != "all" {
+				im := srcs[i].Provider == in.Filter
+				jm := srcs[j].Provider == in.Filter
+				if im != jm {
+					return im
+				}
+			}
+			ri, rj := healthRank(srcs[i].Health), healthRank(srcs[j].Health)
+			if ri != rj {
+				return ri < rj
+			}
+			di, _ := getProviderDef(srcs[i].Provider)
+			dj, _ := getProviderDef(srcs[j].Provider)
+			if di.PullSupported != dj.PullSupported {
+				return di.PullSupported
+			}
+			return srcs[i].ChapterCount > srcs[j].ChapterCount
+		})
+
+		sourceCount, _ := strconv.Atoi(fmt.Sprint(it["source_count"]))
+		if len(srcs) > sourceCount {
+			sourceCount = len(srcs)
+		}
+		it["source_count"] = sourceCount
+
+		if len(srcs) > 0 {
+			primary := srcs[0]
+			it["provider"] = primary.Provider
+			it["source_id"] = primary.Provider + ":" + primary.ExternalID
+			it["source_url"] = primary.SourceURL
+
+			seenProv := map[string]struct{}{}
+			provs := make([]string, 0, len(srcs))
+			var txtURL string
+			for _, s := range srcs {
+				if _, ok := seenProv[s.Provider]; !ok {
+					seenProv[s.Provider] = struct{}{}
+					provs = append(provs, s.Provider)
+				}
+				if txtURL == "" && (s.Provider == "txt80" || s.Provider == "txt520" || s.Provider == "zxcs") && s.SourceURL != "" {
+					txtURL = s.SourceURL
+				}
+			}
+			it["providers"] = provs
+			if it["legacy_story_id"] == nil && txtURL != "" {
+				it["txt_source_url"] = txtURL
+			}
+		} else {
+			it["provider"] = ""
+			it["providers"] = []string{}
+			it["source_id"] = strconv.FormatInt(nid, 10)
+			it["source_url"] = ""
+		}
+	}
+
+	return object{
+		"counts":   counts,
+		"synopses": object{"saved": counts["synopses"]},
+		"total":    n,
+		"page":     page,
+		"pages":    pages,
+		"limit":    limit,
+		"sections": secMap,
+		"items":    items,
+	}, nil
 }

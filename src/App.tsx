@@ -43,6 +43,28 @@ const Studio = lazy(() =>
     default: m.Studio,
   })),
 );
+const About = lazy(() => import("./components/About"));
+const LocalTranslation = lazy(() => import("./components/LocalTranslation"));
+const CopyrightView = lazy(() =>
+  import("./components/CopyrightView/CopyrightView").then((m) => ({
+    default: m.CopyrightView,
+  })),
+);
+const ModerationView = lazy(() =>
+  import("./components/ModerationView/ModerationView").then((m) => ({
+    default: m.ModerationView,
+  })),
+);
+const DonateView = lazy(() =>
+  import("./components/DonateView/DonateView").then((m) => ({
+    default: m.DonateView,
+  })),
+);
+const FeedbackView = lazy(() =>
+  import("./components/FeedbackView/FeedbackView").then((m) => ({
+    default: m.FeedbackView,
+  })),
+);
 
 export type PageProps = {
   attributes?: Record<string, string>;
@@ -64,6 +86,14 @@ export function App() {
     if (path === "/bang-xep-hang") return <LeaderboardView />;
     if (path === "/tim-kiem") return <SearchView />;
     if (path === "/tu-truyen") return <ShelfView />;
+    if (path === "/dich-cuc-bo") return <LocalTranslation />;
+    if (path === "/ve-thong-tha") return <About />;
+    if (path === "/lien-he" || path === "/ban-quyen") {
+      return <CopyrightView key={path} contact={path === "/lien-he"} />;
+    }
+    if (path === "/kiem-duyet") return <ModerationView />;
+    if (path === "/donate") return <DonateView />;
+    if (path === "/gop-y") return <FeedbackView />;
     if (path === "/dang-nhap") return <Auth active="login" />;
     if (path === "/dang-ky") return <Auth active="register" />;
     if (path === "/tai-khoan") return <Auth active="account" />;

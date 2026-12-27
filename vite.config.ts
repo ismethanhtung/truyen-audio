@@ -1,9 +1,50 @@
 import react from "@vitejs/plugin-react";
+import fs from "node:fs";
 import path from "node:path";
-import { defineConfig } from "vite";
+import zlib from "node:zlib";
+import { defineConfig, type Plugin } from "vite";
+
+function localDictDevPlugin(): Plugin {
+  const gzCache = new Map<string, Buffer>();
+  const dictMap: Record<string, { file: string; mime: string }> = {
+    "/api/dict/bundle": { file: "bundle.tsv", mime: "text/tab-separated-values; charset=utf-8" },
+    "/api/dict/hanviet": { file: "HanViet.txt", mime: "text/plain; charset=utf-8" },
+    "/api/dict/blacklist": { file: "Blacklist.txt", mime: "text/plain; charset=utf-8" },
+  };
+  return {
+    name: "local-dict-dev-plugin",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const pathname = (req.url || "").split("?")[0];
+        const entry = dictMap[pathname];
+        if (entry) {
+          const full = path.resolve(__dirname, "dict", entry.file);
+          if (!fs.existsSync(full)) return next();
+          let gz = gzCache.get(entry.file);
+          if (!gz) {
+            gz = zlib.gzipSync(fs.readFileSync(full), { level: 1 });
+            gzCache.set(entry.file, gz);
+          }
+          res.setHeader("Content-Type", entry.mime);
+          res.setHeader("Content-Encoding", "gzip");
+          res.setHeader("Content-Length", String(gz.length));
+          res.setHeader("Cache-Control", "public, max-age=86400");
+          res.end(gz);
+          return;
+        }
+        if (pathname === "/api/dict/overrides") {
+          res.setHeader("Content-Type", "application/json");
+          res.end(JSON.stringify({ storyId: 0, global: {}, story: {} }));
+          return;
+        }
+        next();
+      });
+    },
+  };
+}
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), localDictDevPlugin()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "src"),

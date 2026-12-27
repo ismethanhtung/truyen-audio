@@ -1,0 +1,212 @@
+.tt-um {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.tt-um-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.tt-um-trigger:hover,
+.tt-um-trigger.is-open {
+  color: #bf2c24;
+  background: rgba(191, 44, 36, 0.06);
+}
+
+.tt-um-trigger svg {
+  transition: transform 0.15s ease;
+}
+
+.tt-um-trigger.is-open svg {
+  transform: rotate(180deg);
+}
+
+.tt-um-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 236px;
+  background: #fff;
+  border: 1px solid #e5e0d6;
+  border-radius: 6px;
+  box-shadow: 0 12px 28px rgba(24, 18, 12, 0.12);
+  z-index: 60;
+  overflow: hidden;
+  text-align: left;
+}
+
+.tt-um-head {
+  padding: 12px 14px;
+  background: #faf8f4;
+  border-bottom: 1px solid #eee9df;
+}
+
+.tt-um-handle {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: #221c16;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tt-um-email {
+  display: block;
+  font-size: 11.5px;
+  color: #7c746a;
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tt-um-guest span {
+  display: block;
+  font-size: 12px;
+  color: #7c746a;
+  margin-bottom: 8px;
+}
+
+.tt-um-guest-links {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.tt-um-primary,
+.tt-um-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 8px;
+  border-radius: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.tt-um-primary {
+  background: #bf2c24;
+  color: #fff !important;
+}
+
+.tt-um-primary:hover {
+  background: #a3231c;
+}
+
+.tt-um-secondary {
+  border: 1px solid #d9d3c7;
+  color: #3a342e !important;
+  background: #fff;
+}
+
+.tt-um-secondary:hover {
+  border-color: #bf2c24;
+  color: #bf2c24 !important;
+}
+
+.tt-um-list {
+  padding: 6px 0;
+}
+
+.tt-um-list a,
+.tt-um-item {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: #2e2924;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  text-decoration: none;
+  font-family: inherit;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.tt-um-list a:hover,
+.tt-um-item:hover {
+  background: #f7f4ee;
+  color: #bf2c24;
+}
+
+.tt-um-foot {
+  border-top: 1px solid #eee9df;
+  padding: 6px 0;
+}
+
+.tt-um-item.is-danger {
+  color: #b91c1c;
+}
+
+.tt-um-item.is-danger:hover {
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.tt-um-confirm {
+  padding: 8px 14px 10px;
+  background: #fef2f2;
+  border-top: 1px solid #fecaca;
+}
+
+.tt-um-confirm p {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #7f1d1d;
+}
+
+.tt-um-err {
+  font-size: 11.5px;
+  color: #b91c1c;
+  margin-bottom: 6px;
+}
+
+.tt-um-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.tt-um-cancel,
+.tt-um-del-go {
+  padding: 5px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.tt-um-cancel {
+  background: #fff;
+  border-color: #d6d3cd;
+  color: #374151;
+}
+
+.tt-um-del-go {
+  background: #dc2626;
+  color: #fff;
+}
+
+.tt-um-del-go:disabled,
+.tt-um-cancel:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

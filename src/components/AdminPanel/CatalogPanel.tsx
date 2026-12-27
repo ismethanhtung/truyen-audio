@@ -1,20 +1,37 @@
-import { useEffect, useState } from "react";
-import { request, type Job, errorMessage, labels } from "./client";
+import { Fragment, useEffect, useState } from "react";
+import { request, type Job, errorMessage } from "./client";
 import { format } from "../../lib/api";
 
 type Row = {
+  id: number;
   source_id: string;
+  provider?: string;
+  providers?: string[];
+  source_count?: number;
   title: string;
   author: string;
   original_title: string;
+  original_author?: string;
+  genre?: string;
   section: string;
   status: string;
   cover_url: string;
   source_url: string;
-  file_size: string;
   source_date: string;
+  updated_at?: number;
   story?: number;
+  legacy_story_id?: number | null;
+  txt_source_url?: string;
   chapters?: number;
+  word_count?: number;
+  source_views?: number;
+  source_likes?: number;
+  source_popularity?: number;
+  rating?: number;
+  hot_score?: number;
+  read_count?: number;
+  created_at?: number;
+  has_description?: boolean;
 };
 
 type Result = {
@@ -23,9 +40,36 @@ type Result = {
   pages: number;
   total: number;
   sections: Record<string, string>;
-  progress?: { next_page: number; source_pages: number; state: string };
-  counts: { n: number; covers: number; txt_mb: number };
+  counts?: {
+    n: number;
+    covers: number;
+    sources?: number;
+    ready?: number;
+    synopses?: number;
+  };
   synopses?: { saved: number };
+};
+
+function formatCount(value?: number) {
+  return value == null ? "—" : format(value);
+}
+
+const providerLabels: Record<string, string> = {
+  ptwxz: "PTWXZ",
+  qimao: "Qimao",
+  tadu: "Tadu",
+  shuhaige: "Shuhaige",
+  uukanshu: "UUkanshu",
+  twkan: "TWKan",
+  xbanxia: "XBanxia",
+  trxs: "TRXS",
+  quanben: "Quanben",
+  czbooks: "CZBooks",
+  jjwxc: "JJWXC",
+  zongheng: "Zongheng",
+  txt80: "TXT80",
+  txt520: "TXT520",
+  zxcs: "ZXCS",
 };
 
 export function CatalogPanel({
@@ -49,20 +93,24 @@ export function CatalogPanel({
   const [notice, setNotice] = useState("");
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [expandedId, setExpandedId] = useState<number | null>(null);
   const [updatingAll, setUpdatingAll] = useState(false);
   const [selected, setSelected] = useState<Record<string, string>>({});
 
-  const pendingOnPage = (result?.items || []).filter((b) => !b.story);
+  const pendingOnPage = (result?.items || []).filter((b) => Boolean(b.txt_source_url));
   const selectedUrls = Object.values(selected);
+  const showCheckCol = pendingOnPage.length > 0 || selectedUrls.length > 0;
   const allPageSelected =
     pendingOnPage.length > 0 &&
     pendingOnPage.every((b) => Boolean(selected[b.source_id]));
 
   function toggleOne(b: Row) {
+    if (!b.txt_source_url) return;
+    const url = b.txt_source_url;
     setSelected((prev) => {
       const next = { ...prev };
       if (next[b.source_id]) delete next[b.source_id];
-      else next[b.source_id] = b.source_url;
+      else next[b.source_id] = url;
       return next;
     });
   }
@@ -73,7 +121,9 @@ export function CatalogPanel({
       if (allPageSelected) {
         for (const b of pendingOnPage) delete next[b.source_id];
       } else {
-        for (const b of pendingOnPage) next[b.source_id] = b.source_url;
+        for (const b of pendingOnPage) {
+          if (b.txt_source_url) next[b.source_id] = b.txt_source_url;
+        }
       }
       return next;
     });
@@ -112,12 +162,13 @@ export function CatalogPanel({
   }, [page, limit, query, provider, section, status, reload, job?.imported]);
 
   async function handleUpdate(b: Row) {
-    if (!b.story) return;
-    setUpdatingId(b.story);
+    const targetId = b.story || b.id;
+    if (!targetId) return;
+    setUpdatingId(targetId);
     report("");
     setNotice("");
     try {
-      const res = await request<{ message: string }>("update", { id: b.story });
+      const res = await request<{ message: string }>("update", { id: targetId });
       setNotice(`${b.title}: ${res.message}`);
       refresh((n) => n + 1);
       onChanged?.();
@@ -145,18 +196,19 @@ export function CatalogPanel({
   }
 
   async function handleDelete(b: Row) {
-    if (!b.story) return;
+    const targetId = b.story || b.id;
+    if (!targetId) return;
     if (
       !confirm(
-        `Xóa sạch truyện "${b.title}" (bao gồm toàn bộ chương, ảnh bìa và tệp đính kèm)? Kho nguồn vẫn giữ metadata để nhập lại sau.`,
+        `Xóa truyện "${b.title}" khỏi kho đa nguồn (bao gồm liên kết nguồn và chương đã lưu nếu có)?`,
       )
     ) {
       return;
     }
-    setDeletingId(b.story);
+    setDeletingId(targetId);
     report("");
     try {
-      await request("delete", { id: b.story });
+      await request("delete", { id: targetId });
       refresh((n) => n + 1);
       onChanged?.();
     } catch (e) {
@@ -167,7 +219,8 @@ export function CatalogPanel({
   }
 
   const counts = result?.counts;
-  const progress = result?.progress;
+  const legacyBackend = result !== undefined && counts?.sources == null;
+  const synopses = counts?.synopses ?? result?.synopses?.saved;
   const latestFail = job?.items?.find((x) => x.outcome === "failed");
   const latestSaved = job?.items?.find(
     (x) => x.outcome === "saved" || x.outcome === "review",
@@ -196,11 +249,11 @@ export function CatalogPanel({
     <div id="catalog2" className="ht-page">
       <div className="ht-page-head">
         <div>
-          <span className="ht-kicker">QUẢN LÝ TRUYỆN / TXT80</span>
+          <span className="ht-kicker">QUẢN LÝ TRUYỆN / ĐA NGUỒN</span>
           <h1>Kho nguồn truyện</h1>
           <p>
-            Nhấp tên tiếng Việt để mở truyện · Nhấp chữ Hán để mở nguồn TXT80 ·
-            Nhấp tác giả để lọc nhanh.
+            Nhấp tên tiếng Việt để mở truyện · Nhấp chữ Hán để mở trang nguồn
+            gốc · Nhấp tác giả để lọc nhanh.
           </p>
         </div>
         <div className="c2-head-actions">
@@ -222,34 +275,40 @@ export function CatalogPanel({
         </div>
       </div>
 
+      {legacyBackend && (
+        <div className="ht-alert is-error" role="alert">
+          <span>
+            Backend Go tại <code>API_TARGET</code> đang chạy phiên bản cũ, chưa
+            trả về <code>counts.sources</code>. Hãy chạy <code>npm run deploy</code>{" "}
+            để cập nhật backend Go, sau đó nhấn “Làm mới” để xem thống kê đa nguồn.
+          </span>
+        </div>
+      )}
+
       <div className="c2-summary" aria-label="Thống kê kho">
         <div>
-          <span>Metadata đã lưu</span>
-          <strong id="c2Count">{format(counts?.n || 0)}</strong>
+          <span>Tổng đầu truyện</span>
+          <strong id="c2Count">{formatCount(counts?.n)}</strong>
         </div>
         <div>
-          <span>Có URL bìa</span>
-          <strong id="c2Covers">{format(counts?.covers || 0)}</strong>
+          <span>Có ảnh bìa</span>
+          <strong id="c2Covers">{formatCount(counts?.covers)}</strong>
         </div>
         <div>
-          <span>Tiến độ trang</span>
-          <strong id="c2Progress">
-            {(progress?.next_page || 1) - 1 + " / " + (progress?.source_pages || 0)}
-          </strong>
+          <span>Liên kết nguồn</span>
+          <strong id="c2Sources">{formatCount(counts?.sources)}</strong>
         </div>
         <div>
-          <span>Trạng thái</span>
-          <strong id="c2State">{labels[progress?.state || "ready"]}</strong>
+          <span>Sẵn sàng đọc</span>
+          <strong id="c2Ready">{formatCount(counts?.ready)}</strong>
         </div>
         <div>
-          <span>Tổng dung lượng TXT</span>
-          <strong id="c2Size">
-            {format(Math.round(counts?.txt_mb || 0)) + " MB"}
-          </strong>
+          <span>Có giới thiệu</span>
+          <strong id="c2Synopses">{formatCount(synopses)}</strong>
         </div>
       </div>
 
-      <section className="ht-card c2-panel" aria-label="Bảng danh mục trên EC2">
+      <section className="ht-card c2-panel" aria-label="Bảng danh mục đa nguồn">
         <div className="c2-controls">
           <input
             type="search"
@@ -260,7 +319,7 @@ export function CatalogPanel({
               search(e.target.value);
             }}
             aria-label="Tìm toàn bộ kho"
-            placeholder="Tìm tên, tác giả, chữ Hán hoặc mã TXT…"
+            placeholder="Tìm tên, tác giả, chữ Hán hoặc mã nguồn…"
           />
           {query && (
             <button
@@ -288,6 +347,16 @@ export function CatalogPanel({
             <option value="zxcs">ZXCS</option>
             <option value="tadu">Tadu</option>
             <option value="ptwxz">PTWXZ</option>
+            <option value="qimao">Qimao</option>
+            <option value="shuhaige">Shuhaige</option>
+            <option value="uukanshu">UUkanshu.cc</option>
+            <option value="twkan">TWKan</option>
+            <option value="xbanxia">XBanxia</option>
+            <option value="trxs">TRXS</option>
+            <option value="quanben">Quanben.io</option>
+            <option value="czbooks">CZBooks</option>
+            <option value="jjwxc">JJWXC</option>
+            <option value="zongheng">Zongheng</option>
           </select>
           <select
             id="c2Section"
@@ -298,13 +367,17 @@ export function CatalogPanel({
             }}
             aria-label="Thể loại"
           >
-            {Object.entries(
-              result?.sections || { all: "Tất cả thể loại" },
-            ).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
+            <option value="all">
+              {result?.sections?.all || "Tất cả thể loại"}
+            </option>
+            {Object.entries(result?.sections || {})
+              .filter(([k]) => k !== "all")
+              .sort((a, b) => a[1].localeCompare(b[1], "vi"))
+              .map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
           </select>
           <select
             id="c2Status"
@@ -349,11 +422,11 @@ export function CatalogPanel({
         <div className="c2-status-bar">
           <p id="c2Message" className="c2-message" role="status">
             {result
-              ? format(result.total) +
+              ? formatCount(result.total) +
                 " truyện · " +
-                format(result.synopses?.saved || 0) +
+                formatCount(synopses) +
                 " giới thiệu"
-              : "Đang đọc danh mục…"}
+              : error ? "Không tải được danh mục." : "Đang đọc danh mục…"}
           </p>
           {alertText && (
             <div
@@ -385,49 +458,67 @@ export function CatalogPanel({
           <table className="c2-table">
             <thead>
               <tr>
-                <th scope="col" className="col-check">
-                  <input
-                    type="checkbox"
-                    checked={allPageSelected}
-                    disabled={pendingOnPage.length === 0}
-                    onChange={toggleAllPage}
-                    aria-label="Chọn tất cả truyện chưa nhập trên trang"
-                  />
-                </th>
+                {showCheckCol && (
+                  <th scope="col" className="col-check">
+                    <input
+                      type="checkbox"
+                      checked={allPageSelected}
+                      disabled={pendingOnPage.length === 0}
+                      onChange={toggleAllPage}
+                      aria-label="Chọn tất cả truyện TXT chưa nhập trên trang"
+                    />
+                  </th>
+                )}
                 <th scope="col" className="col-thumb">Bìa</th>
                 <th scope="col" className="col-title">Tên truyện (Việt / Hán)</th>
                 <th scope="col" className="col-author">Tác giả</th>
                 <th scope="col" className="col-section">Thể loại</th>
                 <th scope="col" className="col-status">Tình trạng</th>
-                <th scope="col" className="col-size">Dung lượng</th>
-                <th scope="col" className="col-date">Ngày</th>
+                <th scope="col" className="col-source">Nguồn</th>
+                <th scope="col" className="col-date">Cập nhật</th>
                 <th scope="col" className="col-action">Thao tác</th>
               </tr>
             </thead>
             <tbody id="c2Rows">
-              {result?.items.map((b) => {
-                const sourceHref = /^https:\/\/(www\.)?txt80\.cc\//.test(
-                  b.source_url,
-                )
+              {result?.items?.map((b) => {
+                const novelId = b.story || b.id;
+                const sourceHref = /^https?:\/\//.test(b.source_url || "")
                   ? b.source_url
                   : undefined;
-                const localHref = b.story
-                  ? "/truyen/" + b.story
-                  : "/truyen/" + b.source_id;
+                const localHref = "/truyen/" + novelId;
+                const genreLabel =
+                  b.genre || result.sections?.[b.section] || b.section || "Khác";
+                const primaryProv = b.provider || "";
+                const provLabel =
+                  providerLabels[primaryProv] || primaryProv || "Nội bộ";
+                const srcCount = b.source_count || b.providers?.length || 0;
+                const provTitle =
+                  b.providers && b.providers.length > 0
+                    ? b.providers
+                        .map((p) => providerLabels[p] || p)
+                        .join(", ")
+                    : provLabel;
+                const hasCover = /^(https:\/\/|\/api\/books\/\d+\/cover$)/.test(
+                  b.cover_url || "",
+                );
+                const isExpanded = expandedId === novelId;
                 return (
-                  <tr key={b.source_id}>
-                    <td className="col-check">
-                      {!b.story && (
-                        <input
-                          type="checkbox"
-                          checked={Boolean(selected[b.source_id])}
-                          onChange={() => toggleOne(b)}
-                          aria-label={"Chọn " + b.title}
-                        />
-                      )}
-                    </td>
+                  <Fragment key={b.id || b.source_id}>
+                  <tr>
+                    {showCheckCol && (
+                      <td className="col-check">
+                        {b.txt_source_url && (
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selected[b.source_id])}
+                            onChange={() => toggleOne(b)}
+                            aria-label={"Chọn " + b.title}
+                          />
+                        )}
+                      </td>
+                    )}
                     <td className="c2-thumb">
-                      {/^https:\/\/(img\.txt80\.cc|www\.txt80\.cc|img-tailor\.11222\.cn|www\.zxcs\.click|media3\.tadu\.com)\//.test(b.cover_url) ? (
+                      {hasCover ? (
                         <img
                           src={b.cover_url}
                           loading="lazy"
@@ -449,17 +540,22 @@ export function CatalogPanel({
                         >
                           {b.title}
                         </a>
-                        {b.original_title && (
-                          <a
-                            className="c2-title-zh"
-                            href={sourceHref}
-                            target="_blank"
-                            rel="noreferrer"
-                            title={"Mở nguồn gốc: " + b.original_title}
-                          >
-                            {b.original_title}
-                          </a>
-                        )}
+                        {b.original_title &&
+                          (sourceHref ? (
+                            <a
+                              className="c2-title-zh"
+                              href={sourceHref}
+                              target="_blank"
+                              rel="noreferrer"
+                              title={"Mở nguồn gốc: " + b.original_title}
+                            >
+                              {b.original_title}
+                            </a>
+                          ) : (
+                            <span className="c2-title-zh">
+                              {b.original_title}
+                            </span>
+                          ))}
                       </div>
                     </td>
                     <td className="c2-author">
@@ -475,67 +571,98 @@ export function CatalogPanel({
                         {b.author}
                       </button>
                     </td>
-                    <td className="c2-cell-nowrap" title={result.sections[b.section]}>
-                      {result.sections[b.section]}
+                    <td className="c2-cell-nowrap" title={genreLabel}>
+                      {genreLabel}
                     </td>
                     <td className="c2-cell-nowrap">
                       <span className="ht-badge" title={b.status}>
                         {b.status}
                       </span>
                     </td>
-                    <td className="c2-cell-nowrap ht-num">{b.file_size}</td>
-                    <td className="c2-cell-nowrap ht-muted">{b.source_date}</td>
-                    <td className="c2-actions-cell">
-                      {b.story ? (
-                        <div className="c2-row-btns">
-                          <a
-                            className="ht-link-pill"
-                            href={"/truyen/" + b.story}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="Mở trang truyện"
-                          >
-                            {b.chapters ? format(b.chapters) + " ch." : "Đã lưu"}
-                          </a>
-                          <button
-                            type="button"
-                            className="ht-icon-btn"
-                            disabled={updatingId === b.story}
-                            title="Cập nhật chương mới / sửa lỗi (chỉ ghi gói R2 thay đổi)"
-                            onClick={() => void handleUpdate(b)}
-                          >
-                            {updatingId === b.story ? "…" : "↻"}
-                          </button>
-                          <button
-                            type="button"
-                            className="ht-icon-btn is-danger"
-                            disabled={deletingId === b.story}
-                            title="Xóa sạch truyện (giữ lại metadata trên kho nguồn)"
-                            onClick={() => void handleDelete(b)}
-                          >
-                            {deletingId === b.story ? "…" : "✕"}
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="primary"
-                          disabled={job?.busy}
-                          onClick={() => {
-                            void command("start", {
-                              links: b.source_url,
-                              rights: true,
-                              priority: true,
-                            });
-                          }}
+                    <td className="c2-cell-nowrap" title={provTitle}>
+                      <span className="ht-badge">{provLabel}</span>
+                      {srcCount > 1 && (
+                        <span
+                          className="ht-muted"
+                          style={{ marginLeft: 4, fontSize: 11 }}
                         >
-                          {job?.busy && job.title === b.source_id
-                            ? "Đang nhập…"
-                            : "Nhập"}
-                        </button>
+                          +{srcCount - 1}
+                        </span>
                       )}
                     </td>
+                    <td className="c2-cell-nowrap ht-muted">{b.source_date}</td>
+                    <td className="c2-actions-cell">
+                      <div className="c2-row-btns">
+                        <a
+                          className="ht-link-pill"
+                          href={localHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Mở trang truyện"
+                        >
+                          {b.chapters ? format(b.chapters) + " ch." : "Mở đọc"}
+                        </a>
+                        <button
+                          type="button"
+                          className="ht-icon-btn"
+                          title="Xem thêm thông tin (số chữ, lượt xem, lượt thích, điểm hot…)"
+                          onClick={() =>
+                            setExpandedId(isExpanded ? null : novelId)
+                          }
+                          style={
+                            isExpanded
+                              ? { background: "#eef2ff", borderColor: "#93c5fd", color: "#1d4ed8", fontWeight: 700 }
+                              : { fontWeight: 700, fontFamily: "Georgia, serif" }
+                          }
+                        >
+                          i
+                        </button>
+                        <button
+                          type="button"
+                          className="ht-icon-btn"
+                          disabled={updatingId === novelId}
+                          title="Làm mới mục lục / cập nhật chương mới"
+                          onClick={() => void handleUpdate(b)}
+                        >
+                          {updatingId === novelId ? "…" : "↻"}
+                        </button>
+                        <button
+                          type="button"
+                          className="ht-icon-btn is-danger"
+                          disabled={deletingId === novelId}
+                          title="Xóa truyện khỏi kho đa nguồn"
+                          onClick={() => void handleDelete(b)}
+                        >
+                          {deletingId === novelId ? "…" : "✕"}
+                        </button>
+                      </div>
+                    </td>
                   </tr>
+                  {isExpanded && (
+                    <tr style={{ background: "#f8fafc" }}>
+                      <td
+                        colSpan={showCheckCol ? 9 : 8}
+                        style={{ padding: "10px 14px", fontSize: 12.5, borderBottom: "1px solid #e2e8f0" }}
+                      >
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px 20px", alignItems: "center" }}>
+                          <span><strong>ID:</strong> #{novelId}</span>
+                          <span><strong>Số chương:</strong> {format(Number(b.chapters || 0))}</span>
+                          <span><strong>Số chữ:</strong> {Number(b.word_count || 0) > 0 ? format(Number(b.word_count)) : "—"}</span>
+                          <span><strong>Lượt xem (nguồn):</strong> {Number(b.source_views || 0) > 0 ? format(Number(b.source_views)) : "—"}</span>
+                          <span><strong>Lượt thích (nguồn):</strong> {Number(b.source_likes || 0) > 0 ? format(Number(b.source_likes)) : "—"}</span>
+                          <span><strong>Nhân khí (nguồn):</strong> {Number(b.source_popularity || 0) > 0 ? format(Number(b.source_popularity)) : "—"}</span>
+                          <span><strong>Điểm đánh giá:</strong> {Number(b.rating || 0) > 0 ? Number(b.rating).toFixed(1) : "—"}</span>
+                          <span><strong>Điểm hot:</strong> {Number(b.hot_score || 0) > 0 ? format(Number(b.hot_score)) : "—"}</span>
+                          <span><strong>Lượt đọc web:</strong> {format(Number(b.read_count || 0))}</span>
+                          {b.original_author && (
+                            <span><strong>Tác giả gốc:</strong> {b.original_author}</span>
+                          )}
+                          <span><strong>Tất cả nguồn ({srcCount}):</strong> {provTitle || "—"}</span>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>

@@ -26,6 +26,48 @@ export type Chapter = {
   note?: string;
   tokens?: [string, string][][];
 };
+export type BlockedStats = {
+  total: number;
+  sovereignty: number;
+  adult: number;
+  category: number;
+  rights: number;
+};
+export type SystemPolicy = {
+  allowServerStream: boolean;
+  zeroStorage: boolean;
+  r2ChapterCache: boolean;
+  clientTranslationOnly: boolean;
+  audioEnabled: boolean;
+  textOnlyCatalog: boolean;
+  coverImagesEnabled: boolean;
+  copiedSynopsisEnabled: boolean;
+  publicEmbedEnabled: boolean;
+  socialFeaturesEnabled: boolean;
+  commercialPaywall: boolean;
+  safetyFirewallEnabled: boolean;
+  takedownSlaHours: number;
+  contactEmail: string;
+  blockedStats?: BlockedStats;
+  legalFramework: string[];
+};
+export type TakedownPayload = {
+  novelId?: number;
+  targetUrl?: string;
+  title?: string;
+  claimantName: string;
+  claimantEmail: string;
+  organization?: string;
+  officialUrl?: string;
+  proofNote: string;
+};
+export type TakedownResponse = {
+  id: number;
+  status: string;
+  novelId?: number;
+  contactEmail: string;
+  message: string;
+};
 export type Book = {
   id: number | string;
   title: string;
@@ -34,6 +76,7 @@ export type Book = {
   genre?: string;
   status?: string;
   description?: string;
+  ephemeralDescription?: string;
   hasCover?: number;
   cover?: string;
   total: number;
@@ -57,6 +100,10 @@ export type Book = {
   pending?: boolean;
   canonicalId?: number;
   chapters?: Chapter[];
+  rightsBlocked?: boolean;
+  rightsHolder?: string;
+  officialUrl?: string;
+  streamAllowed?: boolean;
 };
 export type Position = {
   story: number;
@@ -103,10 +150,8 @@ export const genre = (b: Book) =>
     : Number(b.id) <= 4
       ? "Truyện ngắn"
       : "Chưa phân loại");
-export const cover = (b: Book) =>
-  (b.cover || b.hasCover) && /^\d+$/.test(String(b.id))
-    ? base + "/api/books/" + b.id + "/cover"
-    : b.cover || (b.id === 2 ? "/kiem.png" : "");
+// Text-only catalog compliance: never load external or stored book cover images.
+export const cover = (_b: Book) => "";
 export const isPrologue = (c: Pick<Chapter, "title">) =>
   /^(mở đầu|lời mở đầu|lời nói đầu|văn án|tiết tử|tự chương|tự|dẫn tử|序章|序言|序幕|序|楔子|引子|简介|前言)/iu.test(
     c.title.trim(),
@@ -138,6 +183,19 @@ export function api(
     body: JSON.stringify(data),
   });
 }
+function normalizeSession(s: Session): Session {
+  return {
+    ...s,
+    items: (s.items || []).map((it) => ({
+      ...it,
+      story: Number(it.story),
+      saved: Boolean(Number(it.saved)),
+      seq: it.seq != null ? Number(it.seq) : undefined,
+      paragraph: it.paragraph != null ? Number(it.paragraph) : undefined,
+      updated: it.updated != null ? Number(it.updated) : undefined,
+    })),
+  };
+}
 let session: Promise<Session> | undefined, checked: string | null;
 export function getSession({ refresh = false } = {}): Promise<Session> {
   if (!accountsAvailable) return Promise.resolve({ disabled: true, items: [] });
@@ -146,36 +204,47 @@ export function getSession({ refresh = false } = {}): Promise<Session> {
     checked = token;
     session = json<Session>("/api/me", {
       headers: token ? { Authorization: "Bearer " + token } : {},
-    }).catch((e) => {
-      session = undefined;
-      throw e;
-    });
+    })
+      .then(normalizeSession)
+      .catch((e) => {
+        session = undefined;
+        throw e;
+      });
   }
   return session;
 }
 export async function savePosition(item: Position, keepalive = false) {
+  const cleanItem: Position = {
+    ...item,
+    story: Number(item.story),
+    ...(item.seq != null ? { seq: Number(item.seq) } : {}),
+    ...(item.paragraph != null ? { paragraph: Number(item.paragraph) } : {}),
+    ...(item.seconds != null ? { seconds: Number(item.seconds) } : {}),
+  };
   const token = sessionToken();
   if (token) {
-    const response = await json<Session>("/api/shelf", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + token,
-      },
-      body: JSON.stringify(item),
-      keepalive,
-    });
+    const response = normalizeSession(
+      await json<Session>("/api/shelf", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: "Bearer " + token,
+        },
+        body: JSON.stringify(cleanItem),
+        keepalive,
+      }),
+    );
     session = Promise.resolve(response);
     return response.items;
   }
   const list = local<Position[]>("guestShelf", []);
   const next = [
     {
-      ...list.find((x) => x.story === item.story),
-      ...item,
+      ...list.find((x) => Number(x.story) === cleanItem.story),
+      ...cleanItem,
       updated: Date.now(),
     },
-    ...list.filter((x) => x.story !== item.story),
+    ...list.filter((x) => Number(x.story) !== cleanItem.story),
   ];
   localStorage.setItem("guestShelf", JSON.stringify(next));
   return next;
@@ -187,12 +256,35 @@ export function useData<T>(url: string) {
   useEffect(() => {
     if (!url) return;
     const controller = new AbortController();
-    json<T>(url, { signal: controller.signal })
-      .then((data) => set({ url, data }))
-      .catch((e) => {
-        if (!controller.signal.aborted) set({ url, error: e.message });
-      });
-    return () => controller.abort();
+    const isPublicCatalog =
+      url.endsWith("/api/books") ||
+      url.endsWith("/api/stats") ||
+      url.includes("/api/library");
+    let timer = 0;
+
+    const load = (attempt: number) => {
+      json<T>(url, {
+        signal: controller.signal,
+        cache: isPublicCatalog ? "default" : "no-store",
+      })
+        .then((data) => {
+          if (!controller.signal.aborted) set({ url, data });
+        })
+        .catch((e) => {
+          if (controller.signal.aborted) return;
+          if (attempt < 2) {
+            timer = window.setTimeout(() => load(attempt + 1), 1000 * (attempt + 1));
+          } else {
+            set({ url, error: e.message });
+          }
+        });
+    };
+
+    load(0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
   }, [url]);
   return value.url === url ? value : { url };
 }
@@ -216,6 +308,60 @@ export function embedNovelUrl(url: string) {
     body: JSON.stringify({ url: url.trim() }),
   });
 }
+export type ModerationItem = {
+  id: number;
+  provider: string;
+  original_title: string;
+  title: string;
+  author: string;
+  reason: string;
+  matched_rule: string;
+  created_at: number;
+};
+export type ModerationResponse = {
+  stats: {
+    total: number;
+    sovereignty: number;
+    adult: number;
+    category: number;
+    rights: number;
+  };
+  blacklistCount: number;
+  loggedTotal: number;
+  total: number;
+  page: number;
+  pages: number;
+  items: ModerationItem[];
+};
+export function fetchPolicy() {
+  return json<SystemPolicy>(base + "/api/policy");
+}
+export function fetchModerationLog(reason = "all", q = "", page = 1) {
+  const params = new URLSearchParams();
+  if (reason && reason !== "all") params.set("reason", reason);
+  if (q.trim()) params.set("q", q.trim());
+  if (page > 1) params.set("page", String(page));
+  const qs = params.toString();
+  return json<ModerationResponse>(base + "/api/moderation" + (qs ? "?" + qs : ""));
+}
+export function submitTakedown(payload: TakedownPayload) {
+  return json<TakedownResponse>(base + "/api/takedown", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
+export function deleteMyAccount() {
+  const token = sessionToken();
+  return json<{ deleted: boolean; message: string }>(base + "/api/me/delete", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: "Bearer " + token } : {}),
+    },
+    body: "{}",
+  });
+}
 export function useBooks() {
   return useData<Book[]>(demo ? "/stories.json" : base + "/api/books");
 }
@@ -223,7 +369,7 @@ export function usePositions() {
   const [items, set] = useState<Position[]>([]);
   const [ready, mark] = useState(false);
   const [error, report] = useState("");
-  const [signed, sign] = useState(false);
+  const [signed, sign] = useState(() => Boolean(sessionToken()));
   useEffect(() => {
     const refresh = () => {
       if (!sessionToken()) {

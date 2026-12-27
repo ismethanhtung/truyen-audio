@@ -1,51 +1,83 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   usePositions,
   useBooks,
   savePosition,
-  cover,
+  base,
+  demo,
+  useData,
+  type Position,
+  type Book,
   format,
 } from "../../lib/api";
 import { Topbar } from "../Topbar/Topbar";
 import { Footer } from "../Footer/Footer";
+import { BookCover } from "../BookCover/BookCover";
+import { useI18n } from "../../lib/i18n";
 import type { PageProps } from "../../App";
 import "./shelf.css";
 export function ShelfView({ active }: PageProps) {
+  const { t } = useI18n();
   const { items, set, ready, error, signed } = usePositions();
   const { data: books = [], error: bookError } = useBooks();
-  const [recent, toggle] = useState(false),
-    [message, report] = useState("");
-  const saved = items.filter((x) => x.saved),
-    history = items.filter((x) => x.seq);
+  const [selectedRecent, toggle] = useState<boolean | null>(() =>
+    typeof window !== "undefined" && window.location.hash === "#da-doc"
+      ? true
+      : null,
+  );
+  const [message, report] = useState("");
+
+  useEffect(() => {
+    const syncHash = () => {
+      if (window.location.hash === "#da-doc") toggle(true);
+      else if (window.location.hash === "" || window.location.hash === "#danh-dau") toggle(false);
+    };
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
+
+  const saved = items.filter((x) => Boolean(Number(x.saved))),
+    history = items.filter((x) => Boolean(Number(x.seq)));
+  const recent = selectedRecent ?? (saved.length === 0 && history.length > 0);
   const list = recent ? history : saved;
+
+  function selectTab(isRecent: boolean) {
+    toggle(isRecent);
+    history.length;
+    const nextHash = isRecent ? "#da-doc" : "";
+    if (window.location.hash !== nextHash) {
+      window.history.replaceState(null, "", window.location.pathname + nextHash);
+    }
+  }
+
   return (
     <>
       <Topbar page="shelf" active={active} />
         <main className="shelf-wrap">
           <header className="shelf-heading">
-            <nav aria-label="Đường dẫn">
-              <a href="/">Trang chủ</a>
+            <nav aria-label={t("nav.shelf")}>
+              <a href="/">{t("nav.home")}</a>
               <span aria-hidden="true">/</span>
-              <span aria-current="page">Tủ truyện</span>
+              <span aria-current="page">{t("nav.shelf")}</span>
             </nav>
-            <h1>Tủ truyện của bạn</h1>
-            <p id="shelfHint">Truyện đã lưu và những chương bạn đang đọc dở.</p>
+            <h1>{t("shelf.title")}</h1>
+            <p id="shelfHint">{t("auth.subtitle")}</p>
           </header>
           <div className="shelf-card">
             <nav className="shelf-tabs">
               <button
                 id="savedTab"
                 aria-pressed={!recent}
-                onClick={() => toggle(false)}
+                onClick={() => selectTab(false)}
               >
-                Đã lưu ({saved.length})
+                {t("shelf.bookmarksTab")} ({saved.length})
               </button>
               <button
                 id="recentTab"
                 aria-pressed={recent}
-                onClick={() => toggle(true)}
+                onClick={() => selectTab(true)}
               >
-                Đọc gần đây ({history.length})
+                {t("shelf.historyTab")} ({history.length})
               </button>
             </nav>
             <p id="shelfStatus" role="status">
@@ -59,62 +91,13 @@ export function ShelfView({ active }: PageProps) {
                     : "Tủ truyện trên trình duyệt này")}
             </p>
             <div id="shelfRows" className="shelf-rows">
-              {list.map((item) => {
-                const b = books.find((b) => b.id === item.story);
-                if (!b) return null;
-                const url = "/truyen/" + b.id;
-                const pct =
-                  b.total > 0 && item.seq
-                    ? Math.min(100, Math.round((item.seq / b.total) * 100))
-                    : 0;
-                return (
-                  <article className="shelf-row" key={item.story}>
-                    <a href={url} className="shelf-cover">
-                      <span>{b.title[0]}</span>
-                      {cover(b) && <img src={cover(b)} alt="" />}
-                    </a>
-                    <div className="shelf-item-text">
-                      <strong>
-                        <a href={url}>{b.title}</a>
-                      </strong>
-                      <small>
-                        {b.author} · {format(b.total || 0)} chương
-                        {pct > 0 ? ` · Đã đọc ${pct}%` : ""}
-                      </small>
-                      {pct > 0 && (
-                        <div className="shelf-progress" aria-hidden="true">
-                          <span style={{ width: pct + "%" }} />
-                        </div>
-                      )}
-                      <a
-                        href={
-                          item.seq
-                            ? url +
-                              "/chuong/" +
-                              item.seq +
-                              (item.paragraph ? "?p=" + item.paragraph : "")
-                            : url
-                        }
-                      >
-                        {item.seq
-                          ? "Đọc tiếp · Chương " + format(item.seq)
-                          : "Xem truyện"}
-                      </a>
-                    </div>
-                    {!recent && (
-                      <button
-                        onClick={() =>
-                          savePosition({ story: item.story, saved: false })
-                            .then(set)
-                            .catch(() => report("Không thể bỏ lưu."))
-                        }
-                      >
-                        Bỏ lưu
-                      </button>
-                    )}
-                  </article>
-                );
-              })}
+              {list.map((item) => (
+                <ShelfRow key={item.story} item={item} recent={recent}
+                  summary={books.find((book) => String(book.id) === String(item.story))}
+                  onRemove={() => savePosition({ story: item.story, saved: false })
+                    .then(set).catch(() => report("Không thể bỏ lưu."))}
+                />
+              ))}
             </div>
             {ready && !list.length && (
               <section className="shelf-empty">
@@ -132,5 +115,70 @@ export function ShelfView({ active }: PageProps) {
         </main>
         <Footer />
     </>
+  );
+}
+
+
+function ShelfRow({ item, summary, recent, onRemove }: {
+  item: Position;
+  summary?: Book;
+  recent: boolean;
+  onRemove: () => void;
+}) {
+  const id = encodeURIComponent(item.story);
+  const endpoint = /^\d+$/.test(id) ? "/api/books/" : "/api/library/";
+  const { data: detail } = useData<Book>(summary || demo ? "" : base + endpoint + id);
+  const b = summary ?? detail;
+  const title = b?.title || `Truyện #${item.story}`;
+  const url = "/truyen/" + id;
+  const pct =
+    b?.total && b.total > 0 && item.seq
+      ? Math.min(100, Math.round((item.seq / b.total) * 100))
+      : 0;
+  return (
+    <article className="shelf-row">
+      <a href={url} className="shelf-cover">
+        <BookCover
+          title={title}
+          author={b?.author || ""}
+          genre={b?.genre}
+        />
+      </a>
+      <div className="shelf-item-text">
+        <strong>
+          <a href={url}>{title}</a>
+        </strong>
+        <small>
+          {b && `${b.author} · ${format(b.total || 0)} chương`}
+          {pct > 0 ? ` · Đã đọc ${pct}%` : ""}
+        </small>
+        {pct > 0 && (
+          <div className="shelf-progress" aria-hidden="true">
+            <span style={{ width: pct + "%" }} />
+          </div>
+        )}
+        <a
+          href={
+            item.seq
+              ? url +
+                "/chuong/" +
+                item.seq +
+                (item.paragraph ? "?p=" + item.paragraph : "")
+              : url
+          }
+        >
+          {item.seq
+            ? "Đọc tiếp · Chương " + format(item.seq)
+            : "Xem truyện"}
+        </a>
+      </div>
+      {!recent && (
+        <button
+          onClick={onRemove}
+        >
+          Bỏ lưu
+        </button>
+      )}
+    </article>
   );
 }

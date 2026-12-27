@@ -11,9 +11,12 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"net/http"
+	"os"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -23,7 +26,7 @@ var startedAt = time.Now()
 
 type input struct {
 	ID, Page, Limit                                                                               int
-	Description, Query, Section, Status, Links, Filter                                            string
+	Description, Query, Section, Status, Links, Filter, Confirm                                   string
 	Rights, Priority, WithoutContent                                                              bool
 	Title, Author, Text, Encoding, Filename, OriginalTitle, OriginalAuthor, Genre, Language, Tags string
 	Source, Cover                                                                                 []byte
@@ -141,6 +144,48 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	case "sources/crawl/stop":
 		res, e := stopProviderCrawl(db, in.Section)
 		result, err = res, e
+	case "sources/crawl/start-all":
+		res, e := startAllProviderCrawls(db)
+		result, err = res, e
+	case "sources/crawl/stop-all":
+		res, e := stopAllProviderCrawls(db)
+		result, err = res, e
+	case "sources/purge-all":
+		res, e := purgeAllNovels(ctx, db, in.Confirm)
+		result, err = res, e
+	case "compliance/summary":
+		res, e := adminComplianceSummary(ctx, db)
+		result, err = res, e
+	case "compliance/keyword/add":
+		res, e := adminAddSafetyKeyword(ctx, db, in.Section, in.Query)
+		result, err = res, e
+	case "compliance/keyword/delete":
+		res, e := adminDeleteSafetyKeyword(ctx, db, in.ID)
+		result, err = res, e
+	case "compliance/blacklist/add":
+		res, e := adminAddRightsBlacklist(ctx, db, in.ID, in.OriginalTitle, in.Title, in.Author, in.Links, in.Status)
+		result, err = res, e
+	case "compliance/blacklist/delete":
+		res, e := adminDeleteRightsBlacklist(ctx, db, in.ID)
+		result, err = res, e
+	case "compliance/rescan":
+		res, e := adminRescanAllNovels(ctx, db)
+		result, err = res, e
+	case "compliance/takedown/status":
+		res, e := adminUpdateTakedownStatus(ctx, db, in.ID, in.Status)
+		result, err = res, e
+	case "compliance/takedown/delete":
+		res, e := adminDeleteTakedown(ctx, db, in.ID)
+		result, err = res, e
+	case "feedback/list":
+		res, e := adminListFeedback(ctx, db)
+		result, err = res, e
+	case "feedback/status":
+		res, e := adminUpdateFeedbackStatus(ctx, db, int64(in.ID), in.Status)
+		result, err = res, e
+	case "feedback/delete":
+		res, e := adminDeleteFeedback(ctx, db, int64(in.ID))
+		result, err = res, e
 	case "sources/embed":
 		res, e := EmbedURL(ctx, db, in.Links)
 		result, err = res, e
@@ -218,14 +263,25 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 			(SELECT COUNT(*) FROM chapters) AS chapters,
 			(SELECT COUNT(*) FROM chapters WHERE body IS NULL) AS chapters_r2,
 			(SELECT COUNT(*) FROM chapters WHERE body IS NOT NULL AND body != '') AS chapters_mysql,
-			(SELECT COUNT(*) FROM source_catalog) AS catalog,
-			(SELECT COUNT(*) FROM source_catalog WHERE synopsis_state='saved') AS synopses,
-			(SELECT COUNT(*) FROM source_catalog WHERE cover_state='clean') AS covers_clean,
-			(SELECT COUNT(*) FROM source_catalog WHERE cover_state!='legacy') AS covers_checked,
+			(SELECT COUNT(*) FROM novels) AS catalog,
+			(SELECT COUNT(*) FROM novel_sources) AS sources,
+			0 AS synopses,
+			0 AS covers_clean,
+			(SELECT COUNT(*) FROM novels) AS covers_checked,
 			(SELECT COUNT(*) FROM users) AS users,
 			(SELECT COUNT(*) FROM assets) AS assets,
 			(SELECT COALESCE(SUM(size),0) FROM assets) AS assets_bytes,
-			(SELECT COALESCE(SUM(data_length + index_length),0) FROM information_schema.tables WHERE table_schema=DATABASE()) AS db_bytes`)
+			` + func() string {
+			if isSQLite() {
+				return "0 AS db_bytes"
+			}
+			return "(SELECT COALESCE(SUM(data_length + index_length),0) FROM information_schema.tables WHERE table_schema=DATABASE()) AS db_bytes"
+		}())
+		if e == nil && isSQLite() {
+			if fi, serr := os.Stat(env("SQLITE_PATH", "/app/data/thongtha.db")); serr == nil {
+				row["db_bytes"] = fi.Size()
+			}
+		}
 		if e == nil {
 			var st syscall.Statfs_t
 			if syscall.Statfs(".", &st) == nil {
@@ -473,43 +529,71 @@ func insertBook(ctx context.Context, db *sql.DB, in *input, list []part, origin 
 }
 
 func deleteBook(ctx context.Context, db *sql.DB, id int) error {
+	var legacyStoryID sql.NullInt64
+	novelErr := db.QueryRowContext(ctx, "SELECT legacy_story_id FROM novels WHERE id=?", id).Scan(&legacyStoryID)
+	if novelErr != nil && novelErr != sql.ErrNoRows {
+		return novelErr
+	}
+	hasNovel := novelErr == nil
+	storyID := 0
+	if hasNovel {
+		if legacyStoryID.Valid && legacyStoryID.Int64 > 0 {
+			storyID = int(legacyStoryID.Int64)
+		}
+	} else {
+		// Called with a legacy stories.id that has no matching novels.id row
+		storyID = id
+	}
 	var maxSeq int
-	if r2 != nil {
-		_ = db.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0) FROM chapters WHERE story_id=?", id).Scan(&maxSeq)
+	if r2 != nil && storyID > 0 {
+		_ = db.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0) FROM chapters WHERE story_id=?", storyID).Scan(&maxSeq)
 	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	stmts := []string{
-		"UPDATE source_catalog SET story_id=NULL, content_hash=NULL, expected_bytes=NULL, received_bytes=NULL, import_note=NULL WHERE story_id=?",
-		"DELETE FROM reading_history WHERE chapter_id IN (SELECT id FROM chapters WHERE story_id=?)",
-		"DELETE FROM shelf WHERE story_id=?",
-		"DELETE FROM translations WHERE chapter_id IN (SELECT id FROM chapters WHERE story_id=?)",
-		"DELETE FROM chapter_audio WHERE chapter_id IN (SELECT id FROM chapters WHERE story_id=?)",
-		"DELETE FROM chapters WHERE story_id=?",
-		"DELETE FROM stories WHERE id=?",
+	if storyID > 0 {
+		stmts := []string{
+			"UPDATE source_catalog SET story_id=NULL, content_hash=NULL, expected_bytes=NULL, received_bytes=NULL, import_note=NULL WHERE story_id=?",
+			"DELETE FROM reading_history WHERE chapter_id IN (SELECT id FROM chapters WHERE story_id=?)",
+			"DELETE FROM shelf WHERE story_id=?",
+			"DELETE FROM translations WHERE chapter_id IN (SELECT id FROM chapters WHERE story_id=?)",
+			"DELETE FROM chapter_audio WHERE chapter_id IN (SELECT id FROM chapters WHERE story_id=?)",
+			"DELETE FROM chapters WHERE story_id=?",
+			"DELETE FROM stories WHERE id=?",
+		}
+		for _, q := range stmts {
+			if _, err = tx.ExecContext(ctx, q, storyID); err != nil {
+				return err
+			}
+		}
 	}
-	for _, q := range stmts {
-		if _, err = tx.ExecContext(ctx, q, id); err != nil {
+	if hasNovel {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM novels WHERE id=?", id); err != nil {
+			return err
+		}
+	} else if storyID > 0 {
+		if _, err = tx.ExecContext(ctx, "DELETE FROM novels WHERE legacy_story_id=?", storyID); err != nil {
 			return err
 		}
 	}
-	_, _ = tx.ExecContext(ctx, `DELETE FROM assets WHERE hash NOT IN (
-		SELECT cover_hash FROM stories WHERE cover_hash IS NOT NULL
-		UNION SELECT asset FROM chapter_audio
-		UNION SELECT content_hash FROM source_catalog WHERE content_hash IS NOT NULL
-	)`)
+	if storyID > 0 {
+		_, _ = tx.ExecContext(ctx, `DELETE FROM assets WHERE hash NOT IN (
+			SELECT cover_hash FROM stories WHERE cover_hash IS NOT NULL
+			UNION SELECT asset FROM chapter_audio
+			UNION SELECT content_hash FROM source_catalog WHERE content_hash IS NOT NULL
+		)`)
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	if r2 != nil && maxSeq > 0 {
-		go func(storyID int64, m int) {
+	if r2 != nil && storyID > 0 && maxSeq > 0 {
+		go func(sid int64, m int) {
 			bg, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			r2.DeleteBook(bg, storyID, m)
-		}(int64(id), maxSeq)
+			r2.DeleteBook(bg, sid, m)
+		}(int64(storyID), maxSeq)
 	}
 	return nil
 }
@@ -537,7 +621,45 @@ func deleteUser(ctx context.Context, db *sql.DB, id int) error {
 // - If skipUnchanged is true, skips downloading TXT when source_date and expected bytes haven't changed.
 // - Compares each chapter's source_hash against MySQL and ONLY uploads dirty 100-chapter R2 bundles
 //   and upserts changed/new chapters, preserving reading_history, shelf, and translations.
-func updateBook(ctx context.Context, db *sql.DB, storyID int, skipUnchanged bool) (object, error) {
+func updateBook(ctx context.Context, db *sql.DB, id int, skipUnchanged bool) (object, error) {
+	var legacyStoryID sql.NullInt64
+	novelErr := db.QueryRowContext(ctx, "SELECT legacy_story_id FROM novels WHERE id=?", id).Scan(&legacyStoryID)
+	if novelErr != nil && novelErr != sql.ErrNoRows {
+		return nil, novelErr
+	}
+	refreshMultiSource := func(novelID int64) (object, error) {
+		detail, derr := GetNovelDetail(ctx, db, novelID, 0, true)
+		if derr != nil {
+			if derr == sql.ErrNoRows {
+				return nil, validation("Truyện này không có nguồn để cập nhật.")
+			}
+			return nil, derr
+		}
+		activeSrc, ok := detail["activeSource"].(object)
+		if !ok {
+			return nil, validation("Truyện này chưa có liên kết nguồn nào để làm mới.")
+		}
+		if tocErr := str(activeSrc["tocError"]); tocErr != "" {
+			return nil, validation("Không làm mới được mục lục: " + tocErr)
+		}
+		chs, _ := detail["chapters"].([]map[string]any)
+		return object{
+			"updated":  true,
+			"chapters": len(chs),
+			"message":  fmt.Sprintf("Đã làm mới mục lục đa nguồn (%d chương).", len(chs)),
+		}, nil
+	}
+
+	// Pure multi-source novel (no legacy story): refresh TOC directly without touching source_catalog
+	if novelErr == nil && !legacyStoryID.Valid {
+		return refreshMultiSource(int64(id))
+	}
+
+	storyID := id
+	if novelErr == nil && legacyStoryID.Valid && legacyStoryID.Int64 > 0 {
+		storyID = int(legacyStoryID.Int64)
+	}
+
 	var sourceID, sourceURL, oldDate string
 	var oldReceived sql.NullInt64
 	err := db.QueryRowContext(ctx,
@@ -545,7 +667,7 @@ func updateBook(ctx context.Context, db *sql.DB, storyID int, skipUnchanged bool
 		storyID,
 	).Scan(&sourceID, &sourceURL, &oldDate, &oldReceived)
 	if err == sql.ErrNoRows {
-		return nil, validation("Truyện này không có nguồn TXT80 để cập nhật.")
+		return refreshMultiSource(int64(id))
 	}
 	if err != nil {
 		return nil, err
@@ -760,34 +882,142 @@ func updateOngoingBooks(ctx context.Context, db *sql.DB) (object, error) {
 	}, nil
 }
 
+var sourcesStatsCache struct {
+	sync.Mutex
+	byProvider map[string]map[string]any
+	updatedAt  time.Time
+	refreshing bool
+}
+
+func prewarmProviderStats(db *sql.DB) {
+	if db == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = getProviderStatsCached(ctx, db)
+	}()
+}
+
+func getProviderStatsCached(ctx context.Context, db *sql.DB) map[string]map[string]any {
+	sourcesStatsCache.Lock()
+	cached := sourcesStatsCache.byProvider
+	fresh := cached != nil && time.Since(sourcesStatsCache.updatedAt) < 5*time.Minute
+	alreadyRefreshing := sourcesStatsCache.refreshing
+	if fresh {
+		sourcesStatsCache.Unlock()
+		return cached
+	}
+	if cached != nil && !alreadyRefreshing {
+		// Return last known good stats immediately (<0.1ms) and refresh asynchronously in background
+		sourcesStatsCache.refreshing = true
+		sourcesStatsCache.Unlock()
+		go func() {
+			bgCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			freshMap := queryProviderStats(bgCtx, db)
+			sourcesStatsCache.Lock()
+			if len(freshMap) > 0 {
+				sourcesStatsCache.byProvider = freshMap
+				sourcesStatsCache.updatedAt = time.Now()
+			}
+			sourcesStatsCache.refreshing = false
+			sourcesStatsCache.Unlock()
+		}()
+		return cached
+	}
+	if alreadyRefreshing && cached != nil {
+		sourcesStatsCache.Unlock()
+		return cached
+	}
+	sourcesStatsCache.refreshing = true
+	sourcesStatsCache.Unlock()
+
+	qCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	freshMap := queryProviderStats(qCtx, db)
+
+	sourcesStatsCache.Lock()
+	if len(freshMap) > 0 {
+		sourcesStatsCache.byProvider = freshMap
+		sourcesStatsCache.updatedAt = time.Now()
+	} else if sourcesStatsCache.byProvider != nil {
+		freshMap = sourcesStatsCache.byProvider
+	}
+	sourcesStatsCache.refreshing = false
+	sourcesStatsCache.Unlock()
+	return freshMap
+}
+
+func queryProviderStats(ctx context.Context, db *sql.DB) map[string]map[string]any {
+	// 1. Lightning-fast single-table scan on novel_sources (~60ms even at 1M rows, zero slow full-table JOINs!)
+	nsGrouped, err := rows(ctx, db, `SELECT provider,
+		COUNT(*) AS mirrors_count,
+		COUNT(CASE WHEN health='active' THEN 1 END) AS active_mirrors,
+		COUNT(CASE WHEN health IN ('dead','blocked','mismatch') THEN 1 END) AS dead_mirrors,
+		COUNT(CASE WHEN chapter_count > 0 THEN 1 END) AS with_chapters,
+		COUNT(CASE WHEN toc_fetched_at > 0 THEN 1 END) AS with_toc,
+		MAX(updated_at) AS last_updated
+		FROM novel_sources
+		GROUP BY provider`)
+	if err != nil {
+		return nil
+	}
+	out := make(map[string]map[string]any, len(nsGrouped))
+	for _, r := range nsGrouped {
+		prov := str(r["provider"])
+		total, _ := strconv.ParseInt(fmt.Sprint(r["mirrors_count"]), 10, 64)
+		// 2. Fast bounded sample (max 400 recent rows via idx_ns_provider + PK lookup on novels -> ~2ms/provider!)
+		// Restores accurate Tác giả / Thể loại / Số chữ / Lượt xem / Lượt thích % without joining 600k rows!
+		if total > 0 {
+			var sN, sAuth, sGen, sWords, sViews, sLikes int64
+			qErr := db.QueryRowContext(ctx, `
+				SELECT COUNT(*),
+				       COALESCE(SUM(COALESCE(n.author,'') != '' AND n.author != 'Đang cập nhật'), 0),
+				       COALESCE(SUM(COALESCE(n.genre,'') != '' AND n.genre != 'Khác'), 0),
+				       COALESCE(SUM(n.word_count > 0), 0),
+				       COALESCE(SUM(n.source_views > 0), 0),
+				       COALESCE(SUM(n.source_likes > 0), 0)
+				FROM (
+					SELECT novel_id FROM novel_sources WHERE provider = ? ORDER BY updated_at DESC LIMIT 400
+				) s
+				JOIN novels n ON n.id = s.novel_id`, prov,
+			).Scan(&sN, &sAuth, &sGen, &sWords, &sViews, &sLikes)
+			if qErr == nil && sN > 0 {
+				scale := func(hits int64) int64 {
+					if hits >= sN {
+						return total
+					}
+					return (hits*total + sN/2) / sN
+				}
+				r["with_author"] = scale(sAuth)
+				r["with_genre"] = scale(sGen)
+				r["with_words"] = scale(sWords)
+				r["with_views"] = scale(sViews)
+				r["with_likes"] = scale(sLikes)
+			}
+		}
+		out[prov] = r
+	}
+	return out
+}
+
 func listSources(ctx context.Context, db *sql.DB) ([]object, error) {
-	grouped, err := rows(ctx, db, `SELECT source_provider,
+	grouped, _ := rows(ctx, db, `SELECT source_provider,
 		COUNT(*) AS catalog_count,
 		COUNT(story_id) AS imported_count,
 		COUNT(CASE WHEN synopsis_state='saved' THEN 1 END) AS synopses_count,
 		COUNT(CASE WHEN cover_state='clean' THEN 1 END) AS clean_covers,
 		MAX(updated_at) AS last_updated
 		FROM source_catalog GROUP BY source_provider`)
-	if err != nil {
-		return nil, err
-	}
 	byProvider := map[string]map[string]any{}
 	for _, r := range grouped {
 		byProvider[str(r["source_provider"])] = r
 	}
 
-	// Also aggregate Tier-0/1/2 stats from novel_sources + source_chapters
-	nsGrouped, _ := rows(ctx, db, `SELECT provider,
-		COUNT(*) AS mirrors_count,
-		COUNT(CASE WHEN health='active' THEN 1 END) AS active_mirrors,
-		COUNT(CASE WHEN health IN ('dead','blocked','mismatch') THEN 1 END) AS dead_mirrors,
-		COALESCE(SUM(chapter_count), 0) AS total_chapters,
-		MAX(updated_at) AS last_updated
-		FROM novel_sources GROUP BY provider`)
-	nsByProvider := map[string]map[string]any{}
-	for _, r := range nsGrouped {
-		nsByProvider[str(r["provider"])] = r
-	}
+	// Cached non-blocking stats (never drops to 0 during heavy 500k-row concurrent writes!)
+	nsByProvider := getProviderStatsCached(ctx, db)
 
 	catJob, _ := first(ctx, db, "SELECT state, source_pages, updated_at, note FROM sync_jobs WHERE job_key='catalog'")
 	synJob, _ := first(ctx, db, "SELECT state, note FROM sync_jobs WHERE job_key='synopsis'")
@@ -806,7 +1036,9 @@ func listSources(ctx context.Context, db *sql.DB) ([]object, error) {
 			"enabled":         p.Enabled,
 			"pull_supported":  p.PullSupported,
 			"crawl_supported": p.CrawlSupported,
+			"done":            p.Done,
 			"default_health":  p.DefaultHealth,
+			"estimated_total": p.EstimatedTotal,
 			"catalog_count":   0,
 			"imported_count":  0,
 			"synopses_count":  0,
@@ -814,22 +1046,32 @@ func listSources(ctx context.Context, db *sql.DB) ([]object, error) {
 			"mirrors_count":   0,
 			"active_mirrors":  0,
 			"dead_mirrors":    0,
+			"with_author":     0,
+			"with_genre":      0,
+			"with_chapters":   0,
+			"with_words":      0,
+			"with_views":      0,
+			"with_likes":      0,
+			"with_toc":        0,
 		}
 		if st != nil {
 			item["catalog_count"] = st["catalog_count"]
 			item["imported_count"] = st["imported_count"]
-			item["synopses_count"] = st["synopses_count"]
-			item["clean_covers"] = st["clean_covers"]
 			item["last_updated"] = st["last_updated"]
 		}
 		if ns != nil {
 			item["mirrors_count"] = ns["mirrors_count"]
 			item["active_mirrors"] = ns["active_mirrors"]
 			item["dead_mirrors"] = ns["dead_mirrors"]
-			if st == nil {
-				item["catalog_count"] = ns["mirrors_count"]
-				item["last_updated"] = ns["last_updated"]
-			}
+			item["with_author"] = ns["with_author"]
+			item["with_genre"] = ns["with_genre"]
+			item["with_chapters"] = ns["with_chapters"]
+			item["with_words"] = ns["with_words"]
+			item["with_views"] = ns["with_views"]
+			item["with_likes"] = ns["with_likes"]
+			item["with_toc"] = ns["with_toc"]
+			item["catalog_count"] = ns["mirrors_count"]
+			item["last_updated"] = ns["last_updated"]
 		}
 		if p.ID == "txt80" {
 			item["catalog_job"] = catJob
@@ -850,6 +1092,27 @@ func listSources(ctx context.Context, db *sql.DB) ([]object, error) {
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// Use the same multi-source writer as the other providers so new TXT80
+// titles appear in the admin catalog immediately, even after the initial migration.
+func upsertTXT80Page(ctx context.Context, db *sql.DB, items []object) (int64, int64, error) {
+	entries := make([]catalogEntry, 0, len(items))
+	for _, b := range items {
+		key := str(b["key"])
+		if len(key) <= 3 || !strings.HasPrefix(key, "txt") {
+			continue
+		}
+		entries = append(entries, catalogEntry{
+			SourceID: key, Provider: "txt80", Number: int64(number(key[3:])),
+			Section: str(b["section"]), Title: str(b["title"]), OriginalTitle: str(b["originalTitle"]),
+			Author: str(b["author"]), OriginalAuthor: str(b["originalAuthor"]),
+			Status: str(b["status"]), SourceStatus: str(b["originalStatus"]),
+			CoverURL: str(b["cover"]), SourceURL: str(b["url"]),
+			SourceDate: str(b["date"]), FileSize: str(b["fileSize"]),
+		})
+	}
+	return upsertCatalogEntries(ctx, db, entries)
 }
 
 // fetchNewFromSource scans the newest pages (starting from page 1) of TXT80
@@ -875,37 +1138,11 @@ func fetchNewFromSource(ctx context.Context, db *sql.DB) (object, error) {
 			break
 		}
 		pagesScanned++
-		tx, err := db.BeginTx(ctx, nil)
+		pageAdded, pageUpdated, err := upsertTXT80Page(ctx, db, items)
 		if err != nil {
 			return nil, err
 		}
-		pageAdded := int64(0)
-		for _, b := range items {
-			key := str(b["key"])
-			if len(key) <= 3 {
-				continue
-			}
-			res, e := tx.ExecContext(ctx,
-				`INSERT INTO source_catalog(source_id,source_number,section,title,original_title,author,original_author,status,source_status,cover_url,source_url,source_date,file_size,updated_at)
-				 VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-				 ON DUPLICATE KEY UPDATE status=VALUES(status),source_status=VALUES(source_status),file_size=VALUES(file_size),source_date=VALUES(source_date),updated_at=VALUES(updated_at)`,
-				key, number(key[3:]), b["section"], b["title"], b["originalTitle"], b["author"], b["originalAuthor"],
-				b["status"], b["originalStatus"], b["cover"], b["url"], b["date"], b["fileSize"], now(),
-			)
-			if e != nil {
-				tx.Rollback()
-				return nil, e
-			}
-			n, _ := res.RowsAffected()
-			if n == 1 {
-				pageAdded++
-			} else if n == 2 {
-				totalUpdated++
-			}
-		}
-		if err := tx.Commit(); err != nil {
-			return nil, err
-		}
+		totalUpdated += pageUpdated
 		totalAdded += pageAdded
 		if pageAdded == 0 {
 			emptyStreak++

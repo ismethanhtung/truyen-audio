@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { AccountCard } from "./AccountCard";
-import { initMotion } from "./motion";
 import { Topbar } from "../Topbar/Topbar";
 import { api, getSession, sessionToken, type Session } from "../../lib/api";
+import { useI18n } from "../../lib/i18n";
 import type { PageProps } from "../../App";
 import "./account.css";
 
@@ -13,17 +13,27 @@ function safeNext() {
 }
 
 export function Auth({ active }: PageProps) {
+  const { t } = useI18n();
   const [session, setSession] = useState<Session>();
   const [error, setError] = useState("");
+  const [registration, setRegistration] = useState(active === "register");
   const token = sessionToken();
   const next = safeNext();
-  const registration = active === "register";
+
+  useEffect(() => {
+    setRegistration(active === "register");
+  }, [active]);
 
   useEffect(() => {
     document.title =
-      (registration ? "Đăng ký" : active === "account" ? "Tài khoản" : "Đăng nhập") +
-      " · Thong Thả";
-    initMotion();
+      (registration
+        ? "Đăng ký"
+        : active === "account"
+          ? "Tài khoản"
+          : "Đăng nhập") + " · Thong Thả";
+  }, [registration, active]);
+
+  useEffect(() => {
     let live = true;
     getSession({ refresh: true })
       .then((data) => {
@@ -42,46 +52,34 @@ export function Auth({ active }: PageProps) {
     return () => {
       live = false;
     };
-  }, [active, registration, token]);
+  }, [token]);
+
+  function switchMode(isReg: boolean) {
+    setRegistration(isReg);
+    const suffix = next ? "?next=" + encodeURIComponent(next) : "";
+    const dest = (isReg ? "/dang-ky" : "/dang-nhap") + suffix;
+    if (window.location.pathname + window.location.search !== dest) {
+      history.replaceState(null, "", dest);
+    }
+  }
 
   return (
     <>
-      <div className="backdrop" aria-hidden="true">
-        <video
-          id="ambient"
-          muted
-          loop
-          playsInline
-          preload="none"
-          tabIndex={-1}
-        />
-      </div>
-      <Topbar page="auth" active={active} />
+      <Topbar page="auth" active={registration ? "register" : "login"} />
       <main className="account-layout">
-        <section
-          className="statement"
-          aria-label="Chuyện hay chạm đến nhiều người hơn."
-        >
-          <p className="handwriting" aria-hidden="true">
-            <span>Chuyện hay</span>
-            <span>chạm đến</span>
-            <span>nhiều người hơn.</span>
-          </p>
-          <svg className="ink-line" viewBox="0 0 300 36" aria-hidden="true">
-            <path
-              d="M3 28C73 12 181 8 292 8c-25 2-51 6-71 15 18-3 44-4 68-2"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.1"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-          <p className="statement-note">Đọc một chút. Nghe một chút.</p>
-        </section>
         <section className="account-card" aria-labelledby="page-title">
+          <div className="account-brand">
+            <img src="/icons/thong-tha-flag.svg" alt="" />
+            <div>
+              <strong>
+                {registration ? t("auth.registerTitle") : t("auth.loginTitle")}
+              </strong>
+              <span>{t("auth.subtitle")}</span>
+            </div>
+          </div>
           <AccountCard
             registration={registration}
+            onSwitchMode={switchMode}
             next={next}
             session={session}
             token={token}
@@ -91,12 +89,6 @@ export function Auth({ active }: PageProps) {
           <noscript>Hãy bật JavaScript để đăng nhập.</noscript>
         </section>
       </main>
-      <footer>
-        <p>© Thong Thả · Đọc và nghe truyện</p>
-        <button type="button" id="motionBtn" hidden>
-          Tạm dừng nền
-        </button>
-      </footer>
     </>
   );
 }

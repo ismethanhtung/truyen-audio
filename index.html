@@ -3,14 +3,49 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Thong Thả · Đọc và nghe truyện miễn phí</title>
-    <meta name="description" content="Thong Thả - Đọc và nghe truyện online miễn phí." />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      sizes="any"
+      href="/icons/thong-tha-flag.svg"
+    />
+    <title>Thong Thả · Danh mục thuần chữ &amp; Dịch cục bộ</title>
+    <meta
+      name="description"
+      content="Thong Thả - Danh mục dữ kiện thuần chữ và công cụ dịch cục bộ trên trình duyệt, không lưu trữ nội dung chương."
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Noto+Serif:wght@500;600;700&display=swap"
     />
+    <script>
+      (function () {
+        try {
+          var t = localStorage.getItem("thongtha-site-theme");
+          if (t === "dark" || t === "light") document.documentElement.dataset.siteTheme = t;
+          var l = localStorage.getItem("thongtha-locale");
+          if (l === "vi" || l === "en" || l === "zh") document.documentElement.lang = l;
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      html[data-site-theme="dark"],
+      html[data-site-theme="dark"] body,
+      html[data-site-theme="dark"] #root {
+        background-color: #19191b !important;
+        color: #e6e4df !important;
+      }
+      html[data-site-theme="dark"] .qd-sk,
+      html[data-site-theme="dark"] .qdb-sk,
+      html[data-site-theme="dark"] .stv-sk-cover,
+      html[data-site-theme="dark"] .stv-sk-line,
+      html[data-site-theme="dark"] .rd-skel {
+        background: linear-gradient(90deg, #242428 25%, #303036 50%, #242428 75%) !important;
+        background-size: 200% 100% !important;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>

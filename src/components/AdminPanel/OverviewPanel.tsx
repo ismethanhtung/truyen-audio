@@ -16,6 +16,7 @@ type Overview = {
   chapters_r2: number;
   chapters_mysql: number;
   catalog: number;
+  sources?: number;
   synopses: number;
   covers_clean: number;
   covers_checked: number;
@@ -94,7 +95,7 @@ export function OverviewPanel({
       : 0;
   const covPct =
     data && data.catalog > 0
-      ? Math.min(100, Math.round((data.covers_checked / data.catalog) * 100))
+      ? Math.min(100, Math.round((data.covers_clean / data.catalog) * 100))
       : 0;
   const r2Pct =
     data && data.chapters > 0
@@ -127,9 +128,11 @@ export function OverviewPanel({
           <small>{format(data?.chapters || 0)} chương</small>
         </div>
         <div className="ht-kpi" onClick={() => onNavigate("catalog2")}>
-          <span>Kho nguồn TXT80</span>
+          <span>Kho nguồn đa nguồn</span>
           <strong>{format(data?.catalog || 0)}</strong>
-          <small>{format(data?.synopses || 0)} giới thiệu ({synPct}%)</small>
+          <small>
+            {format(data?.sources || 0)} liên kết · {format(data?.synopses || 0)} giới thiệu ({synPct}%)
+          </small>
         </div>
         <div className="ht-kpi" onClick={() => onNavigate("users")}>
           <span>Người dùng</span>
@@ -261,9 +264,9 @@ export function OverviewPanel({
           </div>
           <div className="ht-sync-item">
             <div className="ht-sync-row">
-              <strong>Ảnh bìa sạch (Shuqi CDN)</strong>
+              <strong>Ảnh bìa đa nguồn</strong>
               <span>
-                Đã kiểm tra {format(data?.covers_checked || 0)} ({covPct}%) · Sạch: {format(data?.covers_clean || 0)}
+                {format(data?.covers_clean || 0)} / {format(data?.catalog || 0)} ({covPct}%)
               </span>
             </div>
             <div className="ht-bar-track">
