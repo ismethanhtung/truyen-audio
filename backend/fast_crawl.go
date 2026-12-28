@@ -17,7 +17,7 @@ import (
 )
 
 var (
-	reChineseNum   = regexp.MustCompile(`(\d+(?:\.\d+)?)\s*(亿|万|千|[KkMm])?`)
+	reChineseNum   = regexp.MustCompile(`(\d+(?:\.\d+)?)\s*(亿|億|万|萬|千|[KkMm])?`)
 	reChapterSeq   = regexp.MustCompile(`第\s*(\d{1,5})\s*[章回节话卷]|^(\d{1,5})[\.\s、]|^(\d{2,5})([\p{Han}])`)
 	reChapterZhSeq = regexp.MustCompile(`第\s*([零〇一二两三四五六七八九十百千万]{1,12})\s*[章回节话卷]`)
 	reRatingScore  = regexp.MustCompile(`(\d(?:\.\d)?)\s*分`)
@@ -41,9 +41,9 @@ func parseChineseCount(s string) int64 {
 		return 0
 	}
 	switch strings.ToLower(m[2]) {
-	case "亿":
+	case "亿", "億":
 		v *= 100_000_000
-	case "万":
+	case "万", "萬":
 		v *= 10_000
 	case "千", "k":
 		v *= 1_000
@@ -618,8 +618,12 @@ func crawlShardsParallel(
 			}
 			basePage := progress.Page
 			shardLimit := maxPages
-			if name == "TTShu8" && strings.HasPrefix(sh.Path, "sort/") {
-				shardLimit = min(maxPages, 20)
+			if name == "TTShu8" {
+				if strings.HasPrefix(sh.Path, "sort/") || strings.HasPrefix(sh.Path, "type/") {
+					shardLimit = min(maxPages, 20)
+				} else if strings.HasPrefix(sh.Path, "quanben/") {
+					shardLimit = min(maxPages, 55)
+				}
 			}
 			waveSize := min(workers, shardLimit-basePage+1)
 			// Replay a partial wave at its original width while throttling in-flight requests.
@@ -694,10 +698,27 @@ func crawlShardsParallel(
 			var missing, success []int
 			end := false
 			lastData := 0
+			wavePrev := progress.Previous
+			waveFirst := progress.First
 			for i, r := range results {
-				if len(r.entries) > 0 || progress.Done[basePage+i] {
-					lastData = basePage + i
+				pg := basePage + i
+				if progress.Done[pg] {
+					lastData = pg
+					continue
 				}
+				if len(r.entries) == 0 {
+					continue
+				}
+				sig := pageSignature(r.entries)
+				if sig != "" && (sig == waveFirst || sig == wavePrev) {
+					// Post-end duplicate page (site repeats last page or page 1) -> NOT new data!
+					continue
+				}
+				if pg == 1 && waveFirst == "" {
+					waveFirst = sig
+				}
+				wavePrev = sig
+				lastData = pg
 			}
 			if lastData > 0 && progress.Empty > 0 {
 				base := basePage - progress.Empty

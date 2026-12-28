@@ -216,6 +216,7 @@ func run() error {
 	defer listener.Close()
 	if app.DB != nil {
 		resumeCrawls(app.DB)
+		startAutoDeltaSyncScheduler(ctx, app.DB)
 		prewarmProviderStats(app.DB)
 	}
 	srv := http.Server{Handler: app, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 90 * time.Second}

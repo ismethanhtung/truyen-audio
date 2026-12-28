@@ -263,7 +263,7 @@ func TestXbanxiaTrxsQuanbenCzbooksParsers(t *testing.T) {
 		<div class="infos"><h1>木叶之剑豪</h1><div class="date"><a href="/a">作者甲</a></div><p>穿越火影世界的剑客。</p></div></div>
 		<div class="book_list"><ul><li><a href="/tongren/9/1.html">第一章 木叶村</a></li></ul></div>`)
 	trMeta, err := parseTrxsMetadata(trDoc, "9")
-	if err != nil || trMeta.OriginalTitle != "木叶之剑豪" || trMeta.Genre != "Đam mỹ, đồng nhân" {
+	if err != nil || trMeta.OriginalTitle != "木叶之剑豪" || trMeta.Genre != "Đồng nhân" {
 		t.Fatalf("unexpected trxs meta: %+v err=%v", trMeta, err)
 	}
 	trTOC, err := parseTrxsTOC(trDoc)
@@ -380,8 +380,8 @@ func TestCatalogCrawlers(t *testing.T) {
 		t.Fatalf("unexpected xbanxia catalog entries: %+v", xbEntries)
 	}
 
-	trEntries := parseTrxsCatalogDoc(docFromHTML(t, `<div class="books"><div class="bk"><a href="/tongren/666.html"><h3>木叶剑豪</h3></a></div></div>`))
-	if len(trEntries) != 1 || trEntries[0].SourceID != "trxs_666" {
+	trEntries := parseTrxsCatalogDoc(docFromHTML(t, `<div class="books"><div class="bk"><a href="/tongren/13037.html"><div class="pic"><img src="/d/file/tongren/20261227/a.jpg"></div><div class="infos"><h3>当强度党来到斗罗(1-163)</h3><div class="booknews">作者:加厚芝士  <label class="size">1.23 MB</label> <label class="date">2026-12-27</label></div><p>简介</p></div></a></div></div>`))
+	if len(trEntries) != 1 || trEntries[0].SourceID != "trxs_13037" || trEntries[0].OriginalTitle != "当强度党来到斗罗" || trEntries[0].OriginalAuthor != "加厚芝士" || trEntries[0].ChapterCount != 163 || trEntries[0].WordCount != 615000 || trEntries[0].SourceDate != "2026-12-27" || trEntries[0].CoverURL != "https://www.trxs.cc/d/file/tongren/20261227/a.jpg" {
 		t.Fatalf("unexpected trxs catalog entries: %+v", trEntries)
 	}
 
@@ -502,6 +502,32 @@ func TestCatalogCrawlers(t *testing.T) {
 	}
 	if got := extractChapterCountFromTitle("2026年年度总结"); got != 0 {
 		t.Fatalf("expected 0 for year string, got %d", got)
+	}
+
+	// Regression: Quanben5 catalog parser + live reader provider (TOC + chapter) + 16 shards including 13/14 junshi
+	qb5Entries := parseQuanben5CatalogDoc(docFromHTML(t, `
+		<div class="pic_txt_list">
+			<div class="pic"><img src="https://img.c0m.io/quanben5.com/upload/book_images/1/5.jpg" alt="异世邪君" /></div>
+			<h3><a href="/n/yishixiejun/"><span>异世邪君</span></a></h3>
+			<p class="info">作者: <span class="author">风凌天下</span></p>
+			<p class="description"><span class="read_ico">简</span>世间毁誉，世人冷眼</p>
+		</div>`), "xuanhuan")
+	if len(qb5Entries) != 1 || qb5Entries[0].SourceID != "quanben5_yishixiejun" || qb5Entries[0].OriginalTitle != "异世邪君" || qb5Entries[0].OriginalAuthor != "风凌天下" || qb5Entries[0].CoverURL != "https://img.c0m.io/quanben5.com/upload/book_images/1/5.jpg" || qb5Entries[0].Status != "Hoàn thành" {
+		t.Fatalf("unexpected quanben5 catalog entry: %+v", qb5Entries)
+	}
+	if len(quanben5Shards) != 16 || quanben5Shards[12].Path != "13" || quanben5Shards[12].Section != "junshi" || quanben5Shards[13].Path != "14" || quanben5Shards[13].Section != "junshi" {
+		t.Fatalf("unexpected quanben5Shards: %+v", quanben5Shards)
+	}
+	if _, ok := getLiveProvider("quanben5"); !ok {
+		t.Fatalf("expected quanben5 to be registered in liveProviders")
+	}
+	qb5TOC, err := parseQuanben5TOC(docFromHTML(t, `<ul><li><a href="/n/yishixiejun/7517.html"><span>第一章 邪君君邪</span></a></li><li><a href="/n/yishixiejun/7518.html"><span>第二章 君莫邪</span></a></li></ul>`), "yishixiejun")
+	if err != nil || len(qb5TOC) != 2 || qb5TOC[0].ExternalID != "7517" || qb5TOC[1].OriginalTitle != "第二章 君莫邪" {
+		t.Fatalf("unexpected quanben5 TOC: %+v err=%v", qb5TOC, err)
+	}
+	qb5Body, err := parseQuanben5Chapter(docFromHTML(t, `<div id="content"><p>君邪突然醒了过来，睁开眼睛打量四周。</p></div>`))
+	if err != nil || !strings.Contains(qb5Body, "君邪突然醒了过来") {
+		t.Fatalf("unexpected quanben5 body: %q err=%v", qb5Body, err)
 	}
 }
 
@@ -643,5 +669,380 @@ func TestGetNovelChapterAutoFailover(t *testing.T) {
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatalf("unmet sqlmock expectations: %v", err)
+	}
+}
+
+func TestTtshu8ParsersAndRegistry(t *testing.T) {
+	// 1. Registry & 2-tier multi-book shard sanity: 10 base /sort/1..10 + 9 /quanben/ + 170 /type/ = 189 shards
+	if len(ttshu8BaseShards) != 10 {
+		t.Fatalf("expected 10 ttshu8BaseShards, got %d", len(ttshu8BaseShards))
+	}
+	if len(ttshu8Shards) != 189 {
+		t.Fatalf("expected 189 ttshu8Shards (10 sort + 9 quanben + 170 type), got %d", len(ttshu8Shards))
+	}
+	hasSortJunshi, hasQuanbenJunshi, hasTypeJunshi := false, false, false
+	for _, sh := range ttshu8Shards {
+		if sh.Path == "allvisit" || sh.Path == "/allvisit" || sh.Path == "full" || sh.Path == "/full" {
+			t.Fatalf("unexpected dirty/404 top-level shard in ttshu8Shards: %+v", sh)
+		}
+		if sh.Path == "sort/4" && sh.Section == "junshi" {
+			hasSortJunshi = true
+		}
+		if sh.Path == "quanben/LiShi" && sh.Section == "junshi" {
+			hasQuanbenJunshi = true
+		}
+		if sh.Path == "type/allvisit_4_0_1_0" && sh.Section == "junshi" {
+			hasTypeJunshi = true
+		}
+	}
+	if !hasSortJunshi || !hasQuanbenJunshi || !hasTypeJunshi {
+		t.Fatalf("expected junshi shards in sort/quanben/type: %v %v %v", hasSortJunshi, hasQuanbenJunshi, hasTypeJunshi)
+	}
+	if _, ok := getLiveProvider("ttshu8"); !ok {
+		t.Fatalf("expected ttshu8 registered in liveProviders")
+	}
+	qb5Meta, ok := getProviderDef("qb5")
+	if !ok || qb5Meta.CrawlSupported || qb5Meta.DefaultHealth != "blocked" {
+		t.Fatalf("expected qb5 disabled/blocked, got ok=%v %+v", ok, qb5Meta)
+	}
+
+	// 2a. Catalog doc parser (/sort/1/ -> #alistbox layout, 50/page)
+	catHTML := `<div id="alistbox">
+		<div class="pic"><a href="/book/332220/"><img src="https://img.ttshu8.net/332220/272463.jpg"></a></div>
+		<div class="info">
+			<div class="title"><h2><a href="/book/332220/">剑道第一仙</a></h2><span>作者：萧瑾瑜</span></div>
+			<div class="sys"><a href="/book/332220/999.html">第2747章 万始神宫</a></div>
+			<div class="intro">一段关于剑道传奇的简介</div>
+		</div>
+	</div>`
+	catDoc, err := goquery.NewDocumentFromReader(strings.NewReader(catHTML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := parseTtshu8CatalogDoc(catDoc, "xuanhuan")
+	if len(entries) != 1 {
+		t.Fatalf("expected 1 catalog entry, got %d", len(entries))
+	}
+	ce := entries[0]
+	if ce.SourceID != "ttshu8_332220" || ce.OriginalTitle != "剑道第一仙" || ce.OriginalAuthor != "萧瑾瑜" ||
+		ce.CoverURL != "https://img.ttshu8.net/332220/272463.jpg" || ce.ChapterCount != 2747 ||
+		!strings.Contains(ce.Description, "剑道传奇") {
+		t.Fatalf("unexpected ttshu8 catalog entry: %+v", ce)
+	}
+
+	// 2b. Multi-book /type/ parser (ul.list li, 30/page, word_count = bytes/2, completed detection)
+	typeHTML := `<html><head><title>玄幻魔法小说_总点击_天天书吧</title></head><body>
+		<div class="pagelist"><a href="/type/allvisit_1_0_2_0_2.html">下一页</a></div>
+		<ul class="list">
+			<li><a href="/info/440389.html"><img src="https://img.ttshu8.net/440389/349202.jpg" alt="大周第一武夫"><p class="bookname">大周第一武夫</p><p class="author">醉不致死</p><p class="data">字数：<i>6108356</i></p><p class="intro">穿越大周风云</p></a></li>
+		</ul></body></html>`
+	typeDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(typeHTML))
+	tEntries := parseTtshu8CatalogDoc(typeDoc, "xuanhuan")
+	if len(tEntries) != 1 || tEntries[0].SourceID != "ttshu8_440389" || tEntries[0].OriginalAuthor != "醉不致死" ||
+		tEntries[0].WordCount != 3054178 || tEntries[0].Status != "Hoàn thành" ||
+		tEntries[0].CoverURL != "https://img.ttshu8.net/440389/349202.jpg" {
+		t.Fatalf("unexpected ttshu8 /type/ entry: %+v", tEntries)
+	}
+
+	// 2c. Multi-book /quanben/ parser (ul.list li, 50/page, completed + latest_chapter -> chapter_count)
+	qbHTML := `<html><head><title>都市言情全本小说专题推荐</title></head><body>
+		<ul class="list">
+			<li>
+				<a href="/info/21214.html"><img src="https://img.ttshu8.net/21214/94781.jpg"></a>
+				<p class="bookname"><a href="/book/21214/">今天又在修罗场</a></p>
+				<p class="data"><a href="/author/符莲.html">符莲</a><span>都市言情</span><span>完结</span></p>
+				<p class="intro">穿书日常</p>
+				<p class="data">最新：<a href="/book/21214/120616326.html">第五百零七章 结界破开</a></p>
+			</li>
+		</ul></body></html>`
+	qbDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(qbHTML))
+	qEntries := parseTtshu8CatalogDoc(qbDoc, "dushi")
+	if len(qEntries) != 1 || qEntries[0].SourceID != "ttshu8_21214" || qEntries[0].OriginalAuthor != "符莲" ||
+		qEntries[0].Status != "Hoàn thành" || qEntries[0].ChapterCount != 507 {
+		t.Fatalf("unexpected ttshu8 /quanben/ entry: %+v", qEntries)
+	}
+
+	// 3. Info page parser (/info/{id}.html) -> 9 fields + chapter_count + word_count/2 + junshi
+	infoHTML := `<html><body>
+		<h1 class="f21h">剑道第一仙<em>作者：<a href="/author/1">萧瑾瑜</a></em></h1>
+		<img src="https://img.ttshu8.net/332220/272463.jpg">
+		<table>
+			<tr class="infotop"><td><b>小说分类：</b>玄幻魔法</td><td><b>小说状态：</b>已完结</td></tr>
+			<tr><td><b>点击总数：</b>194</td><td><b>全文字数：</b>1283万字</td></tr>
+			<tr><td><b>收藏总数：</b>52</td><td><b>更新时间：</b>(2026-12-27 13:10:08)</td></tr>
+			<tr><td>关于剑道第一仙：主角苏奕重活一世。</td></tr>
+		</table>
+		<div class="latest"><a href="/book/332220/119130633.html">第2747章 万始神宫</a></div>
+	</body></html>`
+	infoDoc, err := goquery.NewDocumentFromReader(strings.NewReader(infoHTML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ie, err := parseTTInfo(infoDoc, "332220")
+	if err != nil {
+		t.Fatalf("parseTTInfo error: %v", err)
+	}
+	if ie.OriginalTitle != "剑道第一仙" || ie.OriginalAuthor != "萧瑾瑜" || ie.Section != "xuanhuan" ||
+		ie.Status != "Hoàn thành" || ie.WordCount != 6415000 || ie.SourceViews != 194 || ie.SourceLikes != 52 ||
+		ie.SourceDate != "2026-12-27" || ie.CoverURL != "https://img.ttshu8.net/332220/272463.jpg" ||
+		ie.ChapterCount != 2747 || ie.LatestChapter != "第2747章 万始神宫" ||
+		!strings.Contains(ie.Description, "主角苏奕") {
+		t.Fatalf("unexpected parseTTInfo result: %+v", ie)
+	}
+
+	// 4. TOC parser skips first <dt> preview ("最新章节") and reads body chapters after second <dt>
+	tocHTML := `<div id="list"><dl>
+		<dt>《剑道第一仙》最新章节</dt>
+		<dd><a href="/book/332220/9999.html">第2747章 万始神宫</a></dd>
+		<dt>《剑道第一仙》正文</dt>
+		<dd><a href="/book/332220/1001.html">第1章 青河剑府</a></dd>
+		<dd><a href="/book/332220/1002.html">第2章 剑气初成</a></dd>
+	</dl></div>`
+	tocDoc, err := goquery.NewDocumentFromReader(strings.NewReader(tocHTML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	toc, err := parseTtshu8TOC(tocDoc, "332220")
+	if err != nil {
+		t.Fatalf("parseTtshu8TOC error: %v", err)
+	}
+	if len(toc) != 2 || toc[0].ExternalID != "1001" || toc[0].OriginalTitle != "第1章 青河剑府" || toc[1].ExternalID != "1002" {
+		t.Fatalf("unexpected ttshu8 TOC: %+v", toc)
+	}
+
+	// 5. Chapter parser extracts clean text from #content
+	chHTML := `<div id="content">青河剑府晨雾未散，少年握紧手中木剑，目光平静如水。<br><br>一阵清风吹过庭院，落叶纷飞。</div>`
+	chDoc, err := goquery.NewDocumentFromReader(strings.NewReader(chHTML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := parseTtshu8Chapter(chDoc)
+	if err != nil || !strings.Contains(body, "青河剑府晨雾未散") || !strings.Contains(body, "落叶纷飞") {
+		t.Fatalf("unexpected ttshu8 chapter body: %q err=%v", body, err)
+	}
+}
+
+func TestCzbooksCatalogParserAndShards(t *testing.T) {
+	// 1. Verify 30 clean shards (15 main + 15 /finish), wangyou->kehuan, lishi->junshi, no normal/danmei/herotic
+	if len(czbooksShards) != 30 {
+		t.Fatalf("expected 30 czbooksShards, got %d", len(czbooksShards))
+	}
+	hasLishi, hasLishiFinish, wangyouOK := false, false, false
+	for _, sh := range czbooksShards {
+		if sh.Path == "normal" || sh.Path == "danmei" || sh.Path == "herotic" || sh.Path == "finish" {
+			t.Fatalf("unexpected excluded shard in czbooksShards: %+v", sh)
+		}
+		if sh.Path == "lishi" && sh.Section == "junshi" {
+			hasLishi = true
+		}
+		if sh.Path == "lishi/finish" && sh.Section == "junshi" {
+			hasLishiFinish = true
+		}
+		if sh.Path == "wangyou" && sh.Section == "kehuan" {
+			wangyouOK = true
+		}
+	}
+	if !hasLishi || !hasLishiFinish || !wangyouOK {
+		t.Fatalf("shard check failed: hasLishi=%v hasLishiFinish=%v wangyouOK=%v", hasLishi, hasLishiFinish, wangyouOK)
+	}
+
+	// 2. Main category page parsing (cover_url, source_date, clean latestCh, chapter_count, likes, views, skip default_no_thumbnail)
+	mainHTML := `<html><head><title>玄幻奇幻小說 | 小說狂人</title></head><body>
+	<ul class="novel-list">
+		<li class="novel-item-wrapper">
+			<div class="novel-item">
+				<div class="novel-item-cover-wrapper">
+					<a href="//czbooks.net/n/cr539l">
+						<div class="novel-item-thumbnail"><img src="https://img.czbooks.net/thumbnail/abc123.jpg?123"></div>
+						<div class="novel-item-title">劍道獨尊</div>
+					</a>
+				</div>
+				<div class="novel-item-author">作者: <a href="//czbooks.net/a/青雲">青雲</a></div>
+				<div class="novel-item-newest-chapter">最新: <a href="//czbooks.net/n/cr539l/crd6h">第五十五章：劍氣沖霄</a></div>
+				<div class="catalog-meta">
+					<div class="novel-item-date">2026-12-28</div>
+					<div class="novel-item-status"><ul class="nav"><li><i class="fas fa-bookmark"></i> 128</li><li><i class="fas fa-eye"></i> 9.5萬</li></ul></div>
+				</div>
+			</div>
+		</li>
+		<li class="novel-item-wrapper">
+			<div class="novel-item">
+				<div class="novel-item-cover-wrapper">
+					<a href="//czbooks.net/n/noimg1">
+						<div class="novel-item-thumbnail"><img src="/images/default_no_thumbnail.jpg"></div>
+						<div class="novel-item-title">無圖測試</div>
+					</a>
+				</div>
+				<div class="novel-item-author">作者: <a>甲</a></div>
+			</div>
+		</li>
+	</ul></body></html>`
+	doc, err := goquery.NewDocumentFromReader(strings.NewReader(mainHTML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := parseCzbooksCatalogDoc(doc, "xuanhuan")
+	if len(entries) != 2 {
+		t.Fatalf("expected 2 entries, got %d", len(entries))
+	}
+	e0 := entries[0]
+	if e0.SourceID != "czbooks_cr539l" || e0.OriginalTitle != "剑道独尊" || e0.OriginalAuthor != "青云" ||
+		e0.Status != "Đang ra" || e0.CoverURL != "https://img.czbooks.net/thumbnail/abc123.jpg?123" ||
+		e0.SourceDate != "2026-12-28" || e0.LatestChapter != "第五十五章：剑气冲霄" || e0.ChapterCount != 55 ||
+		e0.SourceLikes != 128 || e0.SourceViews != 95000 {
+		t.Fatalf("unexpected czbooks main entry: %+v", e0)
+	}
+	if entries[1].CoverURL != "" {
+		t.Fatalf("expected default_no_thumbnail skipped, got %q", entries[1].CoverURL)
+	}
+
+	// 3. /finish page automatically marks Status = "Hoàn thành"
+	finHTML := `<html><head><title>日系、完本小說 | 小說狂人</title></head><body>
+	<ul><li class="active"><a href="//czbooks.net/c/japan/finish">只顯示完本</a></li></ul>
+	<ul class="novel-list">
+		<li class="novel-item-wrapper">
+			<div class="novel-item">
+				<div class="novel-item-cover-wrapper"><a href="//czbooks.net/n/fin01"><div class="novel-item-title">完結物語</div></a></div>
+				<div class="novel-item-author">作者: <a>作者A</a></div>
+			</div>
+		</li>
+	</ul></body></html>`
+	finDoc, err := goquery.NewDocumentFromReader(strings.NewReader(finHTML))
+	if err != nil {
+		t.Fatal(err)
+	}
+	finEntries := parseCzbooksCatalogDoc(finDoc, "tongren")
+	if len(finEntries) != 1 || finEntries[0].Status != "Hoàn thành" || finEntries[0].SourceStatus != "完结" {
+		t.Fatalf("expected Hoàn thành status on /finish tab, got %+v", finEntries)
+	}
+}
+
+func Test17KFreeAnd3YWXParsersAndProviders(t *testing.T) {
+	// 1. 17K registry, 19 free-only shards, junshi 2_22, fixed 2_24=wuxia & 2_3=dushi, registered in liveProviders
+	if len(s17kFreeShards) != 19 {
+		t.Fatalf("expected 19 s17kFreeShards, got %d", len(s17kFreeShards))
+	}
+	hasJunshi, fixedWuxia, fixedDushi := false, false, false
+	for _, sh := range s17kFreeShards {
+		if sh.Path == "2_22_0_0_0" && sh.Section == "junshi" {
+			hasJunshi = true
+		}
+		if sh.Path == "2_24_0_0_1" && sh.Section == "wuxia" {
+			fixedWuxia = true
+		}
+		if sh.Path == "2_3_0_0_1" && sh.Section == "dushi" {
+			fixedDushi = true
+		}
+	}
+	if !hasJunshi || !fixedWuxia || !fixedDushi {
+		t.Fatalf("17k shard check failed: junshi=%v wuxia=%v dushi=%v", hasJunshi, fixedWuxia, fixedDushi)
+	}
+	if _, ok := getLiveProvider("17k"); !ok {
+		t.Fatalf("expected 17k registered in liveProviders")
+	}
+	if _, ok := getLiveProvider("3ywx"); !ok {
+		t.Fatalf("expected 3ywx registered in liveProviders")
+	}
+
+	// 2. 17K style=0 table parser (cover from #mydiv, chapter_count from td.td4, word_count, date, status)
+	html17k := `<html><body><table>
+		<tr class="bg1">
+			<td class="td1">1</td>
+			<td class="td2">[<a href="/all/book/2_21_8_0_0_0_1_0_1.html">东方玄幻</a>]</td>
+			<td class="td3"><span><a class="jt" rel="#mydiv1" href="//www.17k.com/book/3435425.html">天魔之引</a></span></td>
+			<td class="td4"><a href="//www.17k.com/chapter/3435425/50797626.html">第一千一百八十二章 是龙墓</a></td>
+			<td class="td5">2584982</td>
+			<td class="td6"><a href="//user.17k.com/see/www/96324111.html">丁朿</a></td>
+			<td class="td7">2026-12-28 15:26</td>
+			<td class="td8"><em class="fc2">完本</em></td>
+		</tr>
+	</table>
+	<div style="display:none;" id="mydiv1"><img src="http://cdn.static.17k.com/book/189x272/25/54/3435425.jpg-189x272"><li class="bq10">凡人修仙</li></div>
+	</body></html>`
+	doc17k, err := goquery.NewDocumentFromReader(strings.NewReader(html17k))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got17k := parse17kCatalogDoc(doc17k, "xuanhuan")
+	if len(got17k) != 1 {
+		t.Fatalf("expected 1 17k entry, got %d", len(got17k))
+	}
+	e17 := got17k[0]
+	if e17.SourceID != "17k_3435425" || e17.OriginalTitle != "天魔之引" || e17.OriginalAuthor != "丁朿" ||
+		e17.Status != "Hoàn thành" || e17.WordCount != 2584982 || e17.ChapterCount != 1182 ||
+		e17.SourceDate != "2026-12-28" || e17.CoverURL != "https://cdn.static.17k.com/book/189x272/25/54/3435425.jpg-189x272" {
+		t.Fatalf("unexpected 17k table entry: %+v", e17)
+	}
+
+	// 3. 17K TOC marks VIP chapters and Chapter parser strictly refuses VIP
+	toc17kHTML := `<dl class="Volume">
+		<dd><a href="/chapter/3689131/1001.html"><span class="ellipsis">第1章 免费开篇</span></a></dd>
+		<dd><a href="/chapter/3689131/1002.html"><span class="ellipsis vip">第2章 付费章节</span></a></dd>
+	</dl>`
+	toc17kDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(toc17kHTML))
+	toc17k, err := parse17kTOC(toc17kDoc, "3689131")
+	if err != nil || len(toc17k) != 2 || toc17k[0].IsVIP || !toc17k[1].IsVIP {
+		t.Fatalf("unexpected 17k TOC: %+v err=%v", toc17k, err)
+	}
+	freeChDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<div class="readAreaBox"><div class="p"><p>龙吟从骨头缝里钻出来，少年握紧断剑仰望天穹。</p><p class="copy">版权声明</p></div></div>`))
+	chBody, err := parse17kChapter(freeChDoc)
+	if err != nil || !strings.Contains(chBody, "龙吟从骨头缝里钻出来") || strings.Contains(chBody, "版权声明") {
+		t.Fatalf("unexpected 17k free chapter: %q err=%v", chBody, err)
+	}
+	vipChDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(`<div class="vipChapter">本章节为VIP章节，请订阅后阅读</div>`))
+	if _, err := parse17kChapter(vipChDoc); !errors.Is(err, errVIPChapter) {
+		t.Fatalf("expected errVIPChapter for 17k VIP chapter, got %v", err)
+	}
+
+	// 4. 3YWX shards (16 shards: list1..8 incl list4 junshi + full/1..8) & catalog parser
+	if len(ywxShards) != 16 {
+		t.Fatalf("expected 16 ywxShards, got %d", len(ywxShards))
+	}
+	hasYwxJunshi, hasYwxFull := false, false
+	for _, sh := range ywxShards {
+		if sh.Path == "top" || sh.Path == "full" {
+			t.Fatalf("unexpected broken/mixed shard in ywxShards: %+v", sh)
+		}
+		if sh.Path == "list4" && sh.Section == "junshi" {
+			hasYwxJunshi = true
+		}
+		if sh.Path == "full/1" && sh.Section == "xuanhuan" {
+			hasYwxFull = true
+		}
+	}
+	if !hasYwxJunshi || !hasYwxFull {
+		t.Fatalf("3ywx shard check failed: junshi=%v full=%v", hasYwxJunshi, hasYwxFull)
+	}
+
+	ywxHTML := `<dl>
+		<dt><a href="/135/135238/"><img src="/images/135/135238/135238s.jpg"></a></dt>
+		<dd><h3><a href="/135/135238/">签到就变强，宗主她很狂</a></h3></dd>
+		<dd class="book_other">作者：<span><a href="/search.php?q=x">眉东</a></span></dd>
+		<dd class="book_other">状态：完结</dd>
+		<dd class="book_other">更新时间：07-10 01:41:49</dd>
+		<dd class="book_other">最新章节：<a href="/135/135238/217199.html">第46章 你才是被追杀的那个</a></dd>
+	</dl>`
+	ywxDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(ywxHTML))
+	ywxGot := parse3ywxCatalogDoc(ywxDoc, "xuanhuan")
+	if len(ywxGot) != 1 {
+		t.Fatalf("expected 1 3ywx entry, got %d", len(ywxGot))
+	}
+	ey := ywxGot[0]
+	if ey.SourceID != "3ywx_135238" || ey.OriginalAuthor != "眉东" || ey.Status != "Hoàn thành" ||
+		ey.CoverURL != "https://www.3ywx.com/images/135/135238/135238s.jpg" || ey.SourceDate != "07-10 01:41:49" ||
+		ey.ChapterCount != 46 {
+		t.Fatalf("unexpected 3ywx entry: %+v", ey)
+	}
+
+	// 5. 3YWX TOC strips leading duplicate latest-chapter preview
+	ywxTOCHtml := `<div>
+		<a href="/135/135238/217199.html">第46章 最新</a>
+		<a href="/135/135238/217154.html">第1章 穷啊</a>
+		<a href="/135/135238/217199.html">第46章 最新</a>
+	</div>`
+	ywxTOCDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(ywxTOCHtml))
+	ywxTOC, err := parse3ywxTOC(ywxTOCDoc, "135238")
+	if err != nil || len(ywxTOC) != 2 || ywxTOC[0].ExternalID != "217154" || ywxTOC[1].ExternalID != "217199" {
+		t.Fatalf("unexpected 3ywx TOC: %+v err=%v", ywxTOC, err)
 	}
 }

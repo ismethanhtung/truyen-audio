@@ -823,34 +823,37 @@ func scanQimao(ctx context.Context, db *sql.DB) (object, error) {
 
 func fetchNewByProvider(ctx context.Context, db *sql.DB, providerID string) (object, error) {
 	switch providerID {
+	case "czbooks", "qimao", "tadu", "ptwxz", "uukanshu", "trxs", "quanben5", "17k", "3ywx", "ttshu8":
+		st, err := deltaSyncProvider(ctx, db, providerID)
+		if err != nil {
+			return nil, err
+		}
+		return object{
+			"provider":   st.Provider,
+			"pages":      st.Pages,
+			"added":      st.NewItems,
+			"updated":    st.UpdatedItems,
+			"earlyStops": st.EarlyStops,
+			"shards":     st.ShardsTotal,
+			"durationMs": st.DurationMs,
+			"message":    st.Message,
+		}, nil
 	case "", "txt80":
 		return fetchNewFromSource(ctx, db)
 	case "txt520":
 		return scanTXT520(ctx, db)
 	case "zxcs":
 		return scanZXCS(ctx, db)
-	case "qimao":
-		return scanQimao(ctx, db)
-	case "tadu":
-		return scanTadu(ctx, db)
-	case "ptwxz":
-		return scanPTWXZ(ctx, db)
 	case "shuhaige":
 		return scanShuhaige(ctx, db)
-	case "uukanshu":
-		return scanUukanshu(ctx, db)
 	case "twkan":
 		return scanTwkan(ctx, db)
 	case "xbanxia":
 		return scanXbanxia(ctx, db)
-	case "trxs":
-		return scanTrxs(ctx, db)
 	case "quanben":
 		return scanQuanben(ctx, db)
-	case "czbooks":
-		return scanCzbooks(ctx, db)
 	default:
-		return nil, validation("Nguồn này hiện đang bị chặn bot hoặc chưa hỗ trợ quét trực tiếp.")
+		return nil, validation("Nguồn này hiện đang bị chặn bot hoặc chưa hỗ trợ cập nhật nhanh.")
 	}
 }
 

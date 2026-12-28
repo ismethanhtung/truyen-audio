@@ -31,6 +31,22 @@ type SourceItem = {
     inserted: number;
     note: string;
   };
+  delta_job?: {
+    state: string;
+    next_page: number;
+    inserted: number;
+    note: string;
+    updated_at?: number;
+  };
+};
+
+type DeltaAllStatus = {
+  state: string;
+  running?: boolean;
+  next_page?: number;
+  inserted?: number;
+  note?: string;
+  updated_at?: number;
 };
 
 // Known parser capabilities for quick at-a-glance visibility
@@ -86,8 +102,8 @@ const CAPABILITIES: Record<
     author: true,
     genre: true,
     chaptersAtCrawl: "est",
-    words: false,
-    views: false,
+    words: true,
+    views: true,
     likes: false,
     stream: "ok",
   },
@@ -103,8 +119,8 @@ const CAPABILITIES: Record<
   trxs: {
     author: true,
     genre: true,
-    chaptersAtCrawl: "lazy",
-    words: false,
+    chaptersAtCrawl: "est",
+    words: true,
     views: false,
     likes: false,
     stream: "ok",
@@ -131,9 +147,9 @@ const CAPABILITIES: Record<
     author: true,
     genre: true,
     chaptersAtCrawl: "est",
-    words: false,
-    views: false,
-    likes: false,
+    words: true,
+    views: true,
+    likes: true,
     stream: "ok",
   },
   quanben5: {
@@ -206,7 +222,7 @@ const CAPABILITIES: Record<
     words: true,
     views: false,
     likes: false,
-    stream: "vip",
+    stream: "ok",
   },
   jjwxc: {
     author: true,
@@ -295,6 +311,7 @@ export function SourcesPanel({
     chapters: number;
     url: string;
   } | null>(null);
+  const [deltaStatus, setDeltaStatus] = useState<DeltaAllStatus | null>(null);
 
   const inFlightRef = useRef(false);
   const load = (silent = false) => {
@@ -302,9 +319,13 @@ export function SourcesPanel({
     inFlightRef.current = true;
     if (!silent) setLoading(true);
     setError("");
-    request<SourceItem[]>("sources")
-      .then((next) => {
+    Promise.all([
+      request<SourceItem[]>("sources"),
+      request<DeltaAllStatus>("sources/delta-status").catch(() => null),
+    ])
+      .then(([next, dStatus]) => {
         setSources(next);
+        if (dStatus) setDeltaStatus(dStatus);
         try {
           sessionStorage.setItem(
             "thongtha_admin_sources_v1",
@@ -325,7 +346,9 @@ export function SourcesPanel({
     load(sources.length > 0);
   }, []);
 
-  const anyRunning = sources.some((s) => s.crawl_job?.state === "running");
+  const anyRunning =
+    sources.some((s) => s.crawl_job?.state === "running") ||
+    Boolean(deltaStatus?.running);
   useEffect(() => {
     if (!anyRunning) return;
     const t = window.setInterval(() => load(true), 3000);
@@ -348,6 +371,22 @@ export function SourcesPanel({
       load(true);
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      setBusyKey("");
+    }
+  }
+
+  async function handleDeltaAll() {
+    if (busyKey) return;
+    setBusyKey("delta-all");
+    setError("");
+    setNotice("");
+    try {
+      const res = await request<{ message: string }>("sources/delta-all", {});
+      setNotice(res.message);
+      load(true);
+    } catch (err) {
+      setError(errorMessage(err));
     } finally {
       setBusyKey("");
     }
@@ -458,6 +497,16 @@ export function SourcesPanel({
           <button
             type="button"
             className="primary"
+            onClick={() => void handleDeltaAll()}
+            disabled={busyKey !== "" || Boolean(deltaStatus?.running)}
+            title="Quét biên tự dừng (Early-Stop) + Sitemap đuôi để lấy truyện mới & cập nhật số chương mới trong vài chục giây mà không cần cào lại toàn kho"
+          >
+            {busyKey === "delta-all" || deltaStatus?.running
+              ? "🔄 Đang cập nhật mới…"
+              : "🔄 Cập nhật mới tất cả"}
+          </button>
+          <button
+            type="button"
             onClick={() => void handleCrawlAll(false)}
             disabled={busyKey !== ""}
           >
@@ -613,6 +662,34 @@ export function SourcesPanel({
           </a>
         )}
       </form>
+
+      {deltaStatus?.note && (
+        <div
+          className="ht-card"
+          style={{
+            marginBottom: 10,
+            padding: "8px 12px",
+            fontSize: 12.5,
+            background: deltaStatus.running ? "#eff6ff" : "#f8fafc",
+            border: deltaStatus.running
+              ? "1px solid #93c5fd"
+              : "1px solid #e2e8f0",
+            color: "#1e3a8a",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          <span>
+            <strong>Smart Delta Sync:</strong> {deltaStatus.note}
+          </span>
+          <span style={{ fontSize: 11.5, color: "#64748b" }}>
+            Tự động chạy ngầm mỗi 6h (Early-Stop + Sitemap đuôi)
+          </span>
+        </div>
+      )}
 
       {error && (
         <div
@@ -915,13 +992,14 @@ export function SourcesPanel({
                               type="button"
                               style={{ padding: "4px 8px", fontSize: 12 }}
                               disabled={busyKey !== ""}
+                              title="Cập nhật nhanh truyện mới & chương mới của nguồn này (Early-Stop khi chạm mốc cũ)"
                               onClick={() =>
                                 void runSourceAction(src.id, "fetch-new")
                               }
                             >
                               {busyKey === src.id + ":fetch-new"
                                 ? "…"
-                                : "＋ Nhanh"}
+                                : "🔄 Mới"}
                             </button>
                           )}
                           {!src.crawl_supported && (
@@ -942,6 +1020,17 @@ export function SourcesPanel({
                             }}
                           >
                             {src.crawl_job.note}
+                          </div>
+                        )}
+                        {src.delta_job?.note && (
+                          <div
+                            style={{
+                              fontSize: 11,
+                              marginTop: 3,
+                              color: "#2563eb",
+                            }}
+                          >
+                            🔄 {src.delta_job.note}
                           </div>
                         )}
                       </td>

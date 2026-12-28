@@ -375,13 +375,16 @@ func TestSuite_FeaturedBooksAndLibraryHideBlocked(t *testing.T) {
 
 func TestSuite_CrawlerHygieneAndGenreMapping(t *testing.T) {
 	forbidden := map[string]bool{
-		"finish": true, "short": true, "girl": true,
+		"finish": true, "normal": true, "all": true, "favorite": true,
 		"danmei": true, "baihe": true, "blerotic": true,
-		"herotic": true, "lishi": true, "po18": true,
+		"herotic": true, "hot": true, "po18": true,
 	}
 	for _, sh := range czbooksShards {
 		if forbidden[sh.Path] {
 			t.Errorf("forbidden high-risk/mixed CZBooks shard %q must NOT be crawled", sh.Path)
+		}
+		if (sh.Path == "lishi" || sh.Path == "lishi/finish") && sh.Section != "junshi" {
+			t.Errorf("CZBooks %q must map to junshi (archived+auto-blacklisted), got %q", sh.Path, sh.Section)
 		}
 	}
 	if got := mapQimaoCategory("未知分类XYZ"); got != "qita" {

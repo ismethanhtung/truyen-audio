@@ -575,9 +575,17 @@ func (trxsProvider) ID() string { return "trxs" }
 
 func parseTrxsMetadata(doc *goquery.Document, extID string) (*SourceMeta, error) {
 	pageURL := fmt.Sprintf("https://www.trxs.cc/tongren/%s.html", extID)
-	rawTitle := strings.TrimSpace(doc.Find(".book_info .infos h1").First().Text())
-	if rawTitle == "" {
+	rawHeading := strings.TrimSpace(doc.Find(".book_info .infos h1").First().Text())
+	if rawHeading == "" {
 		return nil, validation("TRXS: không đọc được tên truyện.")
+	}
+	var chCount int
+	if m := reTrxsChapterRange.FindStringSubmatch(rawHeading); m != nil {
+		chCount, _ = strconv.Atoi(m[1])
+	}
+	rawTitle := strings.TrimSpace(reParenCount.ReplaceAllString(rawHeading, ""))
+	if rawTitle == "" {
+		rawTitle = rawHeading
 	}
 	rawAuthor := strings.TrimSpace(doc.Find(".book_info .infos .date a").First().Text())
 	coverURL := resolveAbsURL(pageURL, doc.Find(".book_info .pic img").First().AttrOr("src", ""))
@@ -588,10 +596,11 @@ func parseTrxsMetadata(doc *goquery.Document, extID string) (*SourceMeta, error)
 		SourceURL:      pageURL,
 		OriginalTitle:  rawTitle,
 		OriginalAuthor: rawAuthor,
-		Genre:          "Đam mỹ, đồng nhân",
+		Genre:          "Đồng nhân",
 		Status:         "Đang ra",
 		Description:    cut(desc, 3000),
 		CoverURL:       coverURL,
+		ChapterCount:   chCount,
 		Health:         "active",
 	}, nil
 }
@@ -749,6 +758,244 @@ func (quanbenProvider) FetchChapter(ctx context.Context, extID, _, chExtID strin
 		return "", err
 	}
 	return parseQuanbenChapter(doc)
+}
+
+// ===================== 11b. QUANBEN5 (全本小说网5 - Completed / Full Novels, Simplified) =====================
+
+type quanben5Provider struct{}
+
+func (quanben5Provider) ID() string { return "quanben5" }
+
+func parseQuanben5Metadata(doc *goquery.Document, extID string) (*SourceMeta, error) {
+	pageURL := fmt.Sprintf("https://www.quanben5.com/n/%s/", extID)
+	rawTitle := strings.TrimSpace(doc.Find(".pic_txt_list h3 span, .pic_txt_list h3, h1").First().Text())
+	if rawTitle == "" {
+		rawTitle = strings.TrimSpace(doc.Find("meta[property='og:title']").First().AttrOr("content", ""))
+	}
+	if rawTitle == "" {
+		return nil, validation("Quanben5: không đọc được tên truyện.")
+	}
+	rawAuthor := strings.TrimSpace(doc.Find(".pic_txt_list span.author, span[itemprop='author']").First().Text())
+	coverURL := resolveAbsURL(pageURL, doc.Find(".pic_txt_list .pic img, img[itemprop='image']").First().AttrOr("src", ""))
+	desc := strings.TrimSpace(doc.Find(".description p, p.description").First().Text())
+	desc = strings.TrimPrefix(desc, "简")
+	genreZh := strings.TrimSpace(doc.Find(".pic_txt_list .info span, span[itemprop='category']").Eq(1).Text())
+	return &SourceMeta{
+		Provider:       "quanben5",
+		ExternalID:     extID,
+		SourceURL:      pageURL,
+		OriginalTitle:  rawTitle,
+		OriginalAuthor: stripAuthorLabel(rawAuthor),
+		Genre:          mapZhGenre(genreZh),
+		Status:         "Hoàn thành",
+		Description:    cut(strings.TrimSpace(desc), 3000),
+		CoverURL:       coverURL,
+		Health:         "active",
+	}, nil
+}
+
+func parseQuanben5TOC(doc *goquery.Document, extID string) ([]TOCEntry, error) {
+	var out []TOCEntry
+	seen := map[string]bool{}
+	reHref := regexp.MustCompile(`/n/` + regexp.QuoteMeta(extID) + `/(\d+)\.html`)
+	doc.Find("a[href*='/n/']").Each(func(_ int, a *goquery.Selection) {
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		m := reHref.FindStringSubmatch(href)
+		if m == nil || seen[m[1]] {
+			return
+		}
+		t := strings.TrimSpace(a.Text())
+		if t == "" {
+			return
+		}
+		seen[m[1]] = true
+		out = append(out, TOCEntry{
+			Seq:           len(out) + 1,
+			ExternalID:    m[1],
+			OriginalTitle: cut(t, 250),
+		})
+	})
+	if len(out) == 0 {
+		return nil, validation("Quanben5: không tìm thấy danh sách chương.")
+	}
+	return out, nil
+}
+
+func parseQuanben5Chapter(doc *goquery.Document) (string, error) {
+	body := cleanAudioChapterText(extractSelectionBody(doc.Find("#content")))
+	if utf8.RuneCountInString(body) < 10 {
+		return "", validation("Quanben5: nội dung chương quá ngắn.")
+	}
+	return body, nil
+}
+
+func (quanben5Provider) FetchMetadata(ctx context.Context, extID, _ string) (*SourceMeta, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.quanben5.com/n/%s/", extID))
+	if err != nil {
+		return nil, err
+	}
+	return parseQuanben5Metadata(doc, extID)
+}
+
+func (quanben5Provider) FetchTOC(ctx context.Context, extID, _ string) ([]TOCEntry, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.quanben5.com/n/%s/xiaoshuo.html", extID))
+	if err != nil {
+		return nil, fmt.Errorf("Quanben5 mục lục: %w", err)
+	}
+	return parseQuanben5TOC(doc, extID)
+}
+
+func (quanben5Provider) FetchChapter(ctx context.Context, extID, _, chExtID string) (string, error) {
+	chURL := fmt.Sprintf("https://www.quanben5.com/n/%s/%s.html", extID, strings.TrimSuffix(chExtID, ".html"))
+	doc, err := fetchExternalDoc(ctx, chURL)
+	if err != nil {
+		return "", err
+	}
+	return parseQuanben5Chapter(doc)
+}
+
+// ===================== 11c. TTSHU8 (天天书吧 - Pull-on-Read, Simplified) =====================
+
+type ttshu8Provider struct{}
+
+func (ttshu8Provider) ID() string { return "ttshu8" }
+
+func parseTtshu8Metadata(doc *goquery.Document, extID string) (*SourceMeta, error) {
+	entry, err := parseTTInfo(doc, extID)
+	if err != nil {
+		return nil, validation("TTShu8: không đọc được thông tin truyện.")
+	}
+	genreLabel := sections[entry.Section]
+	if genreLabel == "" {
+		genreLabel = "Khác"
+	}
+	// Strip appended latestCh from ephemeral description
+	desc := entry.Description
+	if entry.LatestChapter != "" {
+		desc = strings.TrimSpace(strings.TrimSuffix(desc, entry.LatestChapter))
+	}
+	return &SourceMeta{
+		Provider:       "ttshu8",
+		ExternalID:     extID,
+		SourceURL:      entry.SourceURL,
+		OriginalTitle:  entry.OriginalTitle,
+		OriginalAuthor: entry.OriginalAuthor,
+		Genre:          genreLabel,
+		Status:         entry.Status,
+		Description:    cut(desc, 3000),
+		CoverURL:       entry.CoverURL,
+		ChapterCount:   entry.ChapterCount,
+		WordCount:      entry.WordCount,
+		SourceViews:    entry.SourceViews,
+		SourceLikes:    entry.SourceLikes,
+		LatestChapter:  entry.LatestChapter,
+		Health:         "active",
+	}, nil
+}
+
+func parseTtshu8TOC(doc *goquery.Document, extID string) ([]TOCEntry, error) {
+	dl := doc.Find("#list dl").First()
+	dtCount := dl.Find("dt").Length()
+	// TTShu8 #list dl has 2 <dt> headers: first is "最新章节" (reverse preview), second is "正文" (Chapter 1..N)
+	skipUntilDT := 0
+	if dtCount >= 2 {
+		skipUntilDT = 2
+	}
+	seenDT := 0
+	seen := map[string]bool{}
+	prefix := "/book/" + extID + "/"
+	var out []TOCEntry
+	dl.Children().Each(func(_ int, child *goquery.Selection) {
+		nodeName := goquery.NodeName(child)
+		if nodeName == "dt" {
+			seenDT++
+			return
+		}
+		if skipUntilDT > 0 && seenDT < skipUntilDT {
+			return
+		}
+		if nodeName != "dd" {
+			return
+		}
+		a := child.Find("a").First()
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		if !strings.HasPrefix(href, prefix) {
+			return
+		}
+		chID := extractChapterIDFromHref(href)
+		if chID == "" || seen[chID] {
+			return
+		}
+		t := strings.TrimSpace(a.Text())
+		if t == "" {
+			return
+		}
+		seen[chID] = true
+		out = append(out, TOCEntry{
+			Seq:           len(out) + 1,
+			ExternalID:    chID,
+			OriginalTitle: cut(t, 250),
+		})
+	})
+	if len(out) == 0 {
+		doc.Find("#list dl dd a").Each(func(_ int, a *goquery.Selection) {
+			href := strings.TrimSpace(a.AttrOr("href", ""))
+			if !strings.HasPrefix(href, prefix) {
+				return
+			}
+			chID := extractChapterIDFromHref(href)
+			if chID == "" || seen[chID] {
+				return
+			}
+			t := strings.TrimSpace(a.Text())
+			if t == "" {
+				return
+			}
+			seen[chID] = true
+			out = append(out, TOCEntry{
+				Seq:           len(out) + 1,
+				ExternalID:    chID,
+				OriginalTitle: cut(t, 250),
+			})
+		})
+	}
+	if len(out) == 0 {
+		return nil, validation("TTShu8: không tìm thấy danh sách chương.")
+	}
+	return out, nil
+}
+
+func parseTtshu8Chapter(doc *goquery.Document) (string, error) {
+	body := cleanAudioChapterText(extractSelectionBody(doc.Find("#content")))
+	if utf8.RuneCountInString(body) < 10 {
+		return "", validation("TTShu8: nội dung chương quá ngắn.")
+	}
+	return body, nil
+}
+
+func (ttshu8Provider) FetchMetadata(ctx context.Context, extID, _ string) (*SourceMeta, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.ttshu8.net/info/%s.html", extID))
+	if err != nil {
+		return nil, err
+	}
+	return parseTtshu8Metadata(doc, extID)
+}
+
+func (ttshu8Provider) FetchTOC(ctx context.Context, extID, _ string) ([]TOCEntry, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.ttshu8.net/book/%s/", extID))
+	if err != nil {
+		return nil, fmt.Errorf("TTShu8 mục lục: %w", err)
+	}
+	return parseTtshu8TOC(doc, extID)
+}
+
+func (ttshu8Provider) FetchChapter(ctx context.Context, extID, _, chExtID string) (string, error) {
+	chURL := fmt.Sprintf("https://www.ttshu8.net/book/%s/%s.html", extID, strings.TrimSuffix(chExtID, ".html"))
+	doc, err := fetchExternalDoc(ctx, chURL)
+	if err != nil {
+		return "", err
+	}
+	return parseTtshu8Chapter(doc)
 }
 
 // ===================== 12. CZBOOKS (小说狂人 - Traditional -> Simplified) =====================
@@ -1025,4 +1272,252 @@ func (jjwxcProvider) FetchChapter(ctx context.Context, extID, _, chExtID string)
 		return "", fmt.Errorf("JJWXC chapter HTTP %d", code)
 	}
 	return parseJJWXCChapterJSON(raw)
+}
+
+// ===================== 14. 17K (17K小说网 - Free Books & Free Chapters ONLY, Strictly Refuses VIP) =====================
+
+type k17Provider struct{}
+
+func (k17Provider) ID() string { return "17k" }
+
+func parse17kMetadata(doc *goquery.Document, extID string) (*SourceMeta, error) {
+	pageURL := fmt.Sprintf("https://www.17k.com/book/%s.html", extID)
+	rawTitle := strings.TrimSpace(doc.Find("meta[property='og:novel:book_name']").First().AttrOr("content", ""))
+	if rawTitle == "" {
+		rawTitle = strings.TrimSpace(doc.Find(".Info h1 a, h1").First().Text())
+	}
+	if rawTitle == "" {
+		return nil, validation("17K: không đọc được tên truyện.")
+	}
+	rawAuthor := strings.TrimSpace(doc.Find("meta[property='og:novel:author']").First().AttrOr("content", ""))
+	if rawAuthor == "" {
+		rawAuthor = strings.TrimSpace(doc.Find(".AuthorInfo .author a.name, .Info .author a").First().Text())
+	}
+	coverURL := resolveAbsURL(pageURL, doc.Find("meta[property='og:image']").First().AttrOr("content", ""))
+	if coverURL == "" {
+		coverURL = resolveAbsURL(pageURL, doc.Find(".BookLeft img.book, #bookCover img").First().AttrOr("src", ""))
+	}
+	coverURL = strings.Replace(coverURL, "http://cdn.static.17k.com/", "https://cdn.static.17k.com/", 1)
+	desc := strings.TrimSpace(doc.Find("meta[property='og:description']").First().AttrOr("content", ""))
+	if desc == "" {
+		desc = strings.TrimSpace(doc.Find("p.intro a, p.intro").First().Text())
+	}
+	genreZh := strings.TrimSpace(doc.Find("meta[property='og:novel:category']").First().AttrOr("content", ""))
+	statusZh := strings.TrimSpace(doc.Find("meta[property='og:novel:status']").First().AttrOr("content", ""))
+	status := "Đang ra"
+	if strings.Contains(statusZh, "完") {
+		status = "Hoàn thành"
+	}
+	return &SourceMeta{
+		Provider:       "17k",
+		ExternalID:     extID,
+		SourceURL:      pageURL,
+		OriginalTitle:  rawTitle,
+		OriginalAuthor: stripAuthorLabel(rawAuthor),
+		Genre:          mapZhGenre(genreZh),
+		Status:         status,
+		Description:    cut(desc, 3000),
+		CoverURL:       coverURL,
+		Health:         "active",
+	}, nil
+}
+
+func parse17kTOC(doc *goquery.Document, extID string) ([]TOCEntry, error) {
+	var out []TOCEntry
+	seen := map[string]bool{}
+	reCh := regexp.MustCompile(`/chapter/` + regexp.QuoteMeta(extID) + `/(\d+)\.html`)
+	doc.Find("dl.Volume dd a[href*='/chapter/'], a[href*='/chapter/']").Each(func(_ int, a *goquery.Selection) {
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		m := reCh.FindStringSubmatch(href)
+		if m == nil || seen[m[1]] {
+			return
+		}
+		span := a.Find("span.ellipsis").First()
+		t := strings.TrimSpace(span.Text())
+		if t == "" {
+			t = strings.TrimSpace(a.Text())
+		}
+		if t == "" {
+			return
+		}
+		cls := strings.ToLower(span.AttrOr("class", "") + " " + a.AttrOr("class", ""))
+		seen[m[1]] = true
+		out = append(out, TOCEntry{
+			Seq:           len(out) + 1,
+			ExternalID:    m[1],
+			OriginalTitle: cut(t, 250),
+			IsVIP:         strings.Contains(cls, "vip"),
+		})
+	})
+	if len(out) == 0 {
+		return nil, validation("17K: không tìm thấy danh sách chương.")
+	}
+	return out, nil
+}
+
+func parse17kChapter(doc *goquery.Document) (string, error) {
+	// Strictly refuse VIP / paywalled chapters (never bypass VIP/DRM)
+	if doc.Find(".vipChapter, #vipChapter, .buyChapter, .vip-box").Length() > 0 {
+		return "", errVIPChapter
+	}
+	sel := doc.Find(".readAreaBox .p").First()
+	if sel.Length() == 0 {
+		sel = doc.Find("div.p").First()
+	}
+	clone := sel.Clone()
+	clone.Find("p.copy, .qrcode, .author-say, script, style").Remove()
+	body := cleanAudioChapterText(extractSelectionBody(clone))
+	if strings.Contains(body, "本章节为VIP") || strings.Contains(body, "请订阅后阅读") || strings.Contains(body, "需要购买本章节") {
+		return "", errVIPChapter
+	}
+	if utf8.RuneCountInString(body) < 10 {
+		return "", errVIPChapter
+	}
+	return body, nil
+}
+
+func (k17Provider) FetchMetadata(ctx context.Context, extID, _ string) (*SourceMeta, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.17k.com/book/%s.html", extID))
+	if err != nil {
+		return nil, err
+	}
+	return parse17kMetadata(doc, extID)
+}
+
+func (k17Provider) FetchTOC(ctx context.Context, extID, _ string) ([]TOCEntry, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.17k.com/list/%s.html", extID))
+	if err != nil {
+		return nil, fmt.Errorf("17K mục lục: %w", err)
+	}
+	return parse17kTOC(doc, extID)
+}
+
+func (k17Provider) FetchChapter(ctx context.Context, extID, _, chExtID string) (string, error) {
+	chURL := fmt.Sprintf("https://www.17k.com/chapter/%s/%s.html", extID, strings.TrimSuffix(chExtID, ".html"))
+	doc, err := fetchExternalDoc(ctx, chURL)
+	if err != nil {
+		return "", err
+	}
+	return parse17kChapter(doc)
+}
+
+// ===================== 15. 3YWX (三月文学 - Pull-on-Read, Simplified) =====================
+
+type ywx3Provider struct{}
+
+func (ywx3Provider) ID() string { return "3ywx" }
+
+func ywx3BookURL(extID, sourceURL string) string {
+	if strings.Contains(sourceURL, "3ywx.com/") {
+		return strings.TrimRight(sourceURL, "/") + "/"
+	}
+	n := parseNum(extID)
+	return fmt.Sprintf("https://www.3ywx.com/%d/%s/", n/1000, extID)
+}
+
+func parse3ywxMetadata(doc *goquery.Document, extID, bookURL string) (*SourceMeta, error) {
+	rawTitle := strings.TrimSpace(doc.Find("meta[property='og:novel:book_name']").First().AttrOr("content", ""))
+	if rawTitle == "" {
+		rawTitle = strings.TrimSpace(doc.Find("h1").First().Text())
+	}
+	if rawTitle == "" {
+		return nil, validation("3YWX: không đọc được tên truyện.")
+	}
+	rawAuthor := strings.TrimSpace(doc.Find("meta[property='og:novel:author']").First().AttrOr("content", ""))
+	coverURL := resolveAbsURL(bookURL, doc.Find("meta[property='og:image']").First().AttrOr("content", ""))
+	desc := strings.TrimSpace(doc.Find("meta[property='og:description']").First().AttrOr("content", ""))
+	genreZh := strings.TrimSpace(doc.Find("meta[property='og:novel:category']").First().AttrOr("content", ""))
+	statusZh := strings.TrimSpace(doc.Find("meta[property='og:novel:status']").First().AttrOr("content", ""))
+	status := "Đang ra"
+	if strings.Contains(statusZh, "完") {
+		status = "Hoàn thành"
+	}
+	return &SourceMeta{
+		Provider:       "3ywx",
+		ExternalID:     extID,
+		SourceURL:      bookURL,
+		OriginalTitle:  rawTitle,
+		OriginalAuthor: stripAuthorLabel(rawAuthor),
+		Genre:          mapZhGenre(genreZh),
+		Status:         status,
+		Description:    cut(desc, 3000),
+		CoverURL:       coverURL,
+		Health:         "active",
+	}, nil
+}
+
+func parse3ywxTOC(doc *goquery.Document, extID string) ([]TOCEntry, error) {
+	var out []TOCEntry
+	seen := map[string]bool{}
+	reCh := regexp.MustCompile(`/\d+/` + regexp.QuoteMeta(extID) + `/(\d+)\.html`)
+	// Prefer chapter list container; skip header latest-chapter preview link if duplicated
+	sel := doc.Find("#list dd a, .book_list li a, .chapterlist dd a")
+	if sel.Length() == 0 {
+		sel = doc.Find("a[href$='.html']")
+	}
+	var raw []TOCEntry
+	sel.Each(func(_ int, a *goquery.Selection) {
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		m := reCh.FindStringSubmatch(href)
+		if m == nil {
+			return
+		}
+		t := strings.TrimSpace(a.Text())
+		if t == "" {
+			return
+		}
+		raw = append(raw, TOCEntry{ExternalID: m[1], OriginalTitle: cut(t, 250)})
+	})
+	// If the first item equals the last item (latest-chapter preview at top of page), drop leading preview
+	if len(raw) >= 2 && raw[0].ExternalID == raw[len(raw)-1].ExternalID {
+		raw = raw[1:]
+	}
+	for _, it := range raw {
+		if seen[it.ExternalID] {
+			continue
+		}
+		seen[it.ExternalID] = true
+		it.Seq = len(out) + 1
+		out = append(out, it)
+	}
+	if len(out) == 0 {
+		return nil, validation("3YWX: không tìm thấy danh sách chương.")
+	}
+	return out, nil
+}
+
+func parse3ywxChapter(doc *goquery.Document) (string, error) {
+	sel := doc.Find("#content, #htmlContent, #chaptercontent, .content, .showtxt").First()
+	body := cleanAudioChapterText(extractSelectionBody(sel))
+	if utf8.RuneCountInString(body) < 10 {
+		return "", validation("3YWX: nội dung chương quá ngắn.")
+	}
+	return body, nil
+}
+
+func (ywx3Provider) FetchMetadata(ctx context.Context, extID, sourceURL string) (*SourceMeta, error) {
+	u := ywx3BookURL(extID, sourceURL)
+	doc, err := fetchExternalDoc(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return parse3ywxMetadata(doc, extID, u)
+}
+
+func (ywx3Provider) FetchTOC(ctx context.Context, extID, sourceURL string) ([]TOCEntry, error) {
+	u := ywx3BookURL(extID, sourceURL)
+	doc, err := fetchExternalDoc(ctx, u)
+	if err != nil {
+		return nil, fmt.Errorf("3YWX mục lục: %w", err)
+	}
+	return parse3ywxTOC(doc, extID)
+}
+
+func (ywx3Provider) FetchChapter(ctx context.Context, extID, sourceURL, chExtID string) (string, error) {
+	base := ywx3BookURL(extID, sourceURL)
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("%s%s.html", base, strings.TrimSuffix(chExtID, ".html")))
+	if err != nil {
+		return "", err
+	}
+	return parse3ywxChapter(doc)
 }

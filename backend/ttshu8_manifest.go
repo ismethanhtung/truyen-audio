@@ -14,8 +14,11 @@ import (
 
 const ttRoot = "https://www.ttshu8.net/"
 
-var ttInfoMap = regexp.MustCompile(`^https://www\.ttshu8\.net/sitemap/info_[0-9]+\.xml$`)
-var ttBookInfo = regexp.MustCompile(`^https://www\.ttshu8\.net/info/([0-9]{1,16})\.html$`)
+var (
+	ttInfoMap  = regexp.MustCompile(`^https://www\.ttshu8\.net/sitemap/info_[0-9]+\.xml$`)
+	ttBookInfo = regexp.MustCompile(`^https://www\.ttshu8\.net/info/([0-9]{1,16})\.html$`)
+	reTTDate   = regexp.MustCompile(`\d{4}-\d{2}-\d{2}`)
+)
 
 // Stage IDs only. Never follow chapter or search links from the sitemap.
 func ttLocations(doc *goquery.Document, selector string, pattern *regexp.Regexp) []string {
@@ -48,16 +51,125 @@ func stageTT(ctx context.Context, db *sql.DB, ids []string) error {
 
 func parseTTInfo(doc *goquery.Document, id string) (catalogEntry, error) {
 	head := doc.Find("h1.f21h").First()
-	author := strings.TrimSpace(head.Find("em a").First().Text())
+	author := stripAuthorLabel(strings.TrimSpace(head.Find("em a").First().Text()))
+	if author == "" {
+		author = stripAuthorLabel(strings.TrimSpace(head.Find("em").First().Text()))
+	}
 	title := strings.TrimSpace(head.Contents().First().Text())
 
-	genre := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(doc.Find("tr.infotop td").First().Text()), "小说分类："))
-	sections := map[string]string{"玄幻魔法": "xuanhuan", "武侠修真": "wuxia", "都市言情": "dushi", "历史军事": "junshi", "侦探推理": "kehuan", "网游动漫": "wangyou", "科幻小说": "kehuan", "恐怖灵异": "kehuan", "散文诗词": "wenxue", "其他类型": "qita"}
-	section := sections[genre]
+	var genre, statusZh, intro, sourceDate string
+	var wordCount, sourceViews, sourceLikes int64
+	doc.Find("td").Each(func(_ int, td *goquery.Selection) {
+		t := strings.TrimSpace(td.Text())
+		if t == "" {
+			return
+		}
+		if genre == "" && strings.Contains(t, "小说分类：") {
+			if _, after, ok := strings.Cut(t, "小说分类："); ok {
+				genre = strings.TrimSpace(after)
+			}
+		}
+		if statusZh == "" && strings.Contains(t, "小说状态：") {
+			if _, after, ok := strings.Cut(t, "小说状态："); ok {
+				statusZh = strings.TrimSpace(after)
+			}
+		}
+		if wordCount == 0 && strings.Contains(t, "全文字数：") {
+			if _, after, ok := strings.Cut(t, "全文字数："); ok {
+				// TTShu8 reports byte length (~2x real character count, verified on 332220) -> divide by 2
+				wordCount = parseChineseCount(after) / 2
+			}
+		}
+		if sourceViews == 0 && strings.Contains(t, "点击总数：") {
+			if _, after, ok := strings.Cut(t, "点击总数："); ok {
+				sourceViews = parseChineseCount(after)
+			}
+		}
+		if sourceLikes == 0 && strings.Contains(t, "收藏总数：") {
+			if _, after, ok := strings.Cut(t, "收藏总数："); ok {
+				sourceLikes = parseChineseCount(after)
+			}
+		}
+		if sourceDate == "" && strings.Contains(t, "更新时间：") {
+			if m := reTTDate.FindString(t); m != "" {
+				sourceDate = m
+			}
+		}
+		if intro == "" && strings.HasPrefix(t, "关于") && strings.Contains(t, "：") {
+			if _, after, ok := strings.Cut(t, "："); ok {
+				intro = strings.TrimSpace(after)
+			}
+		}
+	})
+
+	ttSections := map[string]string{
+		"玄幻魔法": "xuanhuan", "武侠修真": "wuxia", "都市言情": "dushi",
+		"历史军事": "junshi", "侦探推理": "kehuan", "网游动漫": "wangyou",
+		"科幻小说": "kehuan", "恐怖灵异": "kehuan", "散文诗词": "wenxue", "其他类型": "qita",
+	}
+	section := ttSections[genre]
+	if section == "" && genre != "" {
+		section = mapQimaoCategory(genre)
+	}
 	if title == "" || author == "" || section == "" {
 		return catalogEntry{}, fmt.Errorf("TTShu8 thiếu metadata ID %s", id)
 	}
-	return catalogEntry{SourceID: "ttshu8_" + id, Number: parseNum(id), Provider: "ttshu8", OriginalTitle: title, OriginalAuthor: author, Section: section, SourceStatus: genre, SourceURL: ttRoot + "book/" + id + "/"}, nil
+
+	status := "Đang ra"
+	if strings.Contains(statusZh, "完") {
+		status = "Hoàn thành"
+	}
+
+	// Cover image: first img matching img.ttshu8.net/{id}/ or inside book info
+	var coverURL string
+	doc.Find("img").Each(func(_ int, img *goquery.Selection) {
+		if coverURL != "" {
+			return
+		}
+		src := strings.TrimSpace(img.AttrOr("src", ""))
+		if strings.Contains(src, "/"+id+"/") {
+			coverURL = resolveAbsURL(ttRoot, src)
+		}
+	})
+
+	// Latest chapter link: first <a href="/book/{id}/{ch}.html"> on /info/{id}.html
+	var latestCh string
+	prefix := "/book/" + id + "/"
+	doc.Find("a[href]").Each(func(_ int, a *goquery.Selection) {
+		if latestCh != "" {
+			return
+		}
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		if strings.HasPrefix(href, prefix) && strings.HasSuffix(href, ".html") {
+			if t := strings.TrimSpace(a.Text()); t != "" {
+				latestCh = t
+			}
+		}
+	})
+	chCount := extractChapterCountFromTitle(latestCh)
+	// Pass intro + latestCh into Description for Gate 2 safety scan (stripped before DB save!)
+	safetyDesc := strings.TrimSpace(intro + "\n" + latestCh)
+
+	return catalogEntry{
+		SourceID:       "ttshu8_" + id,
+		Number:         parseNum(id),
+		Provider:       "ttshu8",
+		OriginalTitle:  title,
+		OriginalAuthor: author,
+		Section:        section,
+		Status:         status,
+		SourceStatus:   genre,
+		CoverURL:       coverURL,
+		CoverClean:     coverURL != "",
+		SourceURL:      ttRoot + "book/" + id + "/",
+		SourceDate:     sourceDate,
+		Description:    safetyDesc,
+		LatestChapter:  latestCh,
+		ChapterCount:   chCount,
+		WordCount:      wordCount,
+		SourceViews:    sourceViews,
+		SourceLikes:    sourceLikes,
+	}, nil
 }
 
 func reconcileTT(ctx context.Context, db *sql.DB, p *crawlProgress, mark func(string, string)) error {
@@ -115,9 +227,11 @@ func reconcileTT(ctx context.Context, db *sql.DB, p *crawlProgress, mark func(st
 	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM tt_manifest").Scan(&total); err != nil {
 		return err
 	}
+	// Safe 3-worker + 450ms pacing (~4.5 req/s) stays well under TTShu8's ~16 req/s TCP firewall
+	// while running ~2x faster than 2 workers, with instant auto-brake to 1 worker on any error.
 	workers := 3
 	for ctx.Err() == nil {
-		rows, err := db.QueryContext(ctx, "SELECT m.external_id FROM tt_manifest m LEFT JOIN crawl_seen s ON s.job=? AND s.external_id=m.external_id WHERE s.external_id IS NULL AND m.rowid>? ORDER BY m.rowid LIMIT 30", p.Job, p.AfterID)
+		rows, err := db.QueryContext(ctx, "SELECT m.external_id FROM tt_manifest m LEFT JOIN crawl_seen s ON s.job=? AND s.external_id=m.external_id WHERE s.external_id IS NULL AND m.rowid>? ORDER BY m.rowid LIMIT 90", p.Job, p.AfterID)
 		if err != nil {
 			return err
 		}
@@ -179,14 +293,17 @@ func reconcileTT(ctx context.Context, db *sql.DB, p *crawlProgress, mark func(st
 			}
 			if failed > before {
 				workers = 1
+				if wait(ctx, 1800*time.Millisecond) != nil {
+					return ctx.Err()
+				}
 			} else {
-				workers = min(6, workers+1)
+				workers = min(3, workers+1)
 			}
 			start += n
 			if failed >= 3 {
 				break
 			}
-			if wait(ctx, 350*time.Millisecond) != nil {
+			if wait(ctx, 450*time.Millisecond) != nil {
 				return ctx.Err()
 			}
 		}

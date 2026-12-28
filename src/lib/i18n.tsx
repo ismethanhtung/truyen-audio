@@ -78,7 +78,7 @@ const VI = {
   "auth.loginTitle": "Đăng nhập",
   "auth.registerTitle": "Tạo tài khoản",
   "auth.accountTitle": "Tài khoản",
-  "auth.subtitle": "Đọc tiếp từ chương đang dở và lưu truyện yêu thích.",
+  "auth.subtitle": "Đọc tiếp từ chương đang dở và lưu truyện.",
   "auth.emailPlaceholder": "Địa chỉ email",
   "auth.passwordPlaceholder": "Mật khẩu",
   "auth.confirmPlaceholder": "Nhập lại mật khẩu",
@@ -271,8 +271,7 @@ const EN: Record<TranslationKey, string> = {
   "menu.rights": "Copyright & Reports",
   "menu.logout": "Sign out",
   "menu.deleteAccount": "Delete account",
-  "menu.deleteConfirm":
-    "Permanently delete your account and entire bookshelf?",
+  "menu.deleteConfirm": "Permanently delete your account and entire bookshelf?",
   "menu.cancel": "Cancel",
   "menu.confirmDelete": "Confirm delete",
 
@@ -646,7 +645,8 @@ const ZH: Record<TranslationKey, string> = {
   "feedback.contactLabel": "回复邮箱 / Telegram（选填）",
   "feedback.contactPlaceholder": "方便我们在修复后告知您",
   "feedback.msgLabel": "反馈内容 *",
-  "feedback.msgPlaceholder": "您觉得哪里不够顺手，或希望 Thong Thả 增加什么功能？",
+  "feedback.msgPlaceholder":
+    "您觉得哪里不够顺手，或希望 Thong Thả 增加什么功能？",
   "feedback.submit": "提交反馈",
   "feedback.submitting": "提交中…",
   "feedback.orDirect": "或直接联系",
@@ -671,7 +671,7 @@ const GENRE_MAP: Record<string, { en: string; zh: string }> = {
   "Đô thị": { en: "Urban", zh: "都市" },
   "Đồng nhân": { en: "Fanfiction", zh: "同人" },
   "Văn học": { en: "Literature", zh: "文学" },
-  "Khác": { en: "Other", zh: "其他" },
+  Khác: { en: "Other", zh: "其他" },
   "Tất cả": { en: "All", zh: "全部" },
   "Hoàn thành": { en: "Completed", zh: "完结" },
 };

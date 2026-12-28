@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/PuerkitoBio/goquery"
@@ -397,9 +399,30 @@ func scanXbanxia(ctx context.Context, db *sql.DB) (object, error) {
 
 // ===================== 5. TRXS Catalog Crawler =====================
 
+var (
+	reTrxsChapterRange = regexp.MustCompile(`[\(（]\s*(?:\d+\s*[-~—–]\s*|连载至|更新至|共)?(\d{1,5})\s*章?\s*[\)）]\s*$`)
+	reTrxsTitleSuffix  = regexp.MustCompile(`\s*[\(（]\s*(?:\d+\s*[-~—–]\s*\d+|(?:连载至|更新至|共)\d+章?|全本|完结|精校|番外[^\)]*)\s*[\)）]\s*$`)
+)
+
+var trxsShards = []catalogShard{
+	{"tongren", "tongren", "Toàn bộ Đồng nhân (/tongren/)"},
+	{"tags-150", "tongren", "Đồng nhân Hoàn thành (/tags-150)"},
+}
+
 func parseTrxsCatalogDoc(doc *goquery.Document) []catalogEntry {
+	return parseTrxsCatalogDocWithStatus(doc, "Đang ra")
+}
+
+func parseTrxsCatalogDocWithStatus(doc *goquery.Document, defaultStatus string) []catalogEntry {
 	var out []catalogEntry
 	seen := map[string]bool{}
+	if defaultStatus == "" {
+		defaultStatus = "Đang ra"
+	}
+	sourceStatus := "同人"
+	if defaultStatus == "Hoàn thành" {
+		sourceStatus = "全本同人"
+	}
 	doc.Find(".books .bk").Each(func(_ int, bk *goquery.Selection) {
 		a := bk.Find("a").First()
 		href := strings.TrimSpace(a.AttrOr("href", ""))
@@ -407,15 +430,41 @@ func parseTrxsCatalogDoc(doc *goquery.Document) []catalogEntry {
 		if !ok || parsed.Provider != "trxs" || seen[parsed.ExternalID] {
 			return
 		}
-		rawTitle := strings.TrimSpace(bk.Find("h3").First().Text())
-		if rawTitle == "" {
-			rawTitle = strings.TrimSpace(a.AttrOr("title", a.Text()))
+		rawHeading := strings.TrimSpace(bk.Find("h3").First().Text())
+		if rawHeading == "" {
+			rawHeading = strings.TrimSpace(a.AttrOr("title", a.Text()))
 		}
-		if rawTitle == "" {
+		if rawHeading == "" {
 			return
 		}
 		seen[parsed.ExternalID] = true
-		author := strings.TrimSpace(bk.Find(".booknews label").First().Text())
+		status := defaultStatus
+		if strings.Contains(rawHeading, "(全本)") || strings.Contains(rawHeading, "（全本）") || strings.Contains(rawHeading, "(完结)") || strings.Contains(rawHeading, "（完结）") {
+			status = "Hoàn thành"
+		}
+		var chCount int
+		if m := reTrxsChapterRange.FindStringSubmatch(rawHeading); m != nil {
+			chCount, _ = strconv.Atoi(m[1])
+		}
+		rawTitle := strings.TrimSpace(reTrxsTitleSuffix.ReplaceAllString(rawHeading, ""))
+		if rawTitle == "" {
+			rawTitle = rawHeading
+		}
+		// Exact verified TRXS DOM:
+		// <div class="booknews">作者:加厚芝士  <label class="size">1.23 MB</label> <label class="date">2026-12-27</label></div>
+		sizeText := strings.TrimSpace(bk.Find(".booknews label.size").First().Text())
+		dateText := strings.TrimSpace(bk.Find(".booknews label.date").First().Text())
+		bn := bk.Find(".booknews").First().Clone()
+		bn.Find("label").Remove()
+		author := stripAuthorLabel(strings.TrimSpace(bn.Text()))
+		if author == "" {
+			// Fallback if author was wrapped in a non-size/non-date label
+			if lbl := strings.TrimSpace(bk.Find(".booknews label:not(.size):not(.date)").First().Text()); lbl != "" {
+				author = stripAuthorLabel(lbl)
+			}
+		}
+		// TRXS size is GBK/UTF-8 file size in MB/KB -> divide by 2 bytes/char for realistic word count
+		wordCount := parseChineseCount(sizeText) / 2
 		desc := strings.TrimSpace(bk.Find("p").First().Text())
 		cover := resolveAbsURL("https://www.trxs.cc/", bk.Find("img").First().AttrOr("src", ""))
 		out = append(out, catalogEntry{
@@ -425,12 +474,16 @@ func parseTrxsCatalogDoc(doc *goquery.Document) []catalogEntry {
 			Section:        "tongren",
 			OriginalTitle:  rawTitle,
 			OriginalAuthor: author,
-			Status:         "Đang ra",
-			SourceStatus:   "同人",
+			Status:         status,
+			SourceStatus:   sourceStatus,
 			CoverURL:       cover,
 			CoverClean:     cover != "",
 			SourceURL:      parsed.CanonicalURL,
+			SourceDate:     cut(dateText, 10),
+			FileSize:       sizeText,
 			Description:    desc,
+			WordCount:      wordCount,
+			ChapterCount:   chCount,
 		})
 	})
 	return out
@@ -467,20 +520,18 @@ var quanbenShards = []catalogShard{
 	{"xuanhuan", "xuanhuan", "Huyền huyễn"},
 	{"dushi", "dushi", "Đô thị"},
 	{"yanqing", "yanqing", "Ngôn tình"},
+	{"xianyan", "yanqing", "Hiện ngôn"},
 	{"chuanyue", "qita", "Xuyên không"},
 	{"qingchun", "yanqing", "Thanh xuân"},
 	{"xianxia", "wuxia", "Tiên hiệp"},
 	{"lingyi", "kehuan", "Linh dị"},
 	{"xuanyi", "kehuan", "Huyền nghi"},
-	{"lishi", "junshi", "Lịch sử"},
-	{"junshi", "junshi", "Quân sự"},
+	{"lishi", "junshi", "Lịch sử (lưu kho chặn)"},
+	{"junshi", "junshi", "Quân sự (lưu kho chặn)"},
 	{"youxi", "wangyou", "Võng du"},
-	{"kehuan", "kehuan", "Khoa huyễn"},
-	{"qihuan", "xuanhuan", "Kỳ huyễn"},
-	{"wuxia", "wuxia", "Võ hiệp"},
 	{"jingji", "wangyou", "Cạnh kỹ"},
-	{"tongren", "tongren", "Đồng nhân"},
-	{"guyan", "yanqing", "Cổ ngôn"},
+	{"kehuan", "kehuan", "Khoa huyễn"},
+	{"zhichang", "dushi", "Chức trường"},
 	{"qita", "qita", "Khác"},
 }
 
@@ -543,29 +594,61 @@ func scanQuanben(ctx context.Context, db *sql.DB) (object, error) {
 
 // ===================== 7. CZBOOKS Catalog Crawler =====================
 
-// Verified real clean categories on czbooks.net.
-// EXCLUDED mixed/high-risk shards:
-// - danmei, baihe, blerotic, herotic, po18, lishi (blocked categories / 18+ / BL)
-// - finish (mixes ALL categories including herotic/blerotic/danmei and corrupts genre into xuanhuan)
-// - short (heavily flooded with short PO18/H stories on czbooks)
-// - girl (duplicates yanqing while mixing in danmei/herotic)
+// Verified real clean categories on czbooks.net (15 main + 15 per-category /finish tabs = 30 shards).
+// EXCLUDED blocked/18+/mixed shards:
+// - danmei, baihe, blerotic, herotic, hot (hard-blocked BL / 18+ categories)
+// - normal (精選排行), all (人氣榜), favorite (收藏榜), global finish (完本榜) (mixed rankings)
+// INCLUDED with auto-blacklist:
+// - lishi (軍事歷史) -> archived under junshi & auto-blacklisted in rights_blacklist (HTTP 451)
+// FIXED genre mappings vs legacy code:
+// - wangyou on czbooks.net is 科幻未來 (kehuan), NOT Võng du!
 var czbooksShards = []catalogShard{
-	{"xuanhuan", "xuanhuan", "Huyền huyễn (玄幻)"},
+	// 15 main category lists (~5,988 pages x 72 books/page = ~431k books)
+	{"xuanhuan", "xuanhuan", "Huyền huyễn Kỳ huyễn (玄幻奇幻)"},
 	{"yanqing", "yanqing", "Ngôn tình (言情)"},
-	{"xianxia", "wuxia", "Tiên hiệp (仙俠)"},
-	{"wangyou", "wangyou", "Võng du (網遊)"},
-	{"lingyi", "kehuan", "Linh dị (靈異)"},
-	{"tongren", "tongren", "Đồng nhân (同人)"},
-	{"fanatsy", "xuanhuan", "Kỳ huyễn (奇幻 fanatsy)"},
-	{"suspense", "kehuan", "Huyền nghi (懸疑)"},
-	{"erciyuan", "tongren", "Nhị thứ nguyên (二次元)"},
-	{"japan", "tongren", "Khinh tiểu thuyết Nhật (日輕)"},
-	{"normal", "dushi", "Đô thị / Tổng hợp (normal)"},
-	{"classicbook", "wenxue", "Kinh điển (經典)"},
-	{"drama", "dushi", "Kịch bản / Giải trí (影視)"},
+	{"xianxia", "wuxia", "Võ hiệp Tiên hiệp (武俠仙俠)"},
+	{"lingyi", "kehuan", "Linh dị (靈異玄幻)"},
+	{"erciyuan", "tongren", "Nguyên sang Đồng nhân (原創同人)"},
+	{"wangyou", "kehuan", "Khoa huyễn Tương lai (科幻未來)"},
+	{"lishi", "junshi", "Quân sự Lịch sử (軍事歷史 · lưu kho chặn)"},
+	{"tongren", "tongren", "Nữ sinh Đồng nhân (女生同人)"},
+	{"fanatsy", "xuanhuan", "Kỳ huyễn Mạo hiểm (奇幻冒險)"},
+	{"girl", "yanqing", "Nữ tính hướng (女性向)"},
+	{"short", "qita", "Đoản thiên (短篇)"},
+	{"suspense", "kehuan", "Trinh thám Suy lý (推理)"},
+	{"japan", "tongren", "Nhật hệ (日系)"},
+	{"drama", "dushi", "Điện thị kịch (電視劇)"},
+	{"classicbook", "wenxue", "Kinh điển Văn học (經典文學)"},
+	// 15 per-category /finish tabs (~1,449 pages -> accurately upgrades ~104k books to Hoàn thành without mixing 18+/BL)
+	{"xuanhuan/finish", "xuanhuan", "Huyền huyễn Hoàn thành"},
+	{"yanqing/finish", "yanqing", "Ngôn tình Hoàn thành"},
+	{"xianxia/finish", "wuxia", "Tiên hiệp Hoàn thành"},
+	{"lingyi/finish", "kehuan", "Linh dị Hoàn thành"},
+	{"erciyuan/finish", "tongren", "Nguyên sang Đồng nhân Hoàn thành"},
+	{"wangyou/finish", "kehuan", "Khoa huyễn Hoàn thành"},
+	{"lishi/finish", "junshi", "Quân sự Lịch sử Hoàn thành (lưu kho chặn)"},
+	{"tongren/finish", "tongren", "Nữ sinh Đồng nhân Hoàn thành"},
+	{"fanatsy/finish", "xuanhuan", "Kỳ huyễn Hoàn thành"},
+	{"girl/finish", "yanqing", "Nữ tính hướng Hoàn thành"},
+	{"short/finish", "qita", "Đoản thiên Hoàn thành"},
+	{"suspense/finish", "kehuan", "Trinh thám Hoàn thành"},
+	{"japan/finish", "tongren", "Nhật hệ Hoàn thành"},
+	{"drama/finish", "dushi", "Điện thị kịch Hoàn thành"},
+	{"classicbook/finish", "wenxue", "Kinh điển Hoàn thành"},
 }
 
 func parseCzbooksCatalogDoc(doc *goquery.Document, section string) []catalogEntry {
+	status := "Đang ra"
+	sourceStatus := "连载"
+	if doc.Find("li.active a[href*='/finish']").Length() > 0 ||
+		strings.Contains(doc.Find("title").First().Text(), "完本") {
+		status = "Hoàn thành"
+		sourceStatus = "完结"
+	}
+	return parseCzbooksCatalogDocWithStatus(doc, section, status, sourceStatus)
+}
+
+func parseCzbooksCatalogDocWithStatus(doc *goquery.Document, section, status, sourceStatus string) []catalogEntry {
 	var out []catalogEntry
 	seen := map[string]bool{}
 	doc.Find("ul.novel-list li.novel-item-wrapper").Each(func(_ int, item *goquery.Selection) {
@@ -584,7 +667,23 @@ func parseCzbooksCatalogDoc(doc *goquery.Document, section string) []catalogEntr
 		}
 		seen[parsed.ExternalID] = true
 		author := TradToSimp(strings.TrimSpace(item.Find(".novel-item-author a").First().Text()))
-		latestCh := TradToSimp(strings.TrimSpace(item.Find(".novel-item-newest-chapter").First().Text()))
+
+		// Clean latest chapter title from <a> (strips "最新: " prefix)
+		latestCh := TradToSimp(strings.TrimSpace(item.Find(".novel-item-newest-chapter a").First().Text()))
+		if latestCh == "" {
+			rawLatest := strings.TrimSpace(item.Find(".novel-item-newest-chapter").First().Text())
+			rawLatest = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(rawLatest, "最新:"), "最新："))
+			latestCh = TradToSimp(rawLatest)
+		}
+
+		// External cover_url string metadata (skip default placeholder image)
+		coverURL := ""
+		if rawImg := strings.TrimSpace(item.Find(".novel-item-thumbnail img").First().AttrOr("src", "")); rawImg != "" &&
+			!strings.Contains(strings.ToLower(rawImg), "default_no_thumbnail") {
+			coverURL = resolveAbsURL("https://czbooks.net/", rawImg)
+		}
+
+		sourceDate := strings.TrimSpace(item.Find(".novel-item-date").First().Text())
 		var likes, views int64
 		stats := item.Find(".novel-item-status li, .novel-item-statistic li")
 		if stats.Length() >= 1 {
@@ -600,9 +699,13 @@ func parseCzbooksCatalogDoc(doc *goquery.Document, section string) []catalogEntr
 			Section:        section,
 			OriginalTitle:  rawTitle,
 			OriginalAuthor: author,
-			Status:         "Đang ra",
-			SourceStatus:   "连载",
+			Status:         status,
+			SourceStatus:   sourceStatus,
+			CoverURL:       coverURL,
+			CoverClean:     coverURL != "",
 			SourceURL:      parsed.CanonicalURL,
+			SourceDate:     sourceDate,
+			Description:    latestCh, // Ephemeral Gate 2 safety scan (stripped before DB save!)
 			LatestChapter:  latestCh,
 			ChapterCount:   extractChapterCountFromTitle(latestCh),
 			SourceLikes:    likes,
@@ -635,12 +738,101 @@ func scanCzbooks(ctx context.Context, db *sql.DB) (object, error) {
 
 // ===================== 8. NEW HIGH-VOLUME SOURCES (TTShu8, Quanben5, QB5, 3YWX, 17K) =====================
 
+// ttshu8Shards covers all 10 real categories on www.ttshu8.net (/sort/1..10, max 20 pages x 50 books/cat).
+// /sort/4 (历史军事) is archived under junshi and auto-blacklisted in rights_blacklist.
+// Ranking shards (/allvisit, /allvote, /goodnum, /lastupdate, /postdate) and /all/ are excluded because they
+// lack genre labels and mix 18+ works; full 357k coverage comes cleanly from Pha 2 sitemap reconcileTT (/info/{id}.html).
+// ttshu8BaseShards covers the 10 primary category feeds (/sort/1..10, max 20 pages x 50 books/cat, with chapter_count).
+var ttshu8BaseShards = []catalogShard{
+	{"sort/1", "xuanhuan", "Huyền huyễn Ma pháp (sort/1)"},
+	{"sort/2", "wuxia", "Võ hiệp Tu chân (sort/2)"},
+	{"sort/3", "dushi", "Đô thị Ngôn tình (sort/3)"},
+	{"sort/4", "junshi", "Lịch sử Quân sự (sort/4 · lưu kho chặn)"},
+	{"sort/5", "kehuan", "Trinh thám Suy lý (sort/5)"},
+	{"sort/6", "wangyou", "Võng du Động mạn (sort/6)"},
+	{"sort/7", "kehuan", "Khoa huyễn (sort/7)"},
+	{"sort/8", "kehuan", "Kinh dị Linh dị (sort/8)"},
+	{"sort/9", "wenxue", "Tản văn Thơ ca (sort/9)"},
+	{"sort/10", "qita", "Khác (sort/10)"},
+}
+
+// buildTtshu8Shards constructs the 189 high-density multi-book shards for Phase 1 (~70k-85k top/completed/active books at 30-50 books/req!):
+//   1) 10 /sort/1..10 shards (50 books/page x 20 pages, includes latest_chapter -> chapter_count)
+//   2) 9 /quanben/{Cat} shards (50 books/page x up to 55 pages, uncapped completed lists with latest_chapter -> chapter_count)
+//   3) 170 /type/{sort}_{cat}_0_{status}_0 shards (17 proven non-duplicate sort x status axes x 10 categories, 30 books/page x 20 pages, includes word_count)
+// All discovered IDs are recorded in crawl_seen so Phase 2 (reconcileTT sitemap) automatically skips them!
+func buildTtshu8Shards() []catalogShard {
+	out := make([]catalogShard, 0, 189)
+	out = append(out, ttshu8BaseShards...)
+
+	quanbenCats := []catalogShard{
+		{"quanben/XuanHuan", "xuanhuan", "Hoàn thành Huyền huyễn (quanben)"},
+		{"quanben/WuXia", "wuxia", "Hoàn thành Võ hiệp (quanben)"},
+		{"quanben/DuShi", "dushi", "Hoàn thành Đô thị (quanben)"},
+		{"quanben/LiShi", "junshi", "Hoàn thành Lịch sử Quân sự (quanben · lưu kho chặn)"},
+		{"quanben/XuanYi", "kehuan", "Hoàn thành Trinh thám (quanben)"},
+		{"quanben/YouXi", "wangyou", "Hoàn thành Võng du (quanben)"},
+		{"quanben/KeHuan", "kehuan", "Hoàn thành Khoa huyễn (quanben)"},
+		{"quanben/QiHuan", "kehuan", "Hoàn thành Linh dị (quanben)"},
+		{"quanben/QiTa", "qita", "Hoàn thành Khác (quanben)"},
+	}
+	out = append(out, quanbenCats...)
+
+	catDefs := []struct {
+		id      string
+		section string
+		label   string
+	}{
+		{"1", "xuanhuan", "Huyền huyễn"},
+		{"2", "wuxia", "Võ hiệp"},
+		{"3", "dushi", "Đô thị"},
+		{"4", "junshi", "Lịch sử Quân sự (lưu kho chặn)"},
+		{"5", "kehuan", "Trinh thám"},
+		{"6", "wangyou", "Võng du"},
+		{"7", "kehuan", "Khoa huyễn"},
+		{"8", "kehuan", "Linh dị"},
+		{"9", "wenxue", "Văn học"},
+		{"10", "qita", "Khác"},
+	}
+	// Proven non-duplicate axes on /type/ (excludes monthvote/weekvote/dayvote and st=2 goodnum which yield +0 new books)
+	ongoingSorts := []string{"0", "allvisit", "monthvisit", "weekvisit", "dayvisit", "allvote", "goodnum", "size", "postdate"}
+	completedSorts := []string{"0", "allvisit", "monthvisit", "weekvisit", "dayvisit", "allvote", "size", "postdate"}
+
+	for _, c := range catDefs {
+		for _, so := range ongoingSorts {
+			out = append(out, catalogShard{
+				Path:    fmt.Sprintf("type/%s_%s_0_1_0", so, c.id),
+				Section: c.section,
+				Label:   fmt.Sprintf("%s Đang ra (%s)", c.label, so),
+			})
+		}
+		for _, so := range completedSorts {
+			out = append(out, catalogShard{
+				Path:    fmt.Sprintf("type/%s_%s_0_2_0", so, c.id),
+				Section: c.section,
+				Label:   fmt.Sprintf("%s Hoàn thành (%s)", c.label, so),
+			})
+		}
+	}
+	return out
+}
+
+var ttshu8Shards = buildTtshu8Shards()
+
 func parseTtshu8CatalogDoc(doc *goquery.Document, section string) []catalogEntry {
 	var out []catalogEntry
 	seen := map[string]bool{}
-	// Primary layout on /sort/{cat}/{page}/: <div id="alistbox">
+	// 1. Primary layout on /sort/{cat}/{page}/: <div id="alistbox"> (50 books/page)
 	doc.Find("#alistbox, .alistbox").Each(func(_ int, box *goquery.Selection) {
-		a := box.Find(".title h2 a, h2 a, a[href*='/book/']").First()
+		a := box.Find(".title h2 a").First()
+		if a.Length() == 0 {
+			a = box.Find("h2 a").First()
+		}
+		if a.Length() == 0 {
+			a = box.Find("a[href*='/book/'], a[href*='/info/']").FilterFunction(func(_ int, s *goquery.Selection) bool {
+				return strings.TrimSpace(s.Text()) != ""
+			}).First()
+		}
 		if a.Length() == 0 {
 			return
 		}
@@ -656,6 +848,9 @@ func parseTtshu8CatalogDoc(doc *goquery.Document, section string) []catalogEntry
 		seen[parsed.ExternalID] = true
 		author := stripAuthorLabel(strings.TrimSpace(box.Find(".title span").First().Text()))
 		latestCh := strings.TrimSpace(box.Find(".sys a").First().Text())
+		cover := resolveAbsURL("https://www.ttshu8.net/", box.Find(".pic img").First().AttrOr("src", ""))
+		intro := strings.TrimSpace(box.Find(".intro").First().Text())
+		safetyDesc := strings.TrimSpace(intro + "\n" + latestCh)
 		out = append(out, catalogEntry{
 			SourceID:       "ttshu8_" + parsed.ExternalID,
 			Provider:       "ttshu8",
@@ -665,7 +860,10 @@ func parseTtshu8CatalogDoc(doc *goquery.Document, section string) []catalogEntry
 			OriginalAuthor: author,
 			Status:         "Đang ra",
 			SourceStatus:   "连载",
+			CoverURL:       cover,
+			CoverClean:     cover != "",
 			SourceURL:      parsed.CanonicalURL,
+			Description:    safetyDesc,
 			LatestChapter:  latestCh,
 			ChapterCount:   extractChapterCountFromTitle(latestCh),
 		})
@@ -673,7 +871,109 @@ func parseTtshu8CatalogDoc(doc *goquery.Document, section string) []catalogEntry
 	if len(out) > 0 {
 		return out
 	}
-	// Fallback layout for ranking pages (/goodnum/, /lastupdate/)
+
+	// 2. High-density multi-book layout on /type/{sort}_{cat}_0_{st}_0_{p}.html (30/page) & /quanben/{Cat}/{p}.html (50/page): <ul class="list"><li>
+	pageTitle := doc.Find("title").First().Text()
+	defaultStatus := "Đang ra"
+	defaultSourceStatus := "连载"
+	if strings.Contains(pageTitle, "全本") || strings.Contains(pageTitle, "完结") ||
+		doc.Find(".pagelist a[href*='_0_2_0_'], .page a[href*='_0_2_0_']").Length() > 0 {
+		defaultStatus = "Hoàn thành"
+		defaultSourceStatus = "完结"
+	}
+	doc.Find("ul.list li").Each(func(_ int, li *goquery.Selection) {
+		if li.Find("p.bookname").Length() == 0 {
+			return
+		}
+		a := li.Find("p.bookname a[href*='/book/'], p.bookname a[href*='/info/'], a[href*='/info/'], a[href*='/book/']").First()
+		if a.Length() == 0 {
+			return
+		}
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		parsed, ok := ParseNovelURL(resolveAbsURL("https://www.ttshu8.net/", href))
+		if !ok || parsed.Provider != "ttshu8" || seen[parsed.ExternalID] {
+			return
+		}
+		rawTitle := strings.TrimSpace(li.Find("p.bookname").First().Text())
+		if rawTitle == "" {
+			rawTitle = strings.TrimSpace(li.Find("img").First().AttrOr("alt", ""))
+		}
+		if rawTitle == "" {
+			return
+		}
+		seen[parsed.ExternalID] = true
+
+		author := stripAuthorLabel(strings.TrimSpace(li.Find("a[href*='/author/']").First().Text()))
+		var sourceDate string
+		if author == "" {
+			pAuth := li.Find("p.author").First()
+			if pAuth.Length() > 0 {
+				if dTxt := strings.TrimSpace(pAuth.Find("span.data").First().Text()); dTxt != "" {
+					if m := reTTDate.FindString(dTxt); m != "" {
+						sourceDate = m
+					}
+				}
+				cl := pAuth.Clone()
+				cl.Find("span").Remove()
+				author = stripAuthorLabel(strings.TrimSpace(cl.Text()))
+			}
+		}
+
+		cover := ""
+		if rawImg := strings.TrimSpace(li.Find("img").First().AttrOr("src", "")); rawImg != "" &&
+			!strings.Contains(strings.ToLower(rawImg), "nocover") {
+			cover = resolveAbsURL("https://www.ttshu8.net/", rawImg)
+		}
+
+		var wordCount int64
+		if wTxt := strings.TrimSpace(li.Find("p.data i").First().Text()); wTxt != "" {
+			// Verified live on 440389: /type/ 字数 reports byte length (~2x chars, matching /info/ 全文字数) -> divide by 2
+			wordCount = parseChineseCount(wTxt) / 2
+		}
+
+		var latestCh string
+		li.Find("a[href*='/book/']").Each(func(_ int, ca *goquery.Selection) {
+			if latestCh != "" {
+				return
+			}
+			chHref := strings.TrimSpace(ca.AttrOr("href", ""))
+			if strings.HasSuffix(chHref, ".html") {
+				latestCh = strings.TrimSpace(ca.Text())
+			}
+		})
+
+		st := defaultStatus
+		srcSt := defaultSourceStatus
+		if strings.Contains(li.Find("p.data span").Text(), "完") {
+			st = "Hoàn thành"
+			srcSt = "完结"
+		}
+
+		intro := strings.TrimSpace(li.Find("p.intro").First().Text())
+		safetyDesc := strings.TrimSpace(intro + "\n" + latestCh)
+		out = append(out, catalogEntry{
+			SourceID:       "ttshu8_" + parsed.ExternalID,
+			Provider:       "ttshu8",
+			Number:         parseNum(parsed.ExternalID),
+			Section:        section,
+			OriginalTitle:  rawTitle,
+			OriginalAuthor: author,
+			Status:         st,
+			SourceStatus:   srcSt,
+			CoverURL:       cover,
+			CoverClean:     cover != "",
+			SourceURL:      parsed.CanonicalURL,
+			SourceDate:     sourceDate,
+			Description:    safetyDesc,
+			LatestChapter:  latestCh,
+			ChapterCount:   extractChapterCountFromTitle(latestCh),
+			WordCount:      wordCount,
+		})
+	})
+	if len(out) > 0 {
+		return out
+	}
+	// Fallback layout for table/list pages
 	doc.Find("li, tr").Each(func(_ int, row *goquery.Selection) {
 		a := row.Find(".s2 a, td a").First()
 		if a.Length() == 0 {
@@ -704,6 +1004,7 @@ func parseTtshu8CatalogDoc(doc *goquery.Document, section string) []catalogEntry
 			Status:         "Đang ra",
 			SourceStatus:   "连载",
 			SourceURL:      parsed.CanonicalURL,
+			Description:    latestCh,
 			LatestChapter:  latestCh,
 			ChapterCount:   extractChapterCountFromTitle(latestCh),
 		})
@@ -711,10 +1012,35 @@ func parseTtshu8CatalogDoc(doc *goquery.Document, section string) []catalogEntry
 	return out
 }
 
+// quanben5Shards covers all 16 real categories on www.quanben5.com (1..15 + 18, 18 books/page, ~245,574 completed books).
+// 13 (军事 · ~2,844) and 14 (历史 · ~12,708) are archived under junshi and auto-blacklisted in rights_blacklist.
+var quanben5Shards = []catalogShard{
+	{"1", "xuanhuan", "Huyền huyễn (玄幻)"},
+	{"2", "dushi", "Đô thị (都市)"},
+	{"3", "wuxia", "Tiên hiệp (仙侠)"},
+	{"4", "wuxia", "Võ hiệp (武侠)"},
+	{"5", "yanqing", "Ngôn tình (言情)"},
+	{"6", "qita", "Xuyên không (穿越)"},
+	{"7", "wangyou", "Võng du (网游)"},
+	{"8", "xuanhuan", "Kỳ huyễn (奇幻)"},
+	{"9", "kehuan", "Khoa huyễn (科幻)"},
+	{"10", "kehuan", "Huyền nghi (悬疑)"},
+	{"11", "yanqing", "Thanh xuân (青春)"},
+	{"12", "yanqing", "Vườn trường (校园)"},
+	{"13", "junshi", "Quân sự (军事 · lưu kho chặn)"},
+	{"14", "junshi", "Lịch sử (历史 · lưu kho chặn)"},
+	{"15", "tongren", "Đồng nhân (同人)"},
+	{"18", "qita", "Khác (其它)"},
+}
+
 func parseQuanben5CatalogDoc(doc *goquery.Document, section string) []catalogEntry {
 	var out []catalogEntry
 	seen := map[string]bool{}
-	doc.Find(".pic_txt_list, .list2, li").Each(func(_ int, card *goquery.Selection) {
+	cards := doc.Find(".pic_txt_list")
+	if cards.Length() == 0 {
+		cards = doc.Find(".list2")
+	}
+	cards.Each(func(_ int, card *goquery.Selection) {
 		a := card.Find("h3 a[href*='/n/'], a[href*='/n/']").First()
 		if a.Length() == 0 {
 			return
@@ -730,6 +1056,9 @@ func parseQuanben5CatalogDoc(doc *goquery.Document, section string) []catalogEnt
 		}
 		seen[parsed.ExternalID] = true
 		author := strings.TrimSpace(card.Find("span.author, p.info span, span[itemprop='author']").First().Text())
+		cover := resolveAbsURL("https://www.quanben5.com/", card.Find("img").First().AttrOr("src", ""))
+		desc := strings.TrimSpace(card.Find("p.description").First().Text())
+		desc = strings.TrimPrefix(desc, "简")
 		out = append(out, catalogEntry{
 			SourceID:       "quanben5_" + parsed.ExternalID,
 			Provider:       "quanben5",
@@ -738,7 +1067,10 @@ func parseQuanben5CatalogDoc(doc *goquery.Document, section string) []catalogEnt
 			OriginalAuthor: stripAuthorLabel(author),
 			Status:         "Hoàn thành",
 			SourceStatus:   "完本",
+			CoverURL:       cover,
+			CoverClean:     cover != "",
 			SourceURL:      parsed.CanonicalURL,
+			Description:    strings.TrimSpace(desc),
 		})
 	})
 	return out
@@ -775,7 +1107,36 @@ func parseQb5CatalogDoc(doc *goquery.Document, section string) []catalogEntry {
 	return out
 }
 
+// ywxShards covers all 8 real categories (/list1..8, including list4 junshi archived+blacklisted)
+// plus 8 per-category completed tabs (/full/1..8 -> /full/{cat}_{page}.html).
+// Excludes broken /full/{page}.html (404) and mixed /top/ ranking.
+var ywxShards = []catalogShard{
+	{"list1", "xuanhuan", "Huyền huyễn (list1)"},
+	{"list2", "wuxia", "Võ hiệp Tu chân (list2)"},
+	{"list3", "dushi", "Đô thị (list3)"},
+	{"list4", "junshi", "Lịch sử (list4 · lưu kho chặn)"},
+	{"list5", "wangyou", "Võng du (list5)"},
+	{"list6", "kehuan", "Khoa huyễn (list6)"},
+	{"list7", "yanqing", "Ngôn tình (list7)"},
+	{"list8", "qita", "Khác (list8)"},
+	{"full/1", "xuanhuan", "Huyền huyễn Hoàn thành (full/1)"},
+	{"full/2", "wuxia", "Võ hiệp Hoàn thành (full/2)"},
+	{"full/3", "dushi", "Đô thị Hoàn thành (full/3)"},
+	{"full/4", "junshi", "Lịch sử Hoàn thành (full/4 · lưu kho chặn)"},
+	{"full/5", "wangyou", "Võng du Hoàn thành (full/5)"},
+	{"full/6", "kehuan", "Khoa huyễn Hoàn thành (full/6)"},
+	{"full/7", "yanqing", "Ngôn tình Hoàn thành (full/7)"},
+	{"full/8", "qita", "Khác Hoàn thành (full/8)"},
+}
+
 func parse3ywxCatalogDoc(doc *goquery.Document, section string) []catalogEntry {
+	isFullPage := doc.Find("a[href*='/full/']").Length() > 0 &&
+		(strings.Contains(doc.Find("title").First().Text(), "完本") ||
+			doc.Find(".pages a[href*='/full/'], #pagelink a[href*='/full/']").Length() > 0)
+	return parse3ywxCatalogDocWithStatus(doc, section, isFullPage)
+}
+
+func parse3ywxCatalogDocWithStatus(doc *goquery.Document, section string, forceCompleted bool) []catalogEntry {
 	var out []catalogEntry
 	seen := map[string]bool{}
 	doc.Find("dl").Each(func(_ int, dl *goquery.Selection) {
@@ -793,8 +1154,43 @@ func parse3ywxCatalogDoc(doc *goquery.Document, section string) []catalogEntry {
 			return
 		}
 		seen[parsed.ExternalID] = true
-		author := strings.TrimSpace(dl.Find("a[href*='search.php'], .book_other span").First().Text())
+		author := stripAuthorLabel(strings.TrimSpace(dl.Find("a[href*='search.php'], .book_other span").First().Text()))
 		latestCh := strings.TrimSpace(dl.Find("a[href$='.html']").First().Text())
+
+		// External cover_url string metadata (skip nocover.jpg placeholder)
+		coverURL := ""
+		if rawImg := strings.TrimSpace(dl.Find("dt img").First().AttrOr("src", "")); rawImg != "" &&
+			!strings.Contains(strings.ToLower(rawImg), "nocover") {
+			coverURL = resolveAbsURL("https://www.3ywx.com/", rawImg)
+		}
+
+		status := "Đang ra"
+		sourceStatus := "连载"
+		if forceCompleted {
+			status = "Hoàn thành"
+			sourceStatus = "完结"
+		}
+		var sourceDate string
+		dl.Find("dd.book_other").Each(func(_ int, dd *goquery.Selection) {
+			txt := strings.TrimSpace(dd.Text())
+			if strings.Contains(txt, "状态：") {
+				if _, after, ok := strings.Cut(txt, "状态："); ok {
+					st := strings.TrimSpace(after)
+					if st != "" {
+						sourceStatus = st
+						if strings.Contains(st, "完") {
+							status = "Hoàn thành"
+						}
+					}
+				}
+			}
+			if sourceDate == "" && strings.Contains(txt, "更新时间：") {
+				if _, after, ok := strings.Cut(txt, "更新时间："); ok {
+					sourceDate = strings.TrimSpace(after)
+				}
+			}
+		})
+
 		out = append(out, catalogEntry{
 			SourceID:       "3ywx_" + parsed.ExternalID,
 			Provider:       "3ywx",
@@ -802,9 +1198,13 @@ func parse3ywxCatalogDoc(doc *goquery.Document, section string) []catalogEntry {
 			Section:        section,
 			OriginalTitle:  rawTitle,
 			OriginalAuthor: author,
-			Status:         "Đang ra",
-			SourceStatus:   "连载",
+			Status:         status,
+			SourceStatus:   sourceStatus,
+			CoverURL:       coverURL,
+			CoverClean:     coverURL != "",
 			SourceURL:      parsed.CanonicalURL,
+			SourceDate:     sourceDate,
+			Description:    latestCh, // Ephemeral Gate 2 safety scan (stripped before DB save!)
 			LatestChapter:  latestCh,
 			ChapterCount:   extractChapterCountFromTitle(latestCh),
 		})
@@ -812,9 +1212,109 @@ func parse3ywxCatalogDoc(doc *goquery.Document, section string) []catalogEntry {
 	return out
 }
 
+// s17kFreeShards covers all 12 real categories (8 Male + 4 Female) on www.17k.com with free=1 (只看免费 ONLY).
+// Format of sh.Path: "{ch}_{cat}_0_0_{status}" -> URL "/all/book/{path}_0_1_0_{page}.html" (9-segment style=0 table, 30 books/page).
+// 5 under-cap categories use status=0 (all free); 7 capped categories (>334 pages) split status=1 (ongoing) + status=3 (completed).
+// 2_22 (历史军事) is archived under junshi and auto-blacklisted in rights_blacklist (HTTP 451).
+var s17kFreeShards = []catalogShard{
+	// 5 under-cap categories (100% free coverage in 1 shard each)
+	{"2_22_0_0_0", "junshi", "Lịch sử Quân sự Miễn phí (lưu kho chặn)"},
+	{"2_23_0_0_0", "wangyou", "Võng du Thi đấu Miễn phí"},
+	{"2_14_0_0_0", "kehuan", "Khoa huyễn Mạt thế Miễn phí"},
+	{"2_29_0_0_0", "kehuan", "Huyền nghi Trinh thám Miễn phí"},
+	{"2_30_0_0_0", "tongren", "Khinh tiểu thuyết Miễn phí"},
+	// 7 capped categories (>334 pages) split into status=1 (Đang ra) + status=3 (Hoàn thành)
+	{"2_21_0_0_1", "xuanhuan", "Huyền huyễn Đang ra Miễn phí"},
+	{"2_21_0_0_3", "xuanhuan", "Huyền huyễn Hoàn thành Miễn phí"},
+	{"2_24_0_0_1", "wuxia", "Tiên hiệp Võ hiệp Đang ra Miễn phí"},
+	{"2_24_0_0_3", "wuxia", "Tiên hiệp Võ hiệp Hoàn thành Miễn phí"},
+	{"2_3_0_0_1", "dushi", "Đô thị Đang ra Miễn phí"},
+	{"2_3_0_0_3", "dushi", "Đô thị Hoàn thành Miễn phí"},
+	{"3_17_0_0_1", "yanqing", "Hiện ngôn Đang ra Miễn phí"},
+	{"3_17_0_0_3", "yanqing", "Hiện ngôn Hoàn thành Miễn phí"},
+	{"3_5_0_0_1", "yanqing", "Cổ ngôn Đang ra Miễn phí"},
+	{"3_5_0_0_3", "yanqing", "Cổ ngôn Hoàn thành Miễn phí"},
+	{"3_18_0_0_1", "yanqing", "Huyễn ngôn Đang ra Miễn phí"},
+	{"3_18_0_0_3", "yanqing", "Huyễn ngôn Hoàn thành Miễn phí"},
+	{"3_20_0_0_1", "yanqing", "Thanh xuân Đang ra Miễn phí"},
+	{"3_20_0_0_3", "yanqing", "Thanh xuân Hoàn thành Miễn phí"},
+}
+
 func parse17kCatalogDoc(doc *goquery.Document, section string) []catalogEntry {
 	var out []catalogEntry
 	seen := map[string]bool{}
+
+	// Primary fast table layout (style=0: 30 books/page with hidden #mydiv cover + td.td4 latest chapter + td.td5 word count + td.td7 date + td.td8 status)
+	doc.Find("tr").Each(func(_ int, tr *goquery.Selection) {
+		a := tr.Find("td.td3 a[href*='/book/']").First()
+		if a.Length() == 0 {
+			return
+		}
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		parsed, ok := ParseNovelURL(resolveAbsURL("https://www.17k.com/", href))
+		if !ok || parsed.Provider != "17k" || seen[parsed.ExternalID] {
+			return
+		}
+		rawTitle := strings.TrimSpace(a.Text())
+		if rawTitle == "" {
+			return
+		}
+		seen[parsed.ExternalID] = true
+
+		subGenre := strings.TrimSpace(tr.Find("td.td2 a").First().Text())
+		latestCh := strings.TrimSpace(tr.Find("td.td4 a").First().Text())
+		wc := parseChineseCount(strings.TrimSpace(tr.Find("td.td5").First().Text()))
+		author := strings.TrimSpace(tr.Find("td.td6 a, td.td6").First().Text())
+		dateRaw := strings.TrimSpace(tr.Find("td.td7").First().Text())
+		sourceDate := dateRaw
+		if len(sourceDate) > 10 {
+			sourceDate = sourceDate[:10]
+		}
+		statusZh := strings.TrimSpace(tr.Find("td.td8").First().Text())
+		status := "Đang ra"
+		if strings.Contains(statusZh, "完") {
+			status = "Hoàn thành"
+		}
+
+		// Extract cover_url & tags from hidden hover card (#mydivN) referenced by a[rel]
+		var coverURL, tagsText string
+		if rel := strings.TrimSpace(a.AttrOr("rel", "")); strings.HasPrefix(rel, "#") {
+			popup := doc.Find(rel).First()
+			if popup.Length() > 0 {
+				if rawImg := strings.TrimSpace(popup.Find("img").First().AttrOr("src", "")); rawImg != "" &&
+					!strings.Contains(strings.ToLower(rawImg), "default_cover") {
+					coverURL = resolveAbsURL("https://www.17k.com/", rawImg)
+					coverURL = strings.Replace(coverURL, "http://cdn.static.17k.com/", "https://cdn.static.17k.com/", 1)
+				}
+				tagsText = strings.TrimSpace(popup.Find("li.bq10").First().Text())
+			}
+		}
+
+		safetyDesc := strings.TrimSpace(latestCh + "\n" + tagsText)
+		out = append(out, catalogEntry{
+			SourceID:       "17k_" + parsed.ExternalID,
+			Provider:       "17k",
+			Number:         parseNum(parsed.ExternalID),
+			Section:        section,
+			OriginalTitle:  rawTitle,
+			OriginalAuthor: author,
+			Status:         status,
+			SourceStatus:   strings.TrimSpace("免费 " + subGenre),
+			CoverURL:       coverURL,
+			CoverClean:     coverURL != "",
+			SourceURL:      parsed.CanonicalURL,
+			SourceDate:     sourceDate,
+			Description:    safetyDesc, // Ephemeral Gate 2 safety scan (stripped before DB save!)
+			LatestChapter:  latestCh,
+			ChapterCount:   extractChapterCountFromTitle(latestCh),
+			WordCount:      wc,
+		})
+	})
+	if len(out) > 0 {
+		return out
+	}
+
+	// Fallback card layout (style=1: .alltextmiddle)
 	doc.Find(".alltextmiddle dt a[href*='/book/'], a.jt[href*='/book/'], tr a[href*='/book/']").Each(func(_ int, a *goquery.Selection) {
 		href := strings.TrimSpace(a.AttrOr("href", ""))
 		parsed, ok := ParseNovelURL(resolveAbsURL("https://www.17k.com/", href))
@@ -830,6 +1330,7 @@ func parse17kCatalogDoc(doc *goquery.Document, section string) []catalogEntry {
 		author := strings.TrimSpace(card.Find(".bq .ls a, td.td6 a, td:nth-child(6), .author").First().Text())
 		wordsText := strings.TrimSpace(card.Find(".bq code, td.td5, td:nth-child(5)").First().Text())
 		genre := strings.TrimSpace(card.Find(".bq a[href^='/all/book/']").First().Text())
+		latestCh := strings.TrimSpace(card.Find("a[href*='/chapter/']").First().Text())
 		wc := parseChineseCount(wordsText)
 		out = append(out, catalogEntry{
 			SourceID:       "17k_" + parsed.ExternalID,
@@ -839,10 +1340,11 @@ func parse17kCatalogDoc(doc *goquery.Document, section string) []catalogEntry {
 			OriginalTitle:  rawTitle,
 			OriginalAuthor: author,
 			Status:         "Đang ra",
-			SourceStatus:   strings.TrimSpace("VIP " + genre),
+			SourceStatus:   strings.TrimSpace("免费 " + genre),
 			SourceURL:      parsed.CanonicalURL,
+			LatestChapter:  latestCh,
+			ChapterCount:   extractChapterCountFromTitle(latestCh),
 			WordCount:      wc,
-			ChapterCount:   0,
 		})
 	})
 	return out
@@ -919,19 +1421,28 @@ func runExtraProviderCrawl(ctx context.Context, db *sql.DB, providerID string, t
 		return true
 
 	case "trxs":
-		crawl("TRXS", []catalogShard{{"tongren", "tongren", "Đồng nhân"}}, 300, func(_ catalogShard, p int) string {
+		// 295 pages /tongren/ (5,887 fanfics) + 55 pages /tags-150 (1,096 completed -> upgrades status to Hoàn thành).
+		// 4 workers avoids triggering Cloudflare challenge on EC2 while finishing in ~45 seconds.
+		crawlShardsParallel(ctx, db, "TRXS", trxsShards, 320, 4, func(sh catalogShard, p int) string {
+			if sh.Path == "tags-150" {
+				return fmt.Sprintf("https://www.trxs.cc/tags-150-%d.html", p-1)
+			}
 			if p == 1 {
 				return "https://www.trxs.cc/tongren/"
 			}
 			return fmt.Sprintf("https://www.trxs.cc/tongren/index_%d.html", p)
 		}, func(doc *goquery.Document, _ string) []catalogEntry {
-			return parseTrxsCatalogDoc(doc)
-		})
+			status := "Đang ra"
+			if strings.Contains(doc.Find("title").First().Text(), "全本") {
+				status = "Hoàn thành"
+			}
+			return parseTrxsCatalogDocWithStatus(doc, status)
+		}, totalPages, totalAdded, mark)
 		return true
 
 	case "quanben":
-		// Polite 4-worker pacing prevents quanben.io from dropping connections (HTTP 000)
-		crawlShardsParallel(ctx, db, "Quanben", quanbenShards, 2500, 4, func(sh catalogShard, p int) string {
+		// 16 real categories (excluding guanchang/danmei), maxPages 3500, polite 2 workers (currently IP-blocked on EC2)
+		crawlShardsParallel(ctx, db, "Quanben", quanbenShards, 3500, 2, func(sh catalogShard, p int) string {
 			if p == 1 {
 				return fmt.Sprintf("https://quanben.io/c/%s.html", sh.Path)
 			}
@@ -940,42 +1451,35 @@ func runExtraProviderCrawl(ctx context.Context, db *sql.DB, providerID string, t
 		return true
 
 	case "czbooks":
-		crawl("CZBooks", czbooksShards, 2500, func(sh catalogShard, p int) string {
+		// 15 real categories + 15 per-category /finish tabs (72 books/page, ~431k books + ~104k Hoàn thành).
+		// Measured on EC2 SIN Cloudflare edge: 16 workers is peak throughput (~26-27 req/s, 0 errors, saturates at 20).
+		crawlShardsParallel(ctx, db, "CZBooks", czbooksShards, 2500, 16, func(sh catalogShard, p int) string {
 			if p == 1 {
 				return fmt.Sprintf("https://czbooks.net/c/%s", sh.Path)
 			}
 			return fmt.Sprintf("https://czbooks.net/c/%s/%d", sh.Path, p)
-		}, parseCzbooksCatalogDoc)
+		}, parseCzbooksCatalogDoc, totalPages, totalAdded, mark)
 		return true
 
 	case "ttshu8":
-		// Verified live: /sort/{cat}/ has max 20 pages per category; add all 6 ranking endpoints for maximum coverage!
-		ttShards := []catalogShard{
-			{"sort/1", "xuanhuan", "Huyền huyễn"},
-			{"sort/2", "wuxia", "Võ hiệp · Tiên hiệp"},
-			{"sort/3", "dushi", "Đô thị · Ngôn tình"},
-			{"sort/5", "kehuan", "Trinh thám"},
-			{"sort/6", "wangyou", "Võng du · Đồng nhân"},
-			{"sort/7", "kehuan", "Khoa huyễn"},
-			{"sort/8", "kehuan", "Linh dị"},
-			{"sort/9", "wenxue", "Văn học"},
-			{"sort/10", "qita", "Khác"},
-			{"allvisit", "xuanhuan", "BXH Lượt xem"},
-			{"allvote", "xuanhuan", "BXH Đề cử"},
-			{"goodnum", "xuanhuan", "BXH Sưu tầm"},
-			{"lastupdate", "xuanhuan", "Mới cập nhật"},
-			{"postdate", "xuanhuan", "Mới đăng"},
-			{"full", "xuanhuan", "Hoàn thành"},
-		}
-		crawlShardsParallel(ctx, db, "TTShu8", ttShards, 100, 6, func(sh catalogShard, p int) string {
-			if strings.HasPrefix(sh.Path, "sort/") {
+		// Phase 1 (189 multi-book shards at 30-50 books/req): /sort/1..10 (20p x 50) + /quanben/{Cat} (up to 55p x 50) + /type/ 17 axes x 10 cats (20p x 30).
+		// Keep 2 workers (+ 450ms automatic pacing) so we stay well below TTShu8's origin IP firewall while sweeping ~75k+ top books in ~25 min;
+		// Phase 2 (reconcileTT) automatically skips all IDs recorded in crawl_seen during Phase 1!
+		crawlShardsParallel(ctx, db, "TTShu8", ttshu8Shards, 55, 2, func(sh catalogShard, p int) string {
+			if strings.HasPrefix(sh.Path, "quanben/") {
+				if p > 55 {
+					return ""
+				}
+				return fmt.Sprintf("https://www.ttshu8.net/%s/%d.html", sh.Path, p)
+			}
+			if strings.HasPrefix(sh.Path, "type/") {
 				if p > 20 {
 					return ""
 				}
-				if p == 1 {
-					return fmt.Sprintf("https://www.ttshu8.net/%s/", sh.Path)
-				}
-				return fmt.Sprintf("https://www.ttshu8.net/%s/%d/", sh.Path, p)
+				return fmt.Sprintf("https://www.ttshu8.net/%s_%d.html", sh.Path, p)
+			}
+			if p > 20 {
+				return ""
 			}
 			if p == 1 {
 				return fmt.Sprintf("https://www.ttshu8.net/%s/", sh.Path)
@@ -985,24 +1489,8 @@ func runExtraProviderCrawl(ctx context.Context, db *sql.DB, providerID string, t
 		return true
 
 	case "quanben5":
-		// Verified live homepage categories on quanben5.com (exact Chinese genre mapping; 13 军事 & 14 历史 excluded per Safety Gate!)
-		qb5ComShards := []catalogShard{
-			{"1", "xuanhuan", "Huyền huyễn (玄幻)"},
-			{"2", "dushi", "Đô thị (都市)"},
-			{"3", "wuxia", "Tiên hiệp (仙侠)"},
-			{"4", "wuxia", "Võ hiệp (武侠)"},
-			{"5", "yanqing", "Ngôn tình (言情)"},
-			{"6", "qita", "Xuyên không (穿越)"},
-			{"7", "wangyou", "Võng du (网游)"},
-			{"8", "xuanhuan", "Kỳ huyễn (奇幻)"},
-			{"9", "kehuan", "Khoa huyễn (科幻)"},
-			{"10", "kehuan", "Huyền nghi (悬疑)"},
-			{"11", "yanqing", "Thanh xuân (青春)"},
-			{"12", "yanqing", "Vườn trường (校园)"},
-			{"15", "tongren", "Đồng nhân (同人)"},
-			{"18", "qita", "Khác (其它)"},
-		}
-		crawlShardsParallel(ctx, db, "Quanben5", qb5ComShards, 2500, 6, func(sh catalogShard, p int) string {
+		// 16 real categories (1..15 + 18), maxPages 5000 (cat=5 言情 has 4,440 pages!), 4 workers polite pacing.
+		crawlShardsParallel(ctx, db, "Quanben5", quanben5Shards, 5000, 4, func(sh catalogShard, p int) string {
 			if p == 1 {
 				return fmt.Sprintf("https://www.quanben5.com/category/%s.html", sh.Path)
 			}
@@ -1027,20 +1515,13 @@ func runExtraProviderCrawl(ctx context.Context, db *sql.DB, providerID string, t
 		return true
 
 	case "3ywx":
-		// Verified live: /list1/ has 855 pages, /top/ 707 pages, /full/ 707 pages.
-		// Use polite 2-worker pacing so 3ywx doesn't drop connections mid-sweep!
-		ywxShards := []catalogShard{
-			{"list1", "xuanhuan", "Huyền huyễn (855 trang)"},
-			{"list2", "wuxia", "Tiên hiệp"},
-			{"list3", "dushi", "Đô thị"},
-			{"list5", "wangyou", "Võng du"},
-			{"list6", "kehuan", "Khoa huyễn"},
-			{"list7", "yanqing", "Ngôn tình"},
-			{"list8", "qita", "Khác"},
-			{"full", "xuanhuan", "Hoàn thành (707 trang)"},
-			{"top", "xuanhuan", "BXH (707 trang)"},
-		}
-		crawlShardsParallel(ctx, db, "3YWX", ywxShards, 900, 2, func(sh catalogShard, p int) string {
+		// 8 real categories (/list1..8, including list4 junshi archived+blacklisted) + 8 /full/{cat}_{page}.html completed tabs.
+		// Keep polite 2-worker pacing (weak origin prone to 502/timeouts) and stop at 998 before 502 page 999.
+		crawlShardsParallel(ctx, db, "3YWX", ywxShards, 998, 2, func(sh catalogShard, p int) string {
+			if strings.HasPrefix(sh.Path, "full/") {
+				catID := strings.TrimPrefix(sh.Path, "full/")
+				return fmt.Sprintf("https://www.3ywx.com/full/%s_%d.html", catID, p)
+			}
 			if p == 1 {
 				return fmt.Sprintf("https://www.3ywx.com/%s/", sh.Path)
 			}
@@ -1049,17 +1530,10 @@ func runExtraProviderCrawl(ctx context.Context, db *sql.DB, providerID string, t
 		return true
 
 	case "17k":
-		// VIP metadata-only catalog indexing (does NOT fetch VIP chapters)
-		s17k := []catalogShard{
-			{"2_21", "xuanhuan", "Huyền huyễn"},
-			{"2_24", "dushi", "Đô thị"},
-			{"2_3", "wuxia", "Tiên hiệp"},
-			{"2_14", "kehuan", "Khoa huyễn"},
-			{"2_8", "wangyou", "Võng du"},
-			{"3_0", "yanqing", "Nữ tần"},
-		}
-		crawlShardsParallel(ctx, db, "17K (VIP)", s17k, 334, 3, func(sh catalogShard, p int) string {
-			return fmt.Sprintf("https://www.17k.com/all/book/%s_0_0_0_0_0_1_%d.html", sh.Path, p)
+		// 19 clean free-only shards (free=1 只看免费, style=0 30 books/page, max 334 pages/shard, 4 workers).
+		// Splits 7 capped categories by status=1 (Đang ra) + status=3 (Hoàn thành); 2_22 (历史军事) archived+auto-blacklisted.
+		crawlShardsParallel(ctx, db, "17K (Miễn phí)", s17kFreeShards, 334, 4, func(sh catalogShard, p int) string {
+			return fmt.Sprintf("https://www.17k.com/all/book/%s_0_1_0_%d.html", sh.Path, p)
 		}, parse17kCatalogDoc, totalPages, totalAdded, mark)
 		return true
 	}

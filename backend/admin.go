@@ -135,6 +135,11 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	case "sources/fetch-new":
 		res, e := fetchNewByProvider(ctx, db, in.Section)
 		result, err = res, e
+	case "sources/delta-all":
+		res, e := startDeltaSyncAll(db, "thủ công")
+		result, err = res, e
+	case "sources/delta-status":
+		result, err = getDeltaSyncStatus(ctx, db), nil
 	case "sources/update-chapters":
 		res, e := updateOngoingBooks(ctx, db)
 		result, err = res, e
@@ -934,7 +939,7 @@ func getProviderStatsCached(ctx context.Context, db *sql.DB) map[string]map[stri
 	sourcesStatsCache.refreshing = true
 	sourcesStatsCache.Unlock()
 
-	qCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	qCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	freshMap := queryProviderStats(qCtx, db)
 
@@ -968,8 +973,7 @@ func queryProviderStats(ctx context.Context, db *sql.DB) map[string]map[string]a
 	for _, r := range nsGrouped {
 		prov := str(r["provider"])
 		total, _ := strconv.ParseInt(fmt.Sprint(r["mirrors_count"]), 10, 64)
-		// 2. Fast bounded sample (max 400 recent rows via idx_ns_provider + PK lookup on novels -> ~2ms/provider!)
-		// Restores accurate Tác giả / Thể loại / Số chữ / Lượt xem / Lượt thích % without joining 600k rows!
+		// 2. Fast unbiased sample via UNIQUE(provider, external_id) index (250 rows -> ~200-500ms/provider, no shard-order bias!)
 		if total > 0 {
 			var sN, sAuth, sGen, sWords, sViews, sLikes int64
 			qErr := db.QueryRowContext(ctx, `
@@ -980,7 +984,7 @@ func queryProviderStats(ctx context.Context, db *sql.DB) map[string]map[string]a
 				       COALESCE(SUM(n.source_views > 0), 0),
 				       COALESCE(SUM(n.source_likes > 0), 0)
 				FROM (
-					SELECT novel_id FROM novel_sources WHERE provider = ? ORDER BY updated_at DESC LIMIT 400
+					SELECT novel_id FROM novel_sources WHERE provider = ? ORDER BY external_id LIMIT 250
 				) s
 				JOIN novels n ON n.id = s.novel_id`, prov,
 			).Scan(&sN, &sAuth, &sGen, &sWords, &sViews, &sLikes)
@@ -1087,6 +1091,9 @@ func listSources(ctx context.Context, db *sql.DB) ([]object, error) {
 					cj["state"] = "paused"
 				}
 				item["crawl_job"] = cj
+			}
+			if dj, _ := first(ctx, db, "SELECT state, next_page, inserted, note, updated_at FROM sync_jobs WHERE job_key=?", "delta:"+p.ID); dj != nil {
+				item["delta_job"] = dj
 			}
 		}
 		out = append(out, item)

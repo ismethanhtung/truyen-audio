@@ -79,21 +79,21 @@ var providerRegistry = []providerDef{
 	{ID: "tadu", Name: "Tháp Độc (Tadu)", Host: "www.tadu.com", Kind: "Chính chủ miễn phí", Note: "28 shard sạch (Nam 98 + Nữ 122 + ACG 270; tách đúng trạng thái t/f ở ô 2 cho 6 nhóm chạm trần 500 trang; lưu cover_url & tách số chương thật; 108/113 lưu kho chặn junshi).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 85, EstimatedTotal: 125000},
 	{ID: "shuhaige", Name: "Thư Hải Các (Shuhaige)", Host: "www.shuhaige.net", Kind: "Tạm mất kết nối", Note: "Tạm hoãn (quan trọng ~326k ID): IP 107.148.95.35 đang timeout cả cổng 80/443 từ 25/12/2026; chờ server sống lại hoặc miền mới.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 55, EstimatedTotal: 326776},
 	{ID: "uukanshu", Name: "UU Khán Thư (uukanshu.cc)", Host: "uukanshu.cc", Kind: "Pull-on-Read (Phồn→Giản)", Note: "10 chuyên mục thật class_1..10 (~25.113 công khai + 1.903 class_4 lưu kho chặn junshi) + /quanben/ (Hoàn thành), đủ số chữ/lượt đọc/chương cuối/URL ảnh bìa.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 65, EstimatedTotal: 27016},
-	{ID: "twkan", Name: "Đài Loan Khán Thư (TWKan)", Host: "twkan.com", Kind: "Chặn Cloudflare (IP EC2)", Note: "Kho 105k truyện nhưng đang bị Cloudflare 403 chặn trên IP EC2.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "blocked", CoverRank: 72, EstimatedTotal: 104995},
-	{ID: "trxs", Name: "Đồng Nhân Tiểu Thuyết (TRXS)", Host: "www.trxs.cc", Kind: "Pull-on-Read (Đồng nhân)", Note: "295 trang × 20 truyện sạch Giản thể mở trực tiếp.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 60, EstimatedTotal: 5887},
-	{ID: "quanben", Name: "Toàn Bản (Quanben.io)", Host: "quanben.io", Kind: "Pull-on-Read (Hoàn thành)", Note: "18 nhóm hoàn thành Giản thể × 12/trang (4 luồng chống rate-limit).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 62, EstimatedTotal: 225732},
-	{ID: "czbooks", Name: "Tiểu Thuyết Cuồng Nhân (CZBooks)", Host: "czbooks.net", Kind: "Pull-on-Read (Phồn→Giản)", Note: "16 nhóm sạch thật (đã bổ sung girl, fanatsy, suspense, erciyuan, japan, normal, short, classicbook, finish; tối đa 2500 trang/nhóm).", Enabled: true, PullSupported: true, CrawlSupported: true, Done: false, DefaultHealth: "active", CoverRank: 70, EstimatedTotal: 470000},
-	{ID: "ttshu8", Name: "Thiên Thiên Thư Ba (TTShu8)", Host: "www.ttshu8.net", Kind: "Pull-on-Read", Note: "9 danh mục (20 trang/mục) + 6 BXH (/allvisit, /allvote, /goodnum, /lastupdate, /postdate, /full).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 58, EstimatedTotal: 357020},
-	{ID: "quanben5", Name: "Toàn Bản 5 (Quanben5)", Host: "www.quanben5.com", Kind: "Pull-on-Read (Hoàn thành)", Note: "16 nhóm thật (1..15 + 18) × 18 truyện/trang, kho truyện hoàn thành rất lớn.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 60, EstimatedTotal: 245471},
-	{ID: "qb5", Name: "Toàn Bản Tiểu Thuyết (QB5.io)", Host: "www.qb5.io", Kind: "Pull-on-Read", Note: "12 nhóm × 12 truyện/trang, 4 luồng chống rate-limit.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 58, EstimatedTotal: 225019},
-	{ID: "3ywx", Name: "Tam Nguyệt Văn Học (3YWX)", Host: "www.3ywx.com", Kind: "Pull-on-Read", Note: "7 nhóm sạch (/list1..8 bỏ list4) × 20 truyện/trang.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 52, EstimatedTotal: 90240},
+	{ID: "twkan", Name: "Đài Loan Khán Thư (TWKan)", Host: "twkan.com", Kind: "Bị chặn Cloudflare (403)", Note: "Bị chặn cứng Cloudflare anti-bot (HTTP 403) ở danh mục & trang truyện (không vượt WAF theo quy tắc tuân thủ).", Enabled: true, PullSupported: true, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 72, EstimatedTotal: 104995},
+	{ID: "trxs", Name: "Đồng Nhân Tiểu Thuyết (TRXS)", Host: "www.trxs.cc", Kind: "Pull-on-Read (Đồng nhân)", Note: "295 trang /tongren/ (5.887 bộ) + 55 trang /tags-150 (1.096 hoàn thành), 4 luồng an toàn Cloudflare, đủ tác giả/số chữ/số chương/ngày/URL ảnh bìa.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 60, EstimatedTotal: 5887},
+	{ID: "quanben", Name: "Toàn Bản (Quanben.io)", Host: "quanben.io", Kind: "Tạm chặn IP EC2", Note: "IP EC2 đang bị quanben.io drop TCP timeout (đã thay thế bằng Quanben5 cùng kho ~245k bộ chạy rất nhanh trên EC2).", Enabled: true, PullSupported: true, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 62, EstimatedTotal: 225732},
+	{ID: "czbooks", Name: "Tiểu Thuyết Cuồng Nhân (CZBooks)", Host: "czbooks.net", Kind: "Pull-on-Read (Phồn→Giản)", Note: "15 chuyên mục thật + 15 tab /finish Hoàn thành (72 bộ/trang · ~431k bộ + ~104k Hoàn thành; lishi lưu kho chặn junshi; sửa wangyou=Khoa huyễn, bỏ normal BXH; 16 luồng đỉnh Cloudflare; đủ cover_url/ngày/số chương/lượt xem/sưu tầm).", Enabled: true, PullSupported: true, CrawlSupported: true, Done: false, DefaultHealth: "active", CoverRank: 70, EstimatedTotal: 431000},
+	{ID: "ttshu8", Name: "Thiên Thiên Thư Ba (TTShu8)", Host: "www.ttshu8.net", Kind: "Pull-on-Read", Note: "Pha 1: 10 mục thật /sort/1..10 (20 trang/mục, bỏ 5 BXH lẫn 18+) · Pha 2: 120 sitemap (~357k ID) lấy đủ 9 trường metadata + số chương + URL ảnh bìa; hỗ trợ đọc trực tiếp.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 58, EstimatedTotal: 357117},
+	{ID: "quanben5", Name: "Toàn Bản 5 (Quanben5)", Host: "www.quanben5.com", Kind: "Pull-on-Read (Hoàn thành)", Note: "16 nhóm thật (1..15 + 18) × 18 truyện/trang (~245.574 bộ hoàn thành; 13/14 lưu kho chặn junshi; nâng maxPages=5000 đủ 4.440 trang Ngôn tình; hỗ trợ đọc trực tiếp).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 60, EstimatedTotal: 245574},
+	{ID: "qb5", Name: "Toàn Bản Tiểu Thuyết (QB5.io)", Host: "www.qb5.io", Kind: "Trùng cụm Toàn Bản (Chặn EC2)", Note: "Cùng cụm máy chủ 45.79.x.x với Quanben.io/Quanben5 và đang timeout từ EC2 (đã có trọn bộ trên Quanben5).", Enabled: true, PullSupported: true, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 58, EstimatedTotal: 225019},
+	{ID: "3ywx", Name: "Tam Nguyệt Văn Học (3YWX)", Host: "www.3ywx.com", Kind: "Pull-on-Read (Server yếu)", Note: "8 chuyên mục (/list1..8 gồm list4 lưu kho chặn junshi) + 8 mục Hoàn thành /full/1..8 (2 luồng an toàn cho origin yếu; đủ cover_url/trạng thái/ngày/số chương; hỗ trợ đọc trực tiếp).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 52, EstimatedTotal: 90000},
 	// --- Public Domain / 100% Copyright-Free Classic Literature ---
 	{ID: "gutenberg", Name: "Project Gutenberg (Kinh điển TQ)", Host: "www.gutenberg.org", Kind: "Miễn bản quyền (Public Domain)", Note: "100% Public Domain — 444+ tác phẩm kinh điển tiếng Trung (Tam Quốc, Thủy Hử, Tây Du Ký, Hồng Lâu Mộng…) qua API Gutendex.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 80, EstimatedTotal: 444},
 	{ID: "zhwikisource", Name: "Wikisource Trung (Văn học cổ)", Host: "zh.wikisource.org", Kind: "Miễn bản quyền (Public Domain)", Note: "100% Public Domain / CC-BY-SA — hàng nghìn tiểu thuyết chương hồi Minh–Thanh–Dân Quốc qua MediaWiki API chính thức.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 80, EstimatedTotal: 5000},
 	{ID: "viwikisource", Name: "Wikisource Việt (Văn học VN)", Host: "vi.wikisource.org", Kind: "Miễn bản quyền (Public Domain)", Note: "100% Public Domain — tác phẩm văn học Việt Nam đã hết hạn bản quyền (Nam Cao, Vũ Trọng Phụng, Hồ Biểu Chánh, Truyện Kiều…).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 85, EstimatedTotal: 1500},
 	{ID: "ctext", Name: "Chinese Text Project (CText)", Host: "ctext.org", Kind: "Miễn bản quyền (Public Domain)", Note: "Kho cổ văn & tiểu thuyết kinh điển Trung Hoa lớn nhất (Public Domain, tham chiếu API chính thức).", Enabled: true, PullSupported: false, CrawlSupported: false, DefaultHealth: "active", CoverRank: 75, EstimatedTotal: 30000},
 	// --- VIP Metadata-Only Sources (Index catalog metadata only, do NOT fetch VIP chapters) ---
-	{ID: "17k", Name: "17K Tiểu Thuyết (17K)", Host: "www.17k.com", Kind: "Chính chủ VIP (Chỉ mục)", Note: "Chỉ lập chỉ mục metadata hiển thị (334 trang × 30/nhóm), không vượt VIP.", Enabled: true, PullSupported: false, CrawlSupported: true, DefaultHealth: "vip_only", CoverRank: 90, EstimatedTotal: 3618937},
+	{ID: "17k", Name: "17K Tiểu Thuyết (17K · Miễn phí)", Host: "www.17k.com", Kind: "Chính chủ miễn phí", Note: "19 shard chỉ lấy truyện MIỄN PHÍ (free=1 只看免费, style=0 bảng 30 bộ/trang, tách Đang ra/Hoàn thành cho 7 mục lớn, 2_22 lưu kho chặn junshi; đủ cover_url/số chữ/số chương/ngày/trạng thái; đọc chương miễn phí, chặn cứng VIP).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 90, EstimatedTotal: 100000},
 	{ID: "jjwxc", Name: "Tấn Giang (JJWXC)", Host: "www.jjwxc.net", Kind: "Chính chủ VIP (Chỉ mục)", Note: "Chỉ lập chỉ mục metadata hiển thị (không vượt VIP).", Enabled: true, PullSupported: false, CrawlSupported: false, DefaultHealth: "vip_only", CoverRank: 92, EstimatedTotal: 4657500},
 	{ID: "zongheng", Name: "Tung Hoành (Zongheng)", Host: "book.zongheng.com", Kind: "Chính chủ VIP (Chỉ mục)", Note: "27.400 mục (10.786 miễn phí), chỉ lập chỉ mục metadata, không vượt VIP.", Enabled: true, PullSupported: false, CrawlSupported: false, DefaultHealth: "vip_only", CoverRank: 100, EstimatedTotal: 27400},
 	{ID: "xbanxia", Name: "Bán Hạ (XBanxia)", Host: "www.xbanxia.cc", Kind: "Đã tắt (Lọc nội dung)", Note: "Đã tắt theo bộ lọc tuân thủ nội dung.", Enabled: false, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 65, EstimatedTotal: 432323},
@@ -156,6 +156,10 @@ var liveProviders = map[string]NovelProvider{
 	"xbanxia":  xbanxiaProvider{},
 	"trxs":     trxsProvider{},
 	"quanben":  quanbenProvider{},
+	"quanben5": quanben5Provider{},
+	"ttshu8":   ttshu8Provider{},
+	"3ywx":     ywx3Provider{},
+	"17k":      k17Provider{},
 	"czbooks":  czbooksProvider{},
 	"jjwxc":    jjwxcProvider{},
 	"zongheng": zonghengProvider{},
@@ -225,14 +229,14 @@ var urlMatcherRules = []urlPatternRule{
 			}
 		},
 	},
-	// TTShu8: www.ttshu8.net/book/12345/ or /123_12345/ or /12345/
+	// TTShu8: www.ttshu8.net/book/12345/ or /info/12345.html or /123_12345/ or /12345/
 	{
 		Provider: "ttshu8",
-		Re:       regexp.MustCompile(`(?i)ttshu8\.net/(?:book/|xs/)?(?:\d+_)?(\d+)/?`),
-		Build: func(m []string, raw string) ParsedNovelURL {
+		Re:       regexp.MustCompile(`(?i)ttshu8\.net/(?:book/|info/|xs/)?(?:\d+_)?(\d+)(?:\.html|/)?`),
+		Build: func(m []string, _ string) ParsedNovelURL {
 			return ParsedNovelURL{
 				Provider: "ttshu8", ExternalID: m[1],
-				CanonicalURL: raw,
+				CanonicalURL: fmt.Sprintf("https://www.ttshu8.net/book/%s/", m[1]),
 			}
 		},
 	},

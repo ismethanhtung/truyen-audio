@@ -189,3 +189,81 @@ func TestCoverURLStoredAndJunshiAutoBlacklisted(t *testing.T) {
 		t.Fatalf("expected danmei novel to be rejected completely, got count=%d", danmeiCount)
 	}
 }
+
+func TestSmartDeltaSyncEarlyStopAndRejectedMemory(t *testing.T) {
+	prev := isSQLite()
+	defer usingSQLite.Store(prev)
+
+	dbPath := filepath.Join(t.TempDir(), "test_delta_sync.db")
+	db, err := openSQLiteDB(dbPath)
+	if err != nil {
+		t.Fatalf("openSQLiteDB failed: %v", err)
+	}
+	defer db.Close()
+
+	ctx := context.Background()
+	seed := []catalogEntry{
+		{
+			SourceID: "czbooks_b1", Provider: "czbooks", Section: "xuanhuan",
+			OriginalTitle: "剑来第一部", OriginalAuthor: "烽火", Status: "Đang ra",
+			SourceURL: "https://czbooks.net/n/b1", ChapterCount: 50, LatestChapter: "第50章 破境",
+		},
+		{
+			SourceID: "czbooks_b2", Provider: "czbooks", Section: "yanqing",
+			OriginalTitle: "星汉灿烂传", OriginalAuthor: "关心", Status: "Hoàn thành",
+			SourceURL: "https://czbooks.net/n/b2", ChapterCount: 120, LatestChapter: "第120章 大结局",
+		},
+		{
+			// Blocked by Gate 1 (danmei) -> will NOT enter novel_sources, recorded as accepted=0 in crawl_seen
+			SourceID: "czbooks_bad1", Provider: "czbooks", Section: "danmei",
+			OriginalTitle: "耽美纯爱作品", OriginalAuthor: "某人", Status: "Đang ra",
+			SourceURL: "https://czbooks.net/n/bad1", ChapterCount: 10,
+		},
+	}
+	if _, _, err := fastBatchUpsertEntries(ctx, db, seed); err != nil {
+		t.Fatalf("seed upsert failed: %v", err)
+	}
+	recordDeltaSeen(ctx, db, "czbooks", seed)
+
+	// Case A: Exact same frontier page (including the previously rejected danmei ID)
+	// MUST report 0 new and 0 updated so Early-Stop triggers immediately!
+	diffUnchanged := checkDeltaPageChanges(ctx, db, "czbooks", seed)
+	if diffUnchanged.newCount != 0 || diffUnchanged.updatedCount != 0 || diffUnchanged.unchangedCount != 3 || len(diffUnchanged.toUpsert) != 0 {
+		t.Fatalf("expected 0 new & 0 updated on known frontier (including rejected memory), got %+v", diffUnchanged)
+	}
+
+	// Case B: b1 gets 5 new chapters & completes, b3 is brand new, b2 is unchanged
+	day2Page := []catalogEntry{
+		{
+			SourceID: "czbooks_b3", Provider: "czbooks", Section: "wuxia",
+			OriginalTitle: "青云剑仙录", OriginalAuthor: "新作者", Status: "Đang ra",
+			SourceURL: "https://czbooks.net/n/b3", ChapterCount: 12, LatestChapter: "第12章 初入山门",
+		},
+		{
+			SourceID: "czbooks_b1", Provider: "czbooks", Section: "xuanhuan",
+			OriginalTitle: "剑来第一部", OriginalAuthor: "烽火", Status: "Hoàn thành",
+			SourceURL: "https://czbooks.net/n/b1", ChapterCount: 55, LatestChapter: "第55章 飞升（完结）",
+		},
+		seed[1], // b2 unchanged
+	}
+	diffDay2 := checkDeltaPageChanges(ctx, db, "czbooks", day2Page)
+	if diffDay2.newCount != 1 || diffDay2.updatedCount != 1 || diffDay2.unchangedCount != 1 || len(diffDay2.toUpsert) != 2 {
+		t.Fatalf("unexpected day2 delta diff: %+v", diffDay2)
+	}
+	if _, _, err := fastBatchUpsertEntries(ctx, db, diffDay2.toUpsert); err != nil {
+		t.Fatalf("day2 upsert failed: %v", err)
+	}
+	recordDeltaSeen(ctx, db, "czbooks", diffDay2.toUpsert)
+
+	var b1Ch int
+	var b1St string
+	if err := db.QueryRowContext(ctx, `
+		SELECT ns.chapter_count, n.status
+		FROM novel_sources ns JOIN novels n ON n.id = ns.novel_id
+		WHERE ns.provider='czbooks' AND ns.external_id='b1'`).Scan(&b1Ch, &b1St); err != nil {
+		t.Fatalf("query updated b1: %v", err)
+	}
+	if b1Ch != 55 || b1St != "Hoàn thành" {
+		t.Fatalf("expected b1 upgraded to 55 chapters & Hoàn thành, got ch=%d status=%q", b1Ch, b1St)
+	}
+}
