@@ -623,8 +623,8 @@ func (zonghengProvider) FetchMetadata(ctx context.Context, extID, _ string) (*So
 		Status:         status,
 		Description:    cut(desc, 3000),
 		CoverURL:       coverURL,
-		Health:         "vip_only",
-		HealthNote:     "Nguồn chính chủ Zongheng (miễn phí chương đầu, các chương sau khóa VIP).",
+		Health:         "active",
+		HealthNote:     "Nguồn chính chủ Tung Hoành miễn phí (v0); tự động từ chối chương khóa VIP.",
 	}, nil
 }
 

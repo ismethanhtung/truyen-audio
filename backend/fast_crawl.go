@@ -624,6 +624,8 @@ func crawlShardsParallel(
 				} else if strings.HasPrefix(sh.Path, "quanben/") {
 					shardLimit = min(maxPages, 55)
 				}
+			} else if name == "Biquge365" && strings.HasPrefix(sh.Path, "full/") {
+				shardLimit = 1
 			}
 			waveSize := min(workers, shardLimit-basePage+1)
 			// Replay a partial wave at its original width while throttling in-flight requests.

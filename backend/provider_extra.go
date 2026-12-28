@@ -1,14 +1,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"html"
+	"io"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/PuerkitoBio/goquery"
@@ -1520,4 +1524,491 @@ func (ywx3Provider) FetchChapter(ctx context.Context, extID, sourceURL, chExtID 
 		return "", err
 	}
 	return parse3ywxChapter(doc)
+}
+
+// ===================== 16. BIQUGE365 (笔趣阁365 - Cloudflare SIN, Simplified) =====================
+
+type biquge365Provider struct{}
+
+func (biquge365Provider) ID() string { return "biquge365" }
+
+var reBiquge365Ad = regexp.MustCompile(`(?m)^\s*一秒记住【笔趣阁】biquge365\.net[^\n]*\n?`)
+
+func parseBiquge365Metadata(doc *goquery.Document, extID string) (*SourceMeta, error) {
+	pageURL := fmt.Sprintf("https://www.biquge365.net/newbook/%s/", extID)
+	rawTitle := strings.TrimSpace(doc.Find(".xinxi h1, h1").First().Text())
+	rawTitle = strings.Trim(rawTitle, "《》 ")
+	if rawTitle == "" {
+		rawTitle = strings.TrimSpace(doc.Find("meta[property='og:novel:book_name']").First().AttrOr("content", ""))
+	}
+	if rawTitle == "" {
+		return nil, validation("Biquge365: không đọc được tên truyện.")
+	}
+
+	var author, genreZh, statusZh string
+	doc.Find(".xinxi span").Each(func(_ int, s *goquery.Selection) {
+		t := strings.TrimSpace(s.Text())
+		if author == "" && strings.Contains(t, "作者：") {
+			if _, after, ok := strings.Cut(t, "作者："); ok {
+				author = strings.TrimSpace(after)
+			}
+		}
+		if genreZh == "" && strings.Contains(t, "类型：") {
+			if _, after, ok := strings.Cut(t, "类型："); ok {
+				genreZh = strings.TrimSpace(after)
+			}
+		}
+		if statusZh == "" && strings.Contains(t, "状态：") {
+			if _, after, ok := strings.Cut(t, "状态："); ok {
+				statusZh = strings.TrimSpace(after)
+			}
+		}
+	})
+
+	coverURL := ""
+	if rawImg := strings.TrimSpace(doc.Find(".xinxi img, .book img, .tu img").First().AttrOr("src", "")); rawImg != "" &&
+		!strings.Contains(strings.ToLower(rawImg), "zanwu") {
+		coverURL = resolveAbsURL("https://www.biquge365.net/", rawImg)
+	}
+
+	desc := strings.TrimSpace(doc.Find(".xinxi .x3, div.x3").First().Text())
+	desc = strings.TrimSpace(strings.TrimPrefix(desc, "简介："))
+
+	status := "Đang ra"
+	if strings.Contains(statusZh, "完") {
+		status = "Hoàn thành"
+	}
+	return &SourceMeta{
+		Provider:       "biquge365",
+		ExternalID:     extID,
+		SourceURL:      pageURL,
+		OriginalTitle:  rawTitle,
+		OriginalAuthor: stripAuthorLabel(author),
+		Genre:          mapZhGenre(genreZh),
+		Status:         status,
+		Description:    cut(desc, 3000),
+		CoverURL:       coverURL,
+		Health:         "active",
+	}, nil
+}
+
+func parseBiquge365TOC(doc *goquery.Document, extID string) ([]TOCEntry, error) {
+	var out []TOCEntry
+	seen := map[string]bool{}
+	reCh := regexp.MustCompile(`/chapter/` + regexp.QuoteMeta(extID) + `/(\d+)\.html`)
+	// ul.info holds all real chapters in exact ascending 1..N order (skips header latest preview)
+	sel := doc.Find("ul.info li a[href*='/chapter/']")
+	if sel.Length() == 0 {
+		sel = doc.Find("a[href*='/chapter/" + extID + "/']")
+	}
+	sel.Each(func(_ int, a *goquery.Selection) {
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		m := reCh.FindStringSubmatch(href)
+		if m == nil || seen[m[1]] {
+			return
+		}
+		t := strings.TrimSpace(a.Text())
+		if t == "" || t == "开始阅读" {
+			return
+		}
+		seen[m[1]] = true
+		out = append(out, TOCEntry{
+			Seq:           len(out) + 1,
+			ExternalID:    m[1],
+			OriginalTitle: cut(t, 250),
+		})
+	})
+	if len(out) == 0 {
+		return nil, validation("Biquge365: không tìm thấy danh sách chương.")
+	}
+	return out, nil
+}
+
+func parseBiquge365Chapter(doc *goquery.Document) (string, error) {
+	sel := doc.Find("#txt").First()
+	if sel.Length() == 0 {
+		sel = doc.Find("#content, .content").First()
+	}
+	raw := extractSelectionBody(sel)
+	raw = reBiquge365Ad.ReplaceAllString(raw, "")
+	body := cleanAudioChapterText(raw)
+	if utf8.RuneCountInString(body) < 10 {
+		return "", validation("Biquge365: nội dung chương quá ngắn.")
+	}
+	return body, nil
+}
+
+func (biquge365Provider) FetchMetadata(ctx context.Context, extID, _ string) (*SourceMeta, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.biquge365.net/newbook/%s/", extID))
+	if err != nil {
+		return nil, err
+	}
+	return parseBiquge365Metadata(doc, extID)
+}
+
+func (biquge365Provider) FetchTOC(ctx context.Context, extID, _ string) ([]TOCEntry, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.biquge365.net/newbook/%s/", extID))
+	if err != nil {
+		return nil, fmt.Errorf("Biquge365 mục lục: %w", err)
+	}
+	return parseBiquge365TOC(doc, extID)
+}
+
+func (biquge365Provider) FetchChapter(ctx context.Context, extID, _, chExtID string) (string, error) {
+	chURL := fmt.Sprintf("https://www.biquge365.net/chapter/%s/%s.html", extID, strings.TrimSuffix(chExtID, ".html"))
+	doc, err := fetchExternalDoc(ctx, chURL)
+	if err != nil {
+		return "", err
+	}
+	return parseBiquge365Chapter(doc)
+}
+
+// ===================== 17. HJWZW (黃金屋 - Traditional -> Simplified, Classic Completed) =====================
+
+type hjwzwProvider struct{}
+
+func (hjwzwProvider) ID() string { return "hjwzw" }
+
+var reHjwzwAd = regexp.MustCompile(`(?m)^\s*请记住本站域名[:：].*$`)
+var reHjwzwAuthorText = regexp.MustCompile(`【作\s*者】\s*([^\s【\r\n]+)`)
+
+func parseHjwzwMetadata(doc *goquery.Document, extID string) (*SourceMeta, error) {
+	pageURL := fmt.Sprintf("https://tw.hjwzw.com/Book/%s", extID)
+	rawTitle := strings.TrimSpace(doc.Find("h1").First().Text())
+	if rawTitle == "" {
+		rawTitle = strings.TrimSpace(doc.Find("meta[property='og:title']").First().AttrOr("content", ""))
+	}
+	rawTitle = TradToSimp(strings.TrimSpace(rawTitle))
+	if rawTitle == "" {
+		return nil, validation("HJWZW: không đọc được tên truyện.")
+	}
+
+	rawAuthor := strings.TrimSpace(doc.Find("a[title^='作者標簽:'], a[title^='作者标签:']").First().Text())
+	if rawAuthor == "" {
+		if m := reHjwzwAuthorText.FindStringSubmatch(doc.Text()); m != nil {
+			rawAuthor = strings.TrimSpace(m[1])
+		}
+	}
+	rawAuthor = TradToSimp(stripAuthorLabel(rawAuthor))
+
+	genreZh := strings.TrimSpace(doc.Find("a[href*='/Channel/']").First().Text())
+	if genreZh == "" {
+		genreZh = strings.TrimSpace(doc.Find("a[href*='/List/']").First().Text())
+	}
+
+	coverURL := strings.TrimSpace(doc.Find("meta[property='og:image']").First().AttrOr("content", ""))
+	if coverURL == "" {
+		coverURL = strings.TrimSpace(doc.Find("img[src*='/images/id/']").First().AttrOr("src", ""))
+	}
+	if coverURL != "" {
+		coverURL = resolveAbsURL("https://tw.hjwzw.com/", coverURL)
+	}
+
+	desc := strings.TrimSpace(doc.Find("meta[property='og:description']").First().AttrOr("content", ""))
+	if desc == "" {
+		if idx := strings.Index(doc.Text(), "【內容簡介】"); idx >= 0 {
+			desc = strings.TrimSpace(doc.Text()[idx+len("【內容簡介】"):])
+			if cutIdx := strings.Index(desc, "【"); cutIdx > 0 {
+				desc = strings.TrimSpace(desc[:cutIdx])
+			}
+		}
+	}
+	desc = TradToSimp(desc)
+
+	status := "Đang ra"
+	pageText := doc.Text()
+	if strings.Contains(pageText, "全本") || strings.Contains(pageText, "完結") || strings.Contains(pageText, "完结") {
+		status = "Hoàn thành"
+	}
+
+	return &SourceMeta{
+		Provider:       "hjwzw",
+		ExternalID:     extID,
+		SourceURL:      pageURL,
+		OriginalTitle:  rawTitle,
+		OriginalAuthor: rawAuthor,
+		Genre:          mapZhGenre(genreZh),
+		Status:         status,
+		Description:    cut(desc, 3000),
+		CoverURL:       coverURL,
+		Health:         "active",
+	}, nil
+}
+
+func parseHjwzwTOC(doc *goquery.Document, extID string) ([]TOCEntry, error) {
+	var out []TOCEntry
+	seen := map[string]bool{}
+	reCh := regexp.MustCompile(`/Book/Read/` + regexp.QuoteMeta(extID) + `,(\d+)`)
+	doc.Find("a[href*='/Book/Read/']").Each(func(_ int, a *goquery.Selection) {
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		m := reCh.FindStringSubmatch(href)
+		if m == nil || seen[m[1]] {
+			return
+		}
+		t := TradToSimp(strings.TrimSpace(a.Text()))
+		if t == "" {
+			return
+		}
+		seen[m[1]] = true
+		out = append(out, TOCEntry{
+			Seq:           len(out) + 1,
+			ExternalID:    m[1],
+			OriginalTitle: cut(t, 250),
+		})
+	})
+	if len(out) == 0 {
+		return nil, validation("HJWZW: không tìm thấy danh sách chương.")
+	}
+	return out, nil
+}
+
+func parseHjwzwChapter(doc *goquery.Document) (string, error) {
+	var target *goquery.Selection
+	doc.Find("div[style*='750px']").Each(func(_ int, d *goquery.Selection) {
+		if target == nil && d.Find("p").Length() > 0 {
+			target = d
+		}
+	})
+	if target == nil {
+		doc.Find("div[style*='font-size']").Each(func(_ int, d *goquery.Selection) {
+			if target == nil && utf8.RuneCountInString(strings.TrimSpace(d.Text())) > 150 {
+				target = d
+			}
+		})
+	}
+	if target == nil {
+		return "", validation("HJWZW: không tìm thấy nội dung chương.")
+	}
+	// Clone / extract paragraph lines, skipping the site domain banner & top book-link line
+	clone := target.Clone()
+	clone.Find("a[href^='/Book/'], b, script, style").Remove()
+	raw := TradToSimp(extractSelectionBody(clone))
+	raw = reHjwzwAd.ReplaceAllString(raw, "")
+	body := cleanAudioChapterText(raw)
+	if utf8.RuneCountInString(body) < 10 {
+		return "", validation("HJWZW: nội dung chương quá ngắn.")
+	}
+	return body, nil
+}
+
+func (hjwzwProvider) FetchMetadata(ctx context.Context, extID, _ string) (*SourceMeta, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://tw.hjwzw.com/Book/%s", extID))
+	if err != nil {
+		return nil, err
+	}
+	return parseHjwzwMetadata(doc, extID)
+}
+
+func (hjwzwProvider) FetchTOC(ctx context.Context, extID, _ string) ([]TOCEntry, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://tw.hjwzw.com/Book/Chapter/%s", extID))
+	if err != nil {
+		return nil, fmt.Errorf("HJWZW mục lục: %w", err)
+	}
+	return parseHjwzwTOC(doc, extID)
+}
+
+func (hjwzwProvider) FetchChapter(ctx context.Context, extID, _, chExtID string) (string, error) {
+	chURL := fmt.Sprintf("https://tw.hjwzw.com/Book/Read/%s,%s", extID, strings.TrimSpace(chExtID))
+	doc, err := fetchExternalDoc(ctx, chURL)
+	if err != nil {
+		return "", err
+	}
+	return parseHjwzwChapter(doc)
+}
+
+// ===================== 18. SHUCANG (书仓网 - Cloudflare SIN, Multi-page Chapter Stitch) =====================
+
+type shucangProvider struct{}
+
+func (shucangProvider) ID() string { return "shucang" }
+
+var (
+	reShucangAdTop  = regexp.MustCompile(`(?m)^\s*看书不迷路[：:]请记住本站备用域名[^\n]*\n?`)
+	reShucangAdNext = regexp.MustCompile(`(?m)^\s*本章节未完[，,]请点击下一页继续阅读[。.]?\s*$`)
+	reShucangAdTail = regexp.MustCompile(`(?m)^\s*喜欢[^\n]*请大家收藏[：:]\s*[\(（]?shucang\.cc[\)）]?[^\n]*$`)
+)
+
+func parseShucangMetadata(doc *goquery.Document, extID string) (*SourceMeta, error) {
+	pageURL := fmt.Sprintf("https://www.shucang.cc/shucang/%s/", extID)
+	rawTitle := strings.TrimSpace(doc.Find("meta[property='og:novel:book_name']").First().AttrOr("content", ""))
+	if rawTitle == "" {
+		rawTitle = strings.TrimSpace(doc.Find("#info h1, h1").First().Text())
+	}
+	if rawTitle == "" {
+		return nil, validation("Shucang: không đọc được tên truyện.")
+	}
+	rawAuthor := strings.TrimSpace(doc.Find("meta[property='og:novel:author']").First().AttrOr("content", ""))
+	genreZh := strings.TrimSpace(doc.Find("meta[property='og:novel:category']").First().AttrOr("content", ""))
+	statusZh := strings.TrimSpace(doc.Find("meta[property='og:novel:status']").First().AttrOr("content", ""))
+	coverURL := strings.TrimSpace(doc.Find("meta[property='og:image']").First().AttrOr("content", ""))
+	if coverURL != "" {
+		coverURL = resolveAbsURL("https://www.shucang.cc/", coverURL)
+	}
+	desc := strings.TrimSpace(doc.Find("meta[property='og:description']").First().AttrOr("content", ""))
+	if desc == "" {
+		desc = strings.TrimSpace(doc.Find("#intro").First().Text())
+	}
+	latestCh := strings.TrimSpace(doc.Find("meta[property='og:novel:latest_chapter_name']").First().AttrOr("content", ""))
+	status := "Đang ra"
+	if strings.Contains(statusZh, "完") {
+		status = "Hoàn thành"
+	}
+	return &SourceMeta{
+		Provider:       "shucang",
+		ExternalID:     extID,
+		SourceURL:      pageURL,
+		OriginalTitle:  rawTitle,
+		OriginalAuthor: stripAuthorLabel(rawAuthor),
+		Genre:          mapZhGenre(genreZh),
+		Status:         status,
+		Description:    cut(desc, 3000),
+		CoverURL:       coverURL,
+		LatestChapter:  latestCh,
+		ChapterCount:   extractChapterCountFromTitle(latestCh),
+		Health:         "active",
+	}, nil
+}
+
+func parseShucangTOC(doc *goquery.Document, extID string) ([]TOCEntry, error) {
+	reCh := regexp.MustCompile(`/shucang/` + regexp.QuoteMeta(extID) + `_(\d+)\.html`)
+	dl := doc.Find("#list dl").First()
+	dtCount := dl.Find("dt").Length()
+	// #list dl has 2 <dt> headers: 1st is "的结局" (reversed latest 12 preview), 2nd is "章节列表" (ascending 1..N).
+	skipUntilDT := 0
+	if dtCount >= 2 {
+		skipUntilDT = 2
+	}
+	var out []TOCEntry
+	seen := map[string]bool{}
+	dtSeen := 0
+	dl.Children().Each(func(_ int, el *goquery.Selection) {
+		if el.Is("dt") {
+			dtSeen++
+			return
+		}
+		if skipUntilDT > 0 && dtSeen < skipUntilDT {
+			return
+		}
+		if !el.Is("dd") {
+			return
+		}
+		a := el.Find("a").First()
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		m := reCh.FindStringSubmatch(href)
+		if m == nil || seen[m[1]] {
+			return
+		}
+		t := strings.TrimSpace(a.Text())
+		if t == "" {
+			return
+		}
+		seen[m[1]] = true
+		out = append(out, TOCEntry{
+			Seq:           len(out) + 1,
+			ExternalID:    m[1],
+			OriginalTitle: cut(t, 250),
+		})
+	})
+	if len(out) == 0 {
+		return nil, validation("Shucang: không tìm thấy danh sách chương.")
+	}
+	return out, nil
+}
+
+func parseShucangChapterPage(doc *goquery.Document, extID, chExtID string) (string, string) {
+	raw := extractSelectionBody(doc.Find("#content").First())
+	raw = reShucangAdTop.ReplaceAllString(raw, "")
+	raw = reShucangAdNext.ReplaceAllString(raw, "")
+	raw = reShucangAdTail.ReplaceAllString(raw, "")
+	body := cleanAudioChapterText(raw)
+
+	nextURL := ""
+	subPrefix := fmt.Sprintf("/shucang/%s_%s_", extID, strings.TrimSuffix(chExtID, ".html"))
+	doc.Find("a").Each(func(_ int, a *goquery.Selection) {
+		if nextURL != "" {
+			return
+		}
+		txt := strings.TrimSpace(a.Text())
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		if strings.Contains(txt, "下一页") && strings.HasPrefix(href, subPrefix) {
+			nextURL = resolveAbsURL("https://www.shucang.cc/", href)
+		}
+	})
+	return body, nextURL
+}
+
+func (shucangProvider) FetchMetadata(ctx context.Context, extID, _ string) (*SourceMeta, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.shucang.cc/shucang/%s/", extID))
+	if err != nil {
+		return nil, err
+	}
+	return parseShucangMetadata(doc, extID)
+}
+
+func (shucangProvider) FetchTOC(ctx context.Context, extID, _ string) ([]TOCEntry, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.shucang.cc/shucang/%s_index.html", extID))
+	if err != nil {
+		return nil, fmt.Errorf("Shucang mục lục: %w", err)
+	}
+	return parseShucangTOC(doc, extID)
+}
+
+func fetchDocWithReferer(ctx context.Context, rawURL, referer string) (*goquery.Document, error) {
+	if referer == "" {
+		return fetchExternalDoc(ctx, rawURL)
+	}
+	client := &http.Client{Transport: sourceTransport, Timeout: 20 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+	req.Header.Set("Referer", referer)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 3<<20))
+	if err != nil {
+		return nil, err
+	}
+	if !utf8.Valid(b) {
+		if text, _, derr := decode(b, "auto"); derr == nil {
+			b = []byte(text)
+		}
+	}
+	return goquery.NewDocumentFromReader(bytes.NewReader(b))
+}
+
+func (shucangProvider) FetchChapter(ctx context.Context, extID, _, chExtID string) (string, error) {
+	baseID := strings.TrimSuffix(chExtID, ".html")
+	referer := fmt.Sprintf("https://www.shucang.cc/shucang/%s_index.html", extID)
+	curURL := fmt.Sprintf("https://www.shucang.cc/shucang/%s_%s.html", extID, baseID)
+	visited := map[string]bool{}
+	var parts []string
+	for page := 0; page < 10 && curURL != "" && !visited[curURL]; page++ {
+		visited[curURL] = true
+		doc, err := fetchDocWithReferer(ctx, curURL, referer)
+		if err != nil {
+			if page == 0 {
+				return "", err
+			}
+			break
+		}
+		referer = curURL
+		chunk, nextURL := parseShucangChapterPage(doc, extID, baseID)
+		if chunk != "" {
+			parts = append(parts, chunk)
+		}
+		curURL = nextURL
+	}
+	body := strings.TrimSpace(strings.Join(parts, "\n\n"))
+	if utf8.RuneCountInString(body) < 10 {
+		return "", validation("Shucang: nội dung chương quá ngắn.")
+	}
+	return body, nil
 }

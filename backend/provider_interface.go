@@ -83,6 +83,9 @@ var providerRegistry = []providerDef{
 	{ID: "trxs", Name: "Đồng Nhân Tiểu Thuyết (TRXS)", Host: "www.trxs.cc", Kind: "Pull-on-Read (Đồng nhân)", Note: "295 trang /tongren/ (5.887 bộ) + 55 trang /tags-150 (1.096 hoàn thành), 4 luồng an toàn Cloudflare, đủ tác giả/số chữ/số chương/ngày/URL ảnh bìa.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 60, EstimatedTotal: 5887},
 	{ID: "quanben", Name: "Toàn Bản (Quanben.io)", Host: "quanben.io", Kind: "Tạm chặn IP EC2", Note: "IP EC2 đang bị quanben.io drop TCP timeout (đã thay thế bằng Quanben5 cùng kho ~245k bộ chạy rất nhanh trên EC2).", Enabled: true, PullSupported: true, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 62, EstimatedTotal: 225732},
 	{ID: "czbooks", Name: "Tiểu Thuyết Cuồng Nhân (CZBooks)", Host: "czbooks.net", Kind: "Pull-on-Read (Phồn→Giản)", Note: "15 chuyên mục thật + 15 tab /finish Hoàn thành (72 bộ/trang · ~431k bộ + ~104k Hoàn thành; lishi lưu kho chặn junshi; sửa wangyou=Khoa huyễn, bỏ normal BXH; 16 luồng đỉnh Cloudflare; đủ cover_url/ngày/số chương/lượt xem/sưu tầm).", Enabled: true, PullSupported: true, CrawlSupported: true, Done: false, DefaultHealth: "active", CoverRank: 70, EstimatedTotal: 431000},
+	{ID: "biquge365", Name: "Bút Thú Các 365 (Biquge365)", Host: "www.biquge365.net", Kind: "Pull-on-Read", Note: "8 chuyên mục thật (/sort/1..8 · 10.472 trang × 24 bộ thật ≈ ~251k bộ; sort/7 lưu kho chặn junshi) + 8 mục Hoàn thành /full/1..8 (12 luồng Cloudflare SIN; lấy tên đầy đủ từ attr title, đủ số chương & ngày; hỗ trợ đọc trực tiếp & Smart Delta Sync).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 64, EstimatedTotal: 251300},
+	{ID: "hjwzw", Name: "Hoàng Kim Ốc (HJWZW)", Host: "tw.hjwzw.com", Kind: "Pull-on-Read (Phồn→Giản)", Note: "12 chuyên mục kinh điển (~15.636 bộ Phồn→Giản, 99% hoàn thành; 歷史/軍事 lưu kho chặn junshi) + /List/全本 đánh dấu Hoàn thành (4 luồng; đọc trực tiếp & Smart Delta Sync).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 68, EstimatedTotal: 15636},
+	{ID: "shucang", Name: "Thư Thương Võng (Shucang)", Host: "www.shucang.cc", Kind: "Pull-on-Read (Cloudflare)", Note: "16 chuyên mục × 10 bảng xếp hạng × 2 trạng thái (320 lát cắt Cloudflare SIN ~12s quét trọn ~4.500–5.500 bộ hot/mới; mục 4 历史军事 lưu kho chặn junshi; tự động ghép chương nhiều trang & lọc quảng cáo).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 66, EstimatedTotal: 4800},
 	{ID: "ttshu8", Name: "Thiên Thiên Thư Ba (TTShu8)", Host: "www.ttshu8.net", Kind: "Pull-on-Read", Note: "Pha 1: 10 mục thật /sort/1..10 (20 trang/mục, bỏ 5 BXH lẫn 18+) · Pha 2: 120 sitemap (~357k ID) lấy đủ 9 trường metadata + số chương + URL ảnh bìa; hỗ trợ đọc trực tiếp.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 58, EstimatedTotal: 357117},
 	{ID: "quanben5", Name: "Toàn Bản 5 (Quanben5)", Host: "www.quanben5.com", Kind: "Pull-on-Read (Hoàn thành)", Note: "16 nhóm thật (1..15 + 18) × 18 truyện/trang (~245.574 bộ hoàn thành; 13/14 lưu kho chặn junshi; nâng maxPages=5000 đủ 4.440 trang Ngôn tình; hỗ trợ đọc trực tiếp).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 60, EstimatedTotal: 245574},
 	{ID: "qb5", Name: "Toàn Bản Tiểu Thuyết (QB5.io)", Host: "www.qb5.io", Kind: "Trùng cụm Toàn Bản (Chặn EC2)", Note: "Cùng cụm máy chủ 45.79.x.x với Quanben.io/Quanben5 và đang timeout từ EC2 (đã có trọn bộ trên Quanben5).", Enabled: true, PullSupported: true, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 58, EstimatedTotal: 225019},
@@ -95,7 +98,7 @@ var providerRegistry = []providerDef{
 	// --- VIP Metadata-Only Sources (Index catalog metadata only, do NOT fetch VIP chapters) ---
 	{ID: "17k", Name: "17K Tiểu Thuyết (17K · Miễn phí)", Host: "www.17k.com", Kind: "Chính chủ miễn phí", Note: "19 shard chỉ lấy truyện MIỄN PHÍ (free=1 只看免费, style=0 bảng 30 bộ/trang, tách Đang ra/Hoàn thành cho 7 mục lớn, 2_22 lưu kho chặn junshi; đủ cover_url/số chữ/số chương/ngày/trạng thái; đọc chương miễn phí, chặn cứng VIP).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 90, EstimatedTotal: 100000},
 	{ID: "jjwxc", Name: "Tấn Giang (JJWXC)", Host: "www.jjwxc.net", Kind: "Chính chủ VIP (Chỉ mục)", Note: "Chỉ lập chỉ mục metadata hiển thị (không vượt VIP).", Enabled: true, PullSupported: false, CrawlSupported: false, DefaultHealth: "vip_only", CoverRank: 92, EstimatedTotal: 4657500},
-	{ID: "zongheng", Name: "Tung Hoành (Zongheng)", Host: "book.zongheng.com", Kind: "Chính chủ VIP (Chỉ mục)", Note: "27.400 mục (10.786 miễn phí), chỉ lập chỉ mục metadata, không vượt VIP.", Enabled: true, PullSupported: false, CrawlSupported: false, DefaultHealth: "vip_only", CoverRank: 100, EstimatedTotal: 27400},
+	{ID: "zongheng", Name: "Tung Hoành Miễn phí (Zongheng)", Host: "book.zongheng.com", Kind: "Chính chủ miễn phí", Note: "2 kênh chính chủ MIỄN PHÍ 100% v0 (Nam b0 · 217 trang + Hoa Ngữ Nữ b1 · 84 trang × 50 bộ = ~15.050 bộ; lọc chặn junshi/guanchang/danmei theo thẻ thể loại; đọc chương miễn phí, chặn cứng VIP).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 100, EstimatedTotal: 15050},
 	{ID: "xbanxia", Name: "Bán Hạ (XBanxia)", Host: "www.xbanxia.cc", Kind: "Đã tắt (Lọc nội dung)", Note: "Đã tắt theo bộ lọc tuân thủ nội dung.", Enabled: false, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 65, EstimatedTotal: 432323},
 	{ID: "txt80", Name: "TXT80 (八零电子书)", Host: "www.txt80.cc", Kind: "Đã tắt (Zero-Storage)", Note: "Đã tắt tải kho TXT trọn bộ để tuân thủ chính sách không lưu trữ.", Enabled: false, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 20, EstimatedTotal: 63520},
 	{ID: "txt520", Name: "TXT520", Host: "www.txt520.com", Kind: "Đã tắt (Zero-Storage)", Note: "Đã tắt tải kho TXT trọn bộ để tuân thủ chính sách không lưu trữ.", Enabled: false, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 30, EstimatedTotal: 8315},
@@ -157,10 +160,13 @@ var liveProviders = map[string]NovelProvider{
 	"trxs":     trxsProvider{},
 	"quanben":  quanbenProvider{},
 	"quanben5": quanben5Provider{},
-	"ttshu8":   ttshu8Provider{},
-	"3ywx":     ywx3Provider{},
-	"17k":      k17Provider{},
-	"czbooks":  czbooksProvider{},
+	"ttshu8":    ttshu8Provider{},
+	"3ywx":      ywx3Provider{},
+	"17k":       k17Provider{},
+	"biquge365": biquge365Provider{},
+	"hjwzw":     hjwzwProvider{},
+	"shucang":   shucangProvider{},
+	"czbooks":   czbooksProvider{},
 	"jjwxc":    jjwxcProvider{},
 	"zongheng": zonghengProvider{},
 	"txt80":    txt80Provider{},
@@ -226,6 +232,28 @@ var urlMatcherRules = []urlPatternRule{
 			return ParsedNovelURL{
 				Provider: "zongheng", ExternalID: m[1],
 				CanonicalURL: fmt.Sprintf("https://book.zongheng.com/book/%s.html", m[1]),
+			}
+		},
+	},
+	// HJWZW (Hoàng Kim Ốc): tw.hjwzw.com/Book/35815 or /Book/Chapter/35815 or /Book/Read/35815,123
+	{
+		Provider: "hjwzw",
+		Re:       regexp.MustCompile(`(?i)hjwzw\.com/Book/(?:Chapter/|Read/)?(\d+)`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{
+				Provider: "hjwzw", ExternalID: m[1],
+				CanonicalURL: fmt.Sprintf("https://tw.hjwzw.com/Book/%s", m[1]),
+			}
+		},
+	},
+	// Shucang (Thư Thương Võng): www.shucang.cc/shucang/1129749/ or /shucang/1129749_index.html or /shucang/1129749_1061545.html
+	{
+		Provider: "shucang",
+		Re:       regexp.MustCompile(`(?i)shucang\.cc/shucang/(\d+)(?:[/_\.]|$)`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{
+				Provider: "shucang", ExternalID: m[1],
+				CanonicalURL: fmt.Sprintf("https://www.shucang.cc/shucang/%s/", m[1]),
 			}
 		},
 	},
@@ -408,6 +436,14 @@ var urlMatcherRules = []urlPatternRule{
 			return ParsedNovelURL{Provider: "czbooks", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://czbooks.net/n/%s", m[1])}
 		},
 	},
+	// biquge365.net (Cloudflare SIN high-volume aggregator; preserve leading zeros in book ID e.g. 070221)
+	{
+		Provider: "biquge365",
+		Re:       regexp.MustCompile(`(?i)biquge365\.net/(?:newbook|book|chapter)/(\d+)`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{Provider: "biquge365", ExternalID: m[1], CanonicalURL: fmt.Sprintf("https://www.biquge365.net/newbook/%s/", m[1])}
+		},
+	},
 	// youyoukanshu
 	{
 		Provider: "youyoukanshu",
@@ -577,6 +613,12 @@ var urlMatcherRules = []urlPatternRule{
 				p.CanonicalURL = fmt.Sprintf("https://quanben.io/n/%s/", extID)
 			case "czbooks":
 				p.CanonicalURL = fmt.Sprintf("https://czbooks.net/n/%s", extID)
+			case "biquge365":
+				p.CanonicalURL = fmt.Sprintf("https://www.biquge365.net/newbook/%s/", extID)
+			case "hjwzw":
+				p.CanonicalURL = fmt.Sprintf("https://tw.hjwzw.com/Book/%s", extID)
+			case "shucang":
+				p.CanonicalURL = fmt.Sprintf("https://www.shucang.cc/shucang/%s/", extID)
 			case "jjwxc":
 				p.CanonicalURL = fmt.Sprintf("https://www.jjwxc.net/onebook.php?novelid=%s", extID)
 			default:

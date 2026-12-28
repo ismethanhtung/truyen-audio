@@ -823,7 +823,7 @@ func scanQimao(ctx context.Context, db *sql.DB) (object, error) {
 
 func fetchNewByProvider(ctx context.Context, db *sql.DB, providerID string) (object, error) {
 	switch providerID {
-	case "czbooks", "qimao", "tadu", "ptwxz", "uukanshu", "trxs", "quanben5", "17k", "3ywx", "ttshu8":
+	case "czbooks", "biquge365", "qimao", "tadu", "ptwxz", "uukanshu", "trxs", "quanben5", "17k", "3ywx", "ttshu8":
 		st, err := deltaSyncProvider(ctx, db, providerID)
 		if err != nil {
 			return nil, err

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -703,6 +704,70 @@ func deltaSyncProvider(ctx context.Context, db *sql.DB, providerID string) (delt
 	case "ttshu8":
 		return deltaSyncTTShu8(ctx, db)
 
+	case "biquge365":
+		// 8 real categories (/sort/1..8) sorted strictly by latest update date (12-28 first!), Early-Stop @ 8 workers!
+		return runShardDeltaSync(ctx, db, shardDeltaConfig{
+			providerID: "biquge365",
+			name:       "Biquge365",
+			shards:     biquge365Shards[:8],
+			maxPages:   6,
+			workers:    8,
+			buildURL: func(sh catalogShard, p int) string {
+				return fmt.Sprintf("https://www.biquge365.net/%s_%d/", sh.Path, p)
+			},
+			parse: parseBiquge365CatalogDoc,
+		})
+
+	case "zongheng":
+		// Official FREE (v0) Male + Female channels sorted by u0 (latest update timestamp), Early-Stop @ 2 workers.
+		return runShardDeltaSync(ctx, db, shardDeltaConfig{
+			providerID: "zongheng",
+			name:       "Zongheng (Miễn phí)",
+			shards:     zonghengFreeShards,
+			maxPages:   8,
+			workers:    2,
+			buildURL: func(sh catalogShard, p int) string {
+				return fmt.Sprintf("https://book.zongheng.com/store/c0/c0/%s/u0/p%d/v0/s9/t0/u0/i1/ALL.html", sh.Path, p)
+			},
+			parse: parseZonghengCatalogDoc,
+		})
+
+	case "hjwzw":
+		// 12 real categories (newest/recently updated first), Early-Stop @ 4 workers.
+		return runShardDeltaSync(ctx, db, shardDeltaConfig{
+			providerID: "hjwzw",
+			name:       "HJWZW",
+			shards:     hjwzwShards[:12],
+			maxPages:   4,
+			workers:    4,
+			buildURL: func(sh catalogShard, p int) string {
+				esc := url.PathEscape(sh.Path)
+				if p == 1 {
+					return fmt.Sprintf("https://tw.hjwzw.com/List/%s", esc)
+				}
+				return fmt.Sprintf("https://tw.hjwzw.com/List/%s_%d", esc, p)
+			},
+			parse: parseHjwzwCatalogDoc,
+		})
+
+	case "shucang":
+		// 16 categories sorted by newest update (0_{cat}_0_1.html), 1 page each @ 2 polite workers (~3s total, 0 rate limits).
+		return runShardDeltaSync(ctx, db, shardDeltaConfig{
+			providerID: "shucang",
+			name:       "Shucang",
+			shards:     buildShucangDeltaShards(),
+			maxPages:   1,
+			workers:    2,
+			pageDelay:  250 * time.Millisecond,
+			buildURL: func(sh catalogShard, p int) string {
+				if p > 1 {
+					return ""
+				}
+				return fmt.Sprintf("https://www.shucang.cc/library/%s.html", sh.Path)
+			},
+			parse: parseShucangCatalogDoc,
+		})
+
 	default:
 		return deltaSyncStats{}, validation("Nguồn này hiện đang tạm tắt hoặc chưa hỗ trợ cập nhật nhanh.")
 	}
@@ -747,7 +812,7 @@ var deltaAllState struct {
 }
 
 var deltaAllTargets = []string{
-	"czbooks", "17k", "tadu", "uukanshu", "trxs", "quanben5", "ptwxz", "qimao", "ttshu8", "3ywx",
+	"czbooks", "biquge365", "shucang", "zongheng", "hjwzw", "17k", "tadu", "uukanshu", "trxs", "quanben5", "ptwxz", "qimao", "ttshu8", "3ywx",
 }
 
 func isDeltaAllRunning() bool {

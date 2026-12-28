@@ -143,6 +143,33 @@ const CAPABILITIES: Record<
     likes: true,
     stream: "ok",
   },
+  biquge365: {
+    author: true,
+    genre: true,
+    chaptersAtCrawl: "est",
+    words: false,
+    views: false,
+    likes: false,
+    stream: "ok",
+  },
+  hjwzw: {
+    author: false,
+    genre: true,
+    chaptersAtCrawl: "lazy",
+    words: false,
+    views: false,
+    likes: false,
+    stream: "ok",
+  },
+  shucang: {
+    author: true,
+    genre: true,
+    chaptersAtCrawl: "est",
+    words: false,
+    views: false,
+    likes: false,
+    stream: "ok",
+  },
   ttshu8: {
     author: true,
     genre: true,
@@ -236,11 +263,11 @@ const CAPABILITIES: Record<
   zongheng: {
     author: true,
     genre: true,
-    chaptersAtCrawl: "lazy",
+    chaptersAtCrawl: "est",
     words: false,
     views: false,
     likes: false,
-    stream: "vip",
+    stream: "ok",
   },
 };
 

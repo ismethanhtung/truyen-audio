@@ -1046,3 +1046,170 @@ func Test17KFreeAnd3YWXParsersAndProviders(t *testing.T) {
 		t.Fatalf("unexpected 3ywx TOC: %+v err=%v", ywxTOC, err)
 	}
 }
+
+func TestBiquge365ParsersAndProvider(t *testing.T) {
+	// 1. Registry, 16 shards (sort/7 & full/7 -> junshi), liveProvider, leading-zero URL parsing
+	if len(biquge365Shards) != 16 {
+		t.Fatalf("expected 16 biquge365Shards, got %d", len(biquge365Shards))
+	}
+	hasSortJunshi, hasFullJunshi := false, false
+	for _, sh := range biquge365Shards {
+		if sh.Path == "sort/7" && sh.Section == "junshi" {
+			hasSortJunshi = true
+		}
+		if sh.Path == "full/7" && sh.Section == "junshi" {
+			hasFullJunshi = true
+		}
+	}
+	if !hasSortJunshi || !hasFullJunshi {
+		t.Fatalf("expected sort/7 & full/7 junshi shards: %v %v", hasSortJunshi, hasFullJunshi)
+	}
+	if _, ok := getLiveProvider("biquge365"); !ok {
+		t.Fatalf("expected biquge365 registered in liveProviders")
+	}
+	parsed, ok := ParseNovelURL("https://www.biquge365.net/book/070221/")
+	if !ok || parsed.Provider != "biquge365" || parsed.ExternalID != "070221" || parsed.CanonicalURL != "https://www.biquge365.net/newbook/070221/" {
+		t.Fatalf("unexpected leading-zero URL parse: ok=%v %+v", ok, parsed)
+	}
+
+	// 2. Catalog doc parser: ignores sidebar ul.wanben/ul.bangdan, restores untruncated title from attr title, keeps leading zero ID
+	catHTML := `<html><head><title>玄幻魔法小说_笔趣阁</title></head><body>
+		<ul class="wanben">
+			<li><a href="/book/999999/"><img src="/files/article/image/9/999/999s.jpg"></a><h3><a href="/book/999999/">侧边栏重复书</a></h3></li>
+			<li><a href="/book/070221/"><img src="/files/article/image/7/702/702s.jpg"></a><h3><a href="/book/070221/">九转星辰诀</a></h3></li>
+		</ul>
+		<ul class="gengxin">
+			<li><span class="name">《<a href="/book/391362/" title="《小人鱼软又横，被顶级雄兽们娇养》文章列表">小人鱼软又横，被顶级雄兽</a>》</span><span class="jie"><a href="/chapter/391362/308510621.html">第210章 遵命，公主</a></span><span class="zuo">林惊月</span><span class="time">12-28</span></li>
+			<li><span class="name">《<a href="/book/070221/" title="《九转星辰诀》文章列表">九转星辰诀</a>》</span><span class="jie"><a href="/chapter/070221/143510621.html">第四千二百零三章，灵儿的成长！</a></span><span class="zuo">我的狗皮膏药</span><span class="time">12-28</span></li>
+		</ul>
+		<ul class="bangdan"><li><a href="/book/888888/">榜单侧边栏</a></li></ul>
+	</body></html>`
+	doc, _ := goquery.NewDocumentFromReader(strings.NewReader(catHTML))
+	entries := parseBiquge365CatalogDoc(doc, "xuanhuan")
+	if len(entries) != 2 {
+		t.Fatalf("expected exactly 2 ul.gengxin entries (no sidebar leak), got %d: %+v", len(entries), entries)
+	}
+	if entries[0].OriginalTitle != "小人鱼软又横，被顶级雄兽们娇养" || entries[0].ChapterCount != 210 || entries[0].OriginalAuthor != "林惊月" || entries[0].SourceDate != "12-28" {
+		t.Fatalf("unexpected entry[0]: %+v", entries[0])
+	}
+	if entries[1].SourceID != "biquge365_070221" || entries[1].ChapterCount != 4203 || entries[1].CoverURL != "https://www.biquge365.net/files/article/image/7/702/702s.jpg" {
+		t.Fatalf("unexpected entry[1]: %+v", entries[1])
+	}
+
+	// 3. TOC & Chapter parser (strips biquge365 ad header cleanly)
+	tocHTML := `<div class="xinxi"><a href="/chapter/76911/999.html">最新预览</a><a href="/chapter/76911/101.html">开始阅读</a></div>
+		<ul class="info">
+			<li><a href="/chapter/76911/101.html">第一章 青楼</a></li>
+			<li><a href="/chapter/76911/102.html">第二章 剑鸣</a></li>
+		</ul>`
+	tocDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(tocHTML))
+	toc, err := parseBiquge365TOC(tocDoc, "76911")
+	if err != nil || len(toc) != 2 || toc[0].ExternalID != "101" || toc[1].ExternalID != "102" {
+		t.Fatalf("unexpected biquge365 TOC: %+v err=%v", toc, err)
+	}
+
+	chHTML := `<div id="txt">一秒记住【笔趣阁】biquge365.net，更新快，无弹窗！<br/>&nbsp;&nbsp;&nbsp;&nbsp;天地皆灵，少年握紧古剑，踏出青河城。<br/>&nbsp;&nbsp;&nbsp;&nbsp;风雨欲来。</div>`
+	chDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(chHTML))
+	body, err := parseBiquge365Chapter(chDoc)
+	if err != nil || strings.Contains(body, "biquge365.net") || !strings.Contains(body, "天地皆灵") {
+		t.Fatalf("unexpected biquge365 chapter body: %q err=%v", body, err)
+	}
+}
+
+func TestZonghengHjwzwShucangParsersAndProviders(t *testing.T) {
+	// --- 1. Zongheng Free (v0) ---
+	zhDef, ok := getProviderDef("zongheng")
+	if !ok || !zhDef.CrawlSupported || !zhDef.PullSupported || zhDef.DefaultHealth != "active" {
+		t.Fatalf("unexpected zongheng registry def: %+v", zhDef)
+	}
+	zhHTML := `<div class="bookbox">
+		<div class="bookimg"><a href="https://book.zongheng.com/book/123456.html"><img src="//static.zongheng.com/upload/cover/123.jpeg"></a></div>
+		<div class="bookinfo">
+			<div class="bookname"><a href="https://book.zongheng.com/book/123456.html">大明军工</a></div>
+			<div class="bookilnk"><a href="/u/1">青衣客</a> | <a href="/c/4">历史军事</a> | <span>已完结</span> | <span>更新时间 12-28 21:26</span></div>
+			<div class="bookintro">大明万历年间军工崛起。</div>
+			<div class="bookupdate"><a href="/c/1">最新章节：第512章 大结局</a></div>
+		</div>
+	</div>`
+	zhDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(zhHTML))
+	zhEntries := parseZonghengCatalogDoc(zhDoc, "xuanhuan")
+	if len(zhEntries) != 1 || zhEntries[0].SourceID != "zongheng_123456" || zhEntries[0].Section != "junshi" ||
+		zhEntries[0].Status != "Hoàn thành" || zhEntries[0].ChapterCount != 512 || zhEntries[0].SourceDate != "12-28" ||
+		zhEntries[0].CoverURL != "https://static.zongheng.com/upload/cover/123.jpeg" {
+		t.Fatalf("unexpected zongheng entry: %+v", zhEntries)
+	}
+
+	// --- 2. HJWZW (Traditional -> Simplified) ---
+	if _, ok := getLiveProvider("hjwzw"); !ok {
+		t.Fatalf("expected hjwzw registered in liveProviders")
+	}
+	if p, ok := ParseNovelURL("https://tw.hjwzw.com/Book/35815"); !ok || p.Provider != "hjwzw" || p.ExternalID != "35815" {
+		t.Fatalf("unexpected hjwzw URL parse: ok=%v %+v", ok, p)
+	}
+	hjCatHTML := `<html><head><title>全本小說</title></head><body>
+		<div class="list-book">
+			<div class="list-book-cover"><img src="/images/id/35815.jpg"></div>
+			<div class="list-book-name"><a href="/Book/35815">凡人修仙傳</a></div>
+			<div class="list-book-intro">一個普通山村窮小子，偶然進入江湖小門派。</div>
+			<div class="list-book-same"><a href="/Book/99999">相關推薦不應抓取</a></div>
+		</div>
+	</body></html>`
+	hjDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(hjCatHTML))
+	hjEntries := parseHjwzwCatalogDoc(hjDoc, "wuxia")
+	if len(hjEntries) != 1 || hjEntries[0].SourceID != "hjwzw_35815" || hjEntries[0].OriginalTitle != "凡人修仙传" ||
+		hjEntries[0].Status != "Hoàn thành" || hjEntries[0].CoverURL != "https://tw.hjwzw.com/images/id/35815.jpg" {
+		t.Fatalf("unexpected hjwzw catalog entries: %+v", hjEntries)
+	}
+	hjTOCHtml := `<table><tr><td><a href="/Book/Read/35815,7923450">第一章 山邊小村</a></td><td><a href="/Book/Read/35815,7923451">第二章 青牛鎮</a></td></tr></table>`
+	hjTOCDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(hjTOCHtml))
+	hjTOC, err := parseHjwzwTOC(hjTOCDoc, "35815")
+	if err != nil || len(hjTOC) != 2 || hjTOC[0].ExternalID != "7923450" || hjTOC[0].OriginalTitle != "第一章 山边小村" {
+		t.Fatalf("unexpected hjwzw TOC: %+v err=%v", hjTOC, err)
+	}
+	hjChHtml := `<div style="font-size: 20px; width: 750px; margin: 0 auto;"><a href="/Book/35815">凡人修仙傳</a><p><b>請記住本站域名: 黃金屋</b></p><p>二愣子睜開雙眼，望向遠方青牛鎮。</p></div>`
+	hjChDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(hjChHtml))
+	hjBody, err := parseHjwzwChapter(hjChDoc)
+	if err != nil || strings.Contains(hjBody, "黄金屋") || !strings.Contains(hjBody, "青牛镇") {
+		t.Fatalf("unexpected hjwzw chapter body: %q err=%v", hjBody, err)
+	}
+
+	// --- 3. Shucang (Cloudflare SIN + Multi-page Chapter Stitch + Ad Strip) ---
+	if _, ok := getLiveProvider("shucang"); !ok {
+		t.Fatalf("expected shucang registered in liveProviders")
+	}
+	if p, ok := ParseNovelURL("https://www.shucang.cc/shucang/1129749/"); !ok || p.Provider != "shucang" || p.ExternalID != "1129749" {
+		t.Fatalf("unexpected shucang URL parse: ok=%v %+v", ok, p)
+	}
+	scCatHTML := `<div class="sitebox"><dl>
+		<dt><a href="/shucang/1129551/" title="没人比我更懂武道"><img src="https://img.shucang.cc/files/article/image/1812/1812362/1812362s.jpg"></a></dt>
+		<dd><h3><span class="uptime">2026-07-10</span><a href="/shucang/1129551/" title="没人比我更懂武道">没人比我更懂武道</a></h3></dd>
+		<dd class="book_other">作者：<span>炸鸡吃熊猫</span></dd>
+		<dd class="book_des">秦玄穿越妖魔肆掠的武道王朝。</dd>
+		<dd class="book_other">最新章节: <a href="/shucang/1129551_1418917.html">第三百一十一章 妖人</a></dd>
+	</dl></div>`
+	scDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(scCatHTML))
+	scEntries := parseShucangCatalogDoc(scDoc, "xuanhuan")
+	if len(scEntries) != 1 || scEntries[0].SourceID != "shucang_1129551" || scEntries[0].OriginalAuthor != "炸鸡吃熊猫" ||
+		scEntries[0].ChapterCount != 311 || scEntries[0].SourceDate != "2026-07-10" {
+		t.Fatalf("unexpected shucang catalog entries: %+v", scEntries)
+	}
+	scTOCHtml := `<div id="list"><dl>
+		<dt>《测试》的结局</dt>
+		<dd><a href="/shucang/1129749_1274317.html">第八十九章 最新</a></dd>
+		<dt><b>《测试》章节列表</b></dt>
+		<dd><a href="/shucang/1129749_1061545.html">第一章 我把叶天帝炖了！</a></dd>
+		<dd><a href="/shucang/1129749_1061546.html">第二章 同时穿越？</a></dd>
+	</dl></div>`
+	scTOCDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(scTOCHtml))
+	scTOC, err := parseShucangTOC(scTOCDoc, "1129749")
+	if err != nil || len(scTOC) != 2 || scTOC[0].ExternalID != "1061545" || scTOC[1].ExternalID != "1061546" {
+		t.Fatalf("unexpected shucang TOC (must skip 1st reversed dt): %+v err=%v", scTOC, err)
+	}
+	scChHTML := `<div id="content">看书不迷路：请记住本站备用域名 shucangzw.com，若遇突发无法打开。<br/><p>天地为炉兮，万物为铜。</p><p>本章节未完，请点击下一页继续阅读。</p><p>喜欢测试请大家收藏：(shucang.cc)测试书仓网更新速度全网最快。</p></div><a href="/shucang/1129749_1061545_2.html">下一页</a>`
+	scChDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(scChHTML))
+	scBody, nextURL := parseShucangChapterPage(scChDoc, "1129749", "1061545")
+	if strings.Contains(scBody, "shucangzw.com") || strings.Contains(scBody, "shucang.cc") || strings.Contains(scBody, "点击下一页") ||
+		!strings.Contains(scBody, "天地为炉兮") || nextURL != "https://www.shucang.cc/shucang/1129749_1061545_2.html" {
+		t.Fatalf("unexpected shucang chapter page parse: body=%q nextURL=%q", scBody, nextURL)
+	}
+}
