@@ -2190,3 +2190,143 @@ func (sto55Provider) FetchChapter(ctx context.Context, extID, _, chExtID string)
 	}
 	return parseSto55Chapter(doc)
 }
+
+// ===================== 20. IHUABEN (话本小说官网 - 100% Official Free Platform, Simplified) =====================
+
+type ihuabenProvider struct{}
+
+func (ihuabenProvider) ID() string { return "ihuaben" }
+
+var reIhuabenChapCount = regexp.MustCompile(`共\s*(\d+)\s*章`)
+
+func parseIhuabenMetadata(doc *goquery.Document, extID string) (*SourceMeta, error) {
+	pageURL := fmt.Sprintf("https://www.ihuaben.com/book/%s.html", extID)
+	rawTitle := strings.TrimSpace(doc.Find("meta[property='og:novel:book_name']").First().AttrOr("content", ""))
+	if rawTitle == "" {
+		rawTitle = strings.TrimSpace(doc.Find("meta[property='og:title']").First().AttrOr("content", ""))
+	}
+	if rawTitle == "" {
+		rawTitle = strings.TrimSpace(doc.Find("h1").First().Text())
+	}
+	if rawTitle == "" {
+		return nil, validation("Ihuaben: không đọc được tên truyện.")
+	}
+	rawAuthor := strings.TrimSpace(doc.Find("meta[property='og:novel:author']").First().AttrOr("content", ""))
+	genreZh := strings.TrimSpace(doc.Find("meta[property='og:novel:category']").First().AttrOr("content", ""))
+	statusZh := strings.TrimSpace(doc.Find("meta[property='og:novel:status']").First().AttrOr("content", ""))
+	coverURL := strings.TrimSpace(doc.Find("meta[property='og:image']").First().AttrOr("content", ""))
+	if coverURL != "" {
+		coverURL = resolveAbsURL("https://www.ihuaben.com/", coverURL)
+	}
+	desc := strings.TrimSpace(doc.Find("meta[property='og:description']").First().AttrOr("content", ""))
+	latestCh := strings.TrimSpace(doc.Find("meta[property='og:novel:latest_chapter_name']").First().AttrOr("content", ""))
+
+	chCount := 0
+	if m := reIhuabenChapCount.FindStringSubmatch(doc.Text()); m != nil {
+		chCount, _ = strconv.Atoi(m[1])
+	}
+	if chCount == 0 {
+		chCount = extractChapterCountFromTitle(latestCh)
+	}
+
+	status := "Đang ra"
+	if strings.Contains(statusZh, "完") {
+		status = "Hoàn thành"
+	}
+	return &SourceMeta{
+		Provider:       "ihuaben",
+		ExternalID:     extID,
+		SourceURL:      pageURL,
+		OriginalTitle:  rawTitle,
+		OriginalAuthor: stripAuthorLabel(rawAuthor),
+		Genre:          mapZhGenre(genreZh),
+		Status:         status,
+		Description:    cut(desc, 3000),
+		CoverURL:       coverURL,
+		ChapterCount:   chCount,
+		LatestChapter:  latestCh,
+		Health:         "active",
+	}, nil
+}
+
+func parseIhuabenTOC(doc *goquery.Document, extID string) ([]TOCEntry, error) {
+	reCh := regexp.MustCompile(`/book/` + regexp.QuoteMeta(extID) + `/(\d+)\.html`)
+	var out []TOCEntry
+	seen := map[string]bool{}
+	doc.Find("a[href*='/book/" + extID + "/']").Each(func(_ int, a *goquery.Selection) {
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		m := reCh.FindStringSubmatch(href)
+		if m == nil || seen[m[1]] {
+			return
+		}
+		t := strings.TrimSpace(a.Text())
+		if t == "" || t == "开始阅读" || t == "立即阅读" {
+			return
+		}
+		seen[m[1]] = true
+		out = append(out, TOCEntry{
+			Seq:           len(out) + 1,
+			ExternalID:    m[1],
+			OriginalTitle: cut(t, 250),
+		})
+	})
+	if len(out) == 0 {
+		return nil, validation("Ihuaben: không tìm thấy danh sách chương.")
+	}
+	return out, nil
+}
+
+func parseIhuabenChapter(doc *goquery.Document) (string, error) {
+	sel := doc.Find("#contentsource").First()
+	if sel.Length() == 0 {
+		sel = doc.Find(".nbcontent, #content").First()
+	}
+	if sel.Length() == 0 {
+		return "", validation("Ihuaben: không tìm thấy nội dung chương.")
+	}
+	clone := sel.Clone()
+	// Strip inline paragraph comment counters (<i class="num">13</i>), scripts, styles, and hidden widgets
+	clone.Find("i.num, script, style, .comment, .ad, button").Remove()
+	var lines []string
+	clone.Find("p").Each(func(_ int, p *goquery.Selection) {
+		line := strings.TrimSpace(strings.TrimLeft(p.Text(), "\u3000 "))
+		if line != "" {
+			lines = append(lines, line)
+		}
+	})
+	raw := strings.Join(lines, "\n\n")
+	if utf8.RuneCountInString(raw) < 20 {
+		raw = extractSelectionBody(clone)
+	}
+	body := cleanAudioChapterText(raw)
+	if utf8.RuneCountInString(body) < 10 {
+		return "", validation("Ihuaben: nội dung chương quá ngắn.")
+	}
+	return body, nil
+}
+
+func (ihuabenProvider) FetchMetadata(ctx context.Context, extID, _ string) (*SourceMeta, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.ihuaben.com/book/%s.html", extID))
+	if err != nil {
+		return nil, err
+	}
+	return parseIhuabenMetadata(doc, extID)
+}
+
+func (ihuabenProvider) FetchTOC(ctx context.Context, extID, _ string) ([]TOCEntry, error) {
+	// /list/{extID}.html contains ALL real chapters in ascending 1..N order (unlike /book/ which caps at 49).
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://www.ihuaben.com/list/%s.html", extID))
+	if err != nil {
+		return nil, fmt.Errorf("Ihuaben mục lục: %w", err)
+	}
+	return parseIhuabenTOC(doc, extID)
+}
+
+func (ihuabenProvider) FetchChapter(ctx context.Context, extID, _, chExtID string) (string, error) {
+	chURL := fmt.Sprintf("https://www.ihuaben.com/book/%s/%s.html", extID, strings.TrimSuffix(chExtID, ".html"))
+	doc, err := fetchExternalDoc(ctx, chURL)
+	if err != nil {
+		return "", err
+	}
+	return parseIhuabenChapter(doc)
+}

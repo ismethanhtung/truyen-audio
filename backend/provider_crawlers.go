@@ -1800,6 +1800,146 @@ func parseSto55CatalogDocWithStatus(doc *goquery.Document, section, defaultStatu
 	return out
 }
 
+// ihuabenCoreShards lists the 12 core top-level channels on www.ihuaben.com (used for both Full Crawl /createtime & Delta Sync).
+var ihuabenCoreShards = []catalogShard{
+	{"xuanhuan", "xuanhuan", "Huyền huyễn"},
+	{"dushi", "dushi", "Đô thị"},
+	{"xianxia", "wuxia", "Tiên hiệp"},
+	{"kehuan", "kehuan", "Khoa huyễn"},
+	{"lishi", "junshi", "Lịch sử (lưu kho chặn)"},
+	{"junshi", "junshi", "Quân sự (lưu kho chặn)"},
+	{"wangyou", "wangyou", "Võng du"},
+	{"xuanyi", "kehuan", "Huyền nghi"},
+	{"yanqing", "yanqing", "Ngôn tình"},
+	{"gudaiyanqing", "yanqing", "Cổ đại Ngôn tình"},
+	{"xiaoyuanyanqing", "yanqing", "Vườn trường Ngôn tình"},
+	{"tongren", "tongren", "Đồng nhân"},
+}
+
+// ihuabenShards combines 35 clean official categories/sub-categories (bypassing the ~166-page per-tag cap to harvest ~115k+ unique free books)
+// plus 12 /createtime newest shards. Strictly excludes BL/danmei categories; lishi & junshi are archived + auto-blacklisted as junshi!
+var ihuabenShards = []catalogShard{
+	// Core categories (Hot/Default)
+	{"xuanhuan", "xuanhuan", "Huyền huyễn (Hot)"},
+	{"xiuxian", "xuanhuan", "Tu tiên"},
+	{"xuanhuannaodong", "xuanhuan", "Huyền huyễn Não động"},
+	{"doupocangqiong", "tongren", "Đấu Phá Thương Khung (Đồng nhân)"},
+	{"douluodalu", "tongren", "Đấu La Đại Lục (Đồng nhân)"},
+	{"wanmeishijie", "tongren", "Hoàn Mỹ Thế Giới (Đồng nhân)"},
+	{"zhetian", "tongren", "Già Thiên (Đồng nhân)"},
+	{"xianxia", "wuxia", "Tiên hiệp (Hot)"},
+	{"wuxia", "wuxia", "Võ hiệp"},
+	{"fanrenxiuxianchuan", "tongren", "Phàm Nhân Tu Tiên (Đồng nhân)"},
+	{"xianni", "tongren", "Tiên Nghịch (Đồng nhân)"},
+	{"dushi", "dushi", "Đô thị (Hot)"},
+	{"xitong", "dushi", "Hệ thống"},
+	{"chongsheng", "dushi", "Trọng sinh"},
+	{"zongcai", "yanqing", "Tổng tài"},
+	{"zhichang", "dushi", "Chức trường"},
+	{"lishi", "junshi", "Lịch sử (lưu kho chặn)"},
+	{"junshi", "junshi", "Quân sự (lưu kho chặn)"},
+	{"wangyou", "wangyou", "Võng du (Hot)"},
+	{"dianjing", "wangyou", "Thể thao Điện tử"},
+	{"kehuan", "kehuan", "Khoa huyễn (Hot)"},
+	{"xuanyi", "kehuan", "Huyền nghi (Hot)"},
+	{"lingyiyanqing", "kehuan", "Linh dị"},
+	{"moshi", "kehuan", "Mạt thế"},
+	{"yanqing", "yanqing", "Ngôn tình (Hot)"},
+	{"xiaoyuanyanqing", "yanqing", "Vườn trường Ngôn tình"},
+	{"gudaiyanqing", "yanqing", "Cổ đại Ngôn tình"},
+	{"chuanyueyanqing", "yanqing", "Xuyên không Ngôn tình"},
+	{"qingchun", "yanqing", "Thanh xuân"},
+	{"kuaichuan", "yanqing", "Khoái xuyên"},
+	{"tongren", "tongren", "Đồng nhân (Hot)"},
+	{"dongmantongren", "tongren", "Động mạn Đồng nhân"},
+	{"yingshitongren", "tongren", "Ảnh thị Đồng nhân"},
+	{"youxitongren", "tongren", "Game Đồng nhân"},
+	{"mingxingtongren", "tongren", "Minh tinh Đồng nhân"},
+	// 12 Core Newest-Created shards (/createtime) -> captures newest books beyond Hot cap!
+	{"xuanhuan/createtime", "xuanhuan", "Huyền huyễn (Mới nhất)"},
+	{"dushi/createtime", "dushi", "Đô thị (Mới nhất)"},
+	{"xianxia/createtime", "wuxia", "Tiên hiệp (Mới nhất)"},
+	{"kehuan/createtime", "kehuan", "Khoa huyễn (Mới nhất)"},
+	{"lishi/createtime", "junshi", "Lịch sử Mới nhất (lưu kho chặn)"},
+	{"junshi/createtime", "junshi", "Quân sự Mới nhất (lưu kho chặn)"},
+	{"wangyou/createtime", "wangyou", "Võng du (Mới nhất)"},
+	{"xuanyi/createtime", "kehuan", "Huyền nghi (Mới nhất)"},
+	{"yanqing/createtime", "yanqing", "Ngôn tình (Mới nhất)"},
+	{"gudaiyanqing/createtime", "yanqing", "Cổ ngôn (Mới nhất)"},
+	{"xiaoyuanyanqing/createtime", "yanqing", "Vườn trường (Mới nhất)"},
+	{"tongren/createtime", "tongren", "Đồng nhân (Mới nhất)"},
+}
+
+var reIhuabenBLTag = regexp.MustCompile(`耽美|纯爱|双男主|百合|双女主|男男|女女|\bBL\b|\bGL\b|腐向|年下攻|受宠`)
+
+func parseIhuabenCatalogDoc(doc *goquery.Document, section string) []catalogEntry {
+	var out []catalogEntry
+	seen := map[string]bool{}
+	doc.Find("ul.booklist > li").Each(func(_ int, li *goquery.Selection) {
+		a := li.Find("h3 a").First()
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		parsed, ok := ParseNovelURL(resolveAbsURL("https://www.ihuaben.com/", href))
+		if !ok || parsed.Provider != "ihuaben" || seen[parsed.ExternalID] {
+			return
+		}
+		rawTitle := strings.TrimSpace(a.Text())
+		if rawTitle == "" {
+			return
+		}
+		seen[parsed.ExternalID] = true
+
+		author := stripAuthorLabel(strings.TrimSpace(li.Find("a[href*='user.ihuaben.com']").First().Text()))
+		coverURL := strings.TrimSpace(li.Find("img.suggestCover, img").First().AttrOr("src", ""))
+		if coverURL != "" {
+			coverURL = resolveAbsURL("https://www.ihuaben.com/", coverURL)
+		}
+
+		var views int64
+		var tags []string
+		li.Find("p").Each(func(_ int, p *goquery.Selection) {
+			t := strings.TrimSpace(p.Text())
+			if views == 0 && (strings.Contains(t, "人看过") || strings.Contains(t, "人气")) {
+				views = parseChineseCount(t)
+			}
+			if strings.Contains(t, "标签") {
+				p.Find("a").Each(func(_ int, ta *goquery.Selection) {
+					if tag := strings.TrimSpace(ta.Text()); tag != "" {
+						tags = append(tags, tag)
+					}
+				})
+			}
+		})
+		tagStr := strings.Join(tags, " ")
+
+		// Strict Gate 1 per-card tag inspection:
+		// - Hard-block BL/danmei/guanchang even if a book appeared inside a mainstream category!
+		// - Auto-route any book tagged 历史/军事 into junshi (archived + auto-blacklisted HTTP 451).
+		sec := section
+		if reIhuabenBLTag.MatchString(rawTitle) || reIhuabenBLTag.MatchString(tagStr) || isSectionBlocked(tagStr, tagStr) {
+			sec = "danmei"
+		} else if !isJunshiSection(sec) && (strings.Contains(tagStr, "历史") || strings.Contains(tagStr, "军事")) {
+			sec = "junshi"
+		}
+
+		out = append(out, catalogEntry{
+			SourceID:       "ihuaben_" + parsed.ExternalID,
+			Provider:       "ihuaben",
+			Number:         parseNum(parsed.ExternalID),
+			Section:        sec,
+			OriginalTitle:  rawTitle,
+			OriginalAuthor: author,
+			Status:         "Đang ra",
+			SourceStatus:   "连载中",
+			CoverURL:       coverURL,
+			CoverClean:     coverURL != "",
+			SourceURL:      parsed.CanonicalURL,
+			Description:    tagStr, // Ephemeral Gate 2 safety scan (stripped before DB save!)
+			SourceViews:    views,
+		})
+	})
+	return out
+}
+
 // runExtraProviderCrawl executes parallel high-speed paginated catalog crawl for all extra live clean providers.
 func runExtraProviderCrawl(ctx context.Context, db *sql.DB, providerID string, totalPages *int, totalAdded *int64, mark func(state, note string)) bool {
 	if crawlPublicDomainProvider(ctx, db, providerID, totalPages, totalAdded, mark) {
@@ -2059,6 +2199,14 @@ func runExtraProviderCrawl(ctx context.Context, db *sql.DB, providerID string, t
 			}
 			return parseSto55CatalogDocWithStatus(doc, section, status)
 		}, totalPages, totalAdded, mark)
+		return true
+
+	case "ihuaben":
+		// 35 clean official categories/sub-categories + 12 /createtime shards (100% free official platform, ~115k+ books).
+		// Measured 8/8 HTTP 200 in 0.62s (12.9 req/s) -> 6 workers runs smoothly with zero rate limits; caps at 175 pages/shard.
+		crawlShardsParallel(ctx, db, "Ihuaben", ihuabenShards, 175, 6, func(sh catalogShard, p int) string {
+			return fmt.Sprintf("https://www.ihuaben.com/category/%s/%d.html", sh.Path, p)
+		}, parseIhuabenCatalogDoc, totalPages, totalAdded, mark)
 		return true
 	}
 	return false

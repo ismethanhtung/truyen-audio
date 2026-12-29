@@ -796,6 +796,20 @@ func deltaSyncProvider(ctx context.Context, db *sql.DB, providerID string) (delt
 			},
 		})
 
+	case "ihuaben":
+		// 12 core official channels sorted by /createtime (newest first), Early-Stop @ 4 workers (~2-3s!).
+		return runShardDeltaSync(ctx, db, shardDeltaConfig{
+			providerID: "ihuaben",
+			name:       "Ihuaben",
+			shards:     ihuabenCoreShards,
+			maxPages:   5,
+			workers:    4,
+			buildURL: func(sh catalogShard, p int) string {
+				return fmt.Sprintf("https://www.ihuaben.com/category/%s/createtime/%d.html", sh.Path, p)
+			},
+			parse: parseIhuabenCatalogDoc,
+		})
+
 	default:
 		return deltaSyncStats{}, validation("Nguồn này hiện đang tạm tắt hoặc chưa hỗ trợ cập nhật nhanh.")
 	}
@@ -840,7 +854,7 @@ var deltaAllState struct {
 }
 
 var deltaAllTargets = []string{
-	"czbooks", "biquge365", "sto55", "shucang", "zongheng", "hjwzw", "17k", "tadu", "uukanshu", "trxs", "quanben5", "ptwxz", "qimao", "ttshu8", "3ywx",
+	"czbooks", "biquge365", "sto55", "ihuaben", "shucang", "zongheng", "hjwzw", "17k", "tadu", "uukanshu", "trxs", "quanben5", "ptwxz", "qimao", "ttshu8", "3ywx",
 }
 
 func isDeltaAllRunning() bool {

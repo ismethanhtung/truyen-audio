@@ -1273,3 +1273,77 @@ func TestSto55ParsersAndProvider(t *testing.T) {
 		t.Fatalf("unexpected sto55 chapter body: %q err=%v", body, err)
 	}
 }
+
+func TestIhuabenParsersAndProvider(t *testing.T) {
+	// 1. Registry, 47 shards (lishi/junshi -> junshi), liveProvider, URL rules
+	if len(ihuabenShards) != 47 {
+		t.Fatalf("expected 47 ihuabenShards, got %d", len(ihuabenShards))
+	}
+	if _, ok := getLiveProvider("ihuaben"); !ok {
+		t.Fatalf("expected ihuaben registered in liveProviders")
+	}
+	for _, u := range []string{"https://www.ihuaben.com/book/12581012.html", "https://www.ihuaben.com/list/12581012.html", "https://www.ihuaben.com/book/12581012/76573260.html"} {
+		if p, ok := ParseNovelURL(u); !ok || p.Provider != "ihuaben" || p.ExternalID != "12581012" || p.CanonicalURL != "https://www.ihuaben.com/book/12581012.html" {
+			t.Fatalf("unexpected ihuaben URL parse for %s: ok=%v %+v", u, ok, p)
+		}
+	}
+
+	// 2. Catalog parser: author, HD cover_url, views, per-card BL hard-block & history->junshi auto-routing!
+	catHTML := `<ul class="list-inline booklist">
+		<li>
+			<p class="text-center"><a href="//www.ihuaben.com/book/12581012.html"><img src="//piccn.ihuaben.com/pic/book/202504/123.png" class="suggestCover"></a></p>
+			<div class="hsuggestsLeft">
+				<h3><a href="//www.ihuaben.com/book/12581012.html">玄幻：我救美就升级</a></h3>
+				<p><a href="//user.ihuaben.com/20556727">风波之上</a></p>
+				<p class="hidden-lg hidden-md">26万人看过</p>
+				<p class="hidden-lg hidden-md">标签：<a href="/category/kesulu/">克苏鲁</a><a href="/category/xuanhuannaodong/">玄幻脑洞</a></p>
+			</div>
+		</li>
+		<li>
+			<h3><a href="//www.ihuaben.com/book/999001.html">校园日常</a></h3>
+			<p><a href="//user.ihuaben.com/1">甲</a></p>
+			<p>标签：<a href="/category/shuangnanzhu/">双男主</a></p>
+		</li>
+		<li>
+			<h3><a href="//www.ihuaben.com/book/999002.html">大明风云</a></h3>
+			<p><a href="//user.ihuaben.com/2">乙</a></p>
+			<p>标签：<a href="/category/lishi/">历史</a></p>
+		</li>
+	</ul>`
+	catDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(catHTML))
+	entries := parseIhuabenCatalogDoc(catDoc, "xuanhuan")
+	if len(entries) != 3 {
+		t.Fatalf("expected 3 ihuaben entries, got %d", len(entries))
+	}
+	if entries[0].SourceID != "ihuaben_12581012" || entries[0].OriginalAuthor != "风波之上" ||
+		entries[0].SourceViews != 260000 || entries[0].CoverURL != "https://piccn.ihuaben.com/pic/book/202504/123.png" || entries[0].Section != "xuanhuan" {
+		t.Fatalf("unexpected ihuaben entry[0]: %+v", entries[0])
+	}
+	if entries[1].Section != "danmei" {
+		t.Fatalf("expected BL-tagged card routed to danmei hard-block, got %q", entries[1].Section)
+	}
+	if entries[2].Section != "junshi" {
+		t.Fatalf("expected history-tagged card routed to junshi quarantine, got %q", entries[2].Section)
+	}
+
+	// 3. TOC parser skips 开始阅读/立即阅读 and parses ascending chapters from /list/{id}.html
+	tocHTML := `<a href="//www.ihuaben.com/book/12581012/76573260.html">开始阅读</a>
+		<a href="//www.ihuaben.com/book/12581012/76573260.html">穿越成欠债废物</a>
+		<a href="//www.ihuaben.com/book/12581012/76592200.html">贵妃楼追逃</a>`
+	tocDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(tocHTML))
+	toc, err := parseIhuabenTOC(tocDoc, "12581012")
+	if err != nil || len(toc) != 2 || toc[0].ExternalID != "76573260" || toc[0].OriginalTitle != "穿越成欠债废物" || toc[1].ExternalID != "76592200" {
+		t.Fatalf("unexpected ihuaben TOC: %+v err=%v", toc, err)
+	}
+
+	// 4. Chapter parser strips <i class="num"> comment counts cleanly!
+	chHTML := `<div id="contentsource" class="nbcontent"><div class="discription">
+		<p class="dp">敲门声和谩骂声在耳边回荡，白翼猛地从床上坐起。<i class="num num-active">13</i></p>
+		<p class="dp">还没等他消化完，一个女子尖锐的叫骂声便从门外传来。<i class="num num-active">36</i></p>
+	</div></div>`
+	chDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(chHTML))
+	body, err := parseIhuabenChapter(chDoc)
+	if err != nil || strings.Contains(body, "13") || strings.Contains(body, "36") || !strings.Contains(body, "敲门声和谩骂声") {
+		t.Fatalf("unexpected ihuaben chapter body: %q err=%v", body, err)
+	}
+}

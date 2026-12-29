@@ -161,6 +161,15 @@ const CAPABILITIES: Record<
     likes: false,
     stream: "ok",
   },
+  ihuaben: {
+    author: true,
+    genre: true,
+    chaptersAtCrawl: "lazy",
+    words: false,
+    views: true,
+    likes: false,
+    stream: "ok",
+  },
   hjwzw: {
     author: false,
     genre: true,
