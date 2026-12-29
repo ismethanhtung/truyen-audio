@@ -731,7 +731,7 @@ export function SourcesPanel({
             <strong>Smart Delta Sync:</strong> {deltaStatus.note}
           </span>
           <span style={{ fontSize: 11.5, color: "#64748b" }}>
-            Tự động chạy ngầm mỗi 6h (Early-Stop + Sitemap đuôi)
+            Tự động 2 tầng: 12 nguồn nhanh mỗi 20p · đủ 15 nguồn mỗi 60p (Early-Stop + Sitemap đuôi)
           </span>
         </div>
       )}

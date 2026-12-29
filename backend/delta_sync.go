@@ -853,8 +853,15 @@ var deltaAllState struct {
 	cancel  context.CancelFunc
 }
 
+// deltaAllTargets lists all 15 active clean web-novel sources (excludes blocked/dead/3ywx & static Public Domain).
 var deltaAllTargets = []string{
-	"czbooks", "biquge365", "sto55", "ihuaben", "shucang", "zongheng", "hjwzw", "17k", "tadu", "uukanshu", "trxs", "quanben5", "ptwxz", "qimao", "ttshu8", "3ywx",
+	"czbooks", "biquge365", "sto55", "ihuaben", "shucang", "zongheng", "hjwzw", "17k", "tadu", "uukanshu", "trxs", "quanben5", "ptwxz", "qimao", "ttshu8",
+}
+
+// deltaFastTargets lists the 12 frequently-updating sources safe for 20-minute automatic polling.
+// Completed archives (quanben5, hjwzw) and firewall-sensitive ttshu8 run on the deeper 60-minute cycle (and on manual click).
+var deltaFastTargets = []string{
+	"czbooks", "biquge365", "sto55", "ihuaben", "shucang", "zongheng", "17k", "tadu", "uukanshu", "trxs", "ptwxz", "qimao",
 }
 
 func isDeltaAllRunning() bool {
@@ -863,9 +870,13 @@ func isDeltaAllRunning() bool {
 	return deltaAllState.running
 }
 
-// startDeltaSyncAll launches a bounded-concurrency background Smart Delta Sync across all active crawlable providers,
+// startDeltaSyncAll launches a bounded-concurrency background Smart Delta Sync across all 15 active crawlable providers,
 // skipping any provider that currently has an active Full Crawl running so requests never collide.
 func startDeltaSyncAll(db *sql.DB, trigger string) (object, error) {
+	return startDeltaSyncTargets(db, deltaAllTargets, trigger)
+}
+
+func startDeltaSyncTargets(db *sql.DB, targetPool []string, trigger string) (object, error) {
 	deltaAllState.Lock()
 	if deltaAllState.running {
 		deltaAllState.Unlock()
@@ -880,7 +891,7 @@ func startDeltaSyncAll(db *sql.DB, trigger string) (object, error) {
 	deltaAllState.Unlock()
 
 	var targets []string
-	for _, id := range deltaAllTargets {
+	for _, id := range targetPool {
 		def, ok := getProviderDef(id)
 		if !ok || !def.Enabled || !def.CrawlSupported || def.DefaultHealth == "blocked" {
 			continue
@@ -970,27 +981,42 @@ func getDeltaSyncStatus(ctx context.Context, db *sql.DB) object {
 	return job
 }
 
-// startAutoDeltaSyncScheduler runs periodic Smart Delta Sync in the background every AUTO_DELTA_SYNC_HOURS
-// (default 6 hours; set AUTO_DELTA_SYNC_HOURS=0 to disable).
+// startAutoDeltaSyncScheduler runs 2-tier Smart Delta Sync in the background:
+//   - Fast tier (12 live-updating sources) every AUTO_DELTA_SYNC_MINUTES (default 20 minutes; 0 disables).
+//   - Full tier (all 15 active sources including ttshu8, quanben5, hjwzw) every 3rd cycle (60 min at default 20m).
+//   - Backward compatible with legacy AUTO_DELTA_SYNC_HOURS if AUTO_DELTA_SYNC_MINUTES is unset.
 func startAutoDeltaSyncScheduler(ctx context.Context, db *sql.DB) {
-	hours := 6
-	if raw := strings.TrimSpace(os.Getenv("AUTO_DELTA_SYNC_HOURS")); raw != "" {
+	minutes := 20
+	if raw := strings.TrimSpace(os.Getenv("AUTO_DELTA_SYNC_MINUTES")); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil {
-			hours = v
+			minutes = v
+		}
+	} else if rawH := strings.TrimSpace(os.Getenv("AUTO_DELTA_SYNC_HOURS")); rawH != "" {
+		if v, err := strconv.Atoi(rawH); err == nil {
+			minutes = v * 60
 		}
 	}
-	if hours <= 0 || db == nil {
+	if minutes <= 0 || db == nil {
 		return
 	}
-	interval := time.Duration(hours) * time.Hour
+	if minutes < 5 {
+		minutes = 5 // Hard floor 5 minutes to protect upstream IP reputation
+	}
+	interval := time.Duration(minutes) * time.Minute
 	go func() {
-		// Wait 2 hours after server boot before first automatic pass so restarts never spike traffic
-		firstWait := min(2*time.Hour, interval)
+		// Wait 5 minutes after server boot before first automatic pass
+		firstWait := min(5*time.Minute, interval)
 		if wait(ctx, firstWait) != nil {
 			return
 		}
+		tick := 0
 		for ctx.Err() == nil {
-			_, _ = startDeltaSyncAll(db, fmt.Sprintf("tự động %dh/lần", hours))
+			tick++
+			if tick%3 == 0 {
+				_, _ = startDeltaSyncTargets(db, deltaAllTargets, fmt.Sprintf("tự động đủ 15 nguồn · %dp/lần", minutes*3))
+			} else {
+				_, _ = startDeltaSyncTargets(db, deltaFastTargets, fmt.Sprintf("tự động nhanh 12 nguồn · %dp/lần", minutes))
+			}
 			if wait(ctx, interval) != nil {
 				return
 			}

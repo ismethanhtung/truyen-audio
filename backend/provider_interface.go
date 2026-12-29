@@ -91,7 +91,7 @@ var providerRegistry = []providerDef{
 	{ID: "ttshu8", Name: "Thiên Thiên Thư Ba (TTShu8)", Host: "www.ttshu8.net", Kind: "Pull-on-Read", Note: "Pha 1: 10 mục thật /sort/1..10 (20 trang/mục, bỏ 5 BXH lẫn 18+) · Pha 2: 120 sitemap (~357k ID) lấy đủ 9 trường metadata + số chương + URL ảnh bìa; hỗ trợ đọc trực tiếp.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 58, EstimatedTotal: 357117},
 	{ID: "quanben5", Name: "Toàn Bản 5 (Quanben5)", Host: "www.quanben5.com", Kind: "Pull-on-Read (Hoàn thành)", Note: "16 nhóm thật (1..15 + 18) × 18 truyện/trang (~245.574 bộ hoàn thành; 13/14 lưu kho chặn junshi; nâng maxPages=5000 đủ 4.440 trang Ngôn tình; hỗ trợ đọc trực tiếp).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 60, EstimatedTotal: 245574},
 	{ID: "qb5", Name: "Toàn Bản Tiểu Thuyết (QB5.io)", Host: "www.qb5.io", Kind: "Trùng cụm Toàn Bản (Chặn EC2)", Note: "Cùng cụm máy chủ 45.79.x.x với Quanben.io/Quanben5 và đang timeout từ EC2 (đã có trọn bộ trên Quanben5).", Enabled: true, PullSupported: true, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 58, EstimatedTotal: 225019},
-	{ID: "3ywx", Name: "Tam Nguyệt Văn Học (3YWX)", Host: "www.3ywx.com", Kind: "Pull-on-Read (Server yếu)", Note: "8 chuyên mục (/list1..8 gồm list4 lưu kho chặn junshi) + 8 mục Hoàn thành /full/1..8 (2 luồng an toàn cho origin yếu; đủ cover_url/trạng thái/ngày/số chương; hỗ trợ đọc trực tiếp).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 52, EstimatedTotal: 90000},
+	{ID: "3ywx", Name: "Tam Nguyệt Văn Học (3YWX)", Host: "www.3ywx.com", Kind: "Tạm tắt (Trộn rác JS)", Note: "Đã tắt: cụm 3ywx / bxwx9 / qb5.cc dùng JS 0x1a2b3c4d.js trộn câu rác ngẫu nhiên vào thân chương <article> (không vượt anti-bot JS theo quy tắc tuân thủ & chất lượng).", Enabled: true, PullSupported: false, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 52, EstimatedTotal: 90000},
 	// --- Public Domain / 100% Copyright-Free Classic Literature ---
 	{ID: "gutenberg", Name: "Project Gutenberg (Kinh điển TQ)", Host: "www.gutenberg.org", Kind: "Miễn bản quyền (Public Domain)", Note: "100% Public Domain — 444+ tác phẩm kinh điển tiếng Trung (Tam Quốc, Thủy Hử, Tây Du Ký, Hồng Lâu Mộng…) qua API Gutendex.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 80, EstimatedTotal: 444},
 	{ID: "zhwikisource", Name: "Wikisource Trung (Văn học cổ)", Host: "zh.wikisource.org", Kind: "Miễn bản quyền (Public Domain)", Note: "100% Public Domain / CC-BY-SA — hàng nghìn tiểu thuyết chương hồi Minh–Thanh–Dân Quốc qua MediaWiki API chính thức.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 80, EstimatedTotal: 5000},
@@ -163,7 +163,6 @@ var liveProviders = map[string]NovelProvider{
 	"quanben":  quanbenProvider{},
 	"quanben5": quanben5Provider{},
 	"ttshu8":    ttshu8Provider{},
-	"3ywx":      ywx3Provider{},
 	"17k":       k17Provider{},
 	"biquge365": biquge365Provider{},
 	"sto55":     sto55Provider{},

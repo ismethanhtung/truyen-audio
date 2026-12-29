@@ -1347,3 +1347,29 @@ func TestIhuabenParsersAndProvider(t *testing.T) {
 		t.Fatalf("unexpected ihuaben chapter body: %q err=%v", body, err)
 	}
 }
+
+func TestDeltaSyncCoverageAnd3YWXBlocked(t *testing.T) {
+	// 3ywx must stay disabled/blocked due to JS 0x1a2b3c4d.js poisoned-text anti-bot
+	def, ok := getProviderDef("3ywx")
+	if !ok || def.CrawlSupported || def.PullSupported || def.DefaultHealth != "blocked" {
+		t.Fatalf("expected 3ywx disabled/blocked, got %+v", def)
+	}
+	if _, live := getLiveProvider("3ywx"); live {
+		t.Fatalf("3ywx must not be registered in liveProviders")
+	}
+	if len(deltaAllTargets) != 15 || len(deltaFastTargets) != 12 {
+		t.Fatalf("unexpected delta target counts: all=%d fast=%d", len(deltaAllTargets), len(deltaFastTargets))
+	}
+	inAll := map[string]bool{}
+	for _, id := range deltaAllTargets {
+		if id == "3ywx" {
+			t.Fatalf("3ywx must not be in deltaAllTargets")
+		}
+		inAll[id] = true
+	}
+	for _, id := range deltaFastTargets {
+		if !inAll[id] {
+			t.Fatalf("deltaFastTargets contains %q not in deltaAllTargets", id)
+		}
+	}
+}
