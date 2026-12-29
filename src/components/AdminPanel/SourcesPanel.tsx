@@ -152,6 +152,15 @@ const CAPABILITIES: Record<
     likes: false,
     stream: "ok",
   },
+  sto55: {
+    author: true,
+    genre: true,
+    chaptersAtCrawl: "est",
+    words: true,
+    views: false,
+    likes: false,
+    stream: "ok",
+  },
   hjwzw: {
     author: false,
     genre: true,

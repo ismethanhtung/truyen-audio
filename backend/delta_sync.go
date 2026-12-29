@@ -768,6 +768,34 @@ func deltaSyncProvider(ctx context.Context, db *sql.DB, providerID string) (delt
 			parse: parseShucangCatalogDoc,
 		})
 
+	case "sto55":
+		// 9 real categories (newest update first) + /full_ (completed), Early-Stop @ 4 workers (~1-2s on Cloudflare SIN!).
+		return runShardDeltaSync(ctx, db, shardDeltaConfig{
+			providerID: "sto55",
+			name:       "Sto55",
+			shards:     sto55Shards,
+			maxPages:   5,
+			workers:    4,
+			buildURL: func(sh catalogShard, p int) string {
+				if sh.Path == "full" {
+					if p > 2 {
+						return ""
+					}
+					return fmt.Sprintf("https://sto55.com/full_%d.html", p)
+				}
+				return fmt.Sprintf("https://sto55.com/class_%s_%d.html", sh.Path, p)
+			},
+			parse: func(doc *goquery.Document, section string) []catalogEntry {
+				status := "Đang ra"
+				t := doc.Find("title").First().Text()
+				if strings.Contains(t, "全本") || strings.Contains(t, "完本") || strings.Contains(t, "完結") || strings.Contains(t, "完结") ||
+					doc.Find("a[href*='/full_2.html'], a[href*='/full_3.html']").Length() > 0 {
+					status = "Hoàn thành"
+				}
+				return parseSto55CatalogDocWithStatus(doc, section, status)
+			},
+		})
+
 	default:
 		return deltaSyncStats{}, validation("Nguồn này hiện đang tạm tắt hoặc chưa hỗ trợ cập nhật nhanh.")
 	}
@@ -812,7 +840,7 @@ var deltaAllState struct {
 }
 
 var deltaAllTargets = []string{
-	"czbooks", "biquge365", "shucang", "zongheng", "hjwzw", "17k", "tadu", "uukanshu", "trxs", "quanben5", "ptwxz", "qimao", "ttshu8", "3ywx",
+	"czbooks", "biquge365", "sto55", "shucang", "zongheng", "hjwzw", "17k", "tadu", "uukanshu", "trxs", "quanben5", "ptwxz", "qimao", "ttshu8", "3ywx",
 }
 
 func isDeltaAllRunning() bool {

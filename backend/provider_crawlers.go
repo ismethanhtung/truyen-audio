@@ -1722,6 +1722,84 @@ func parseShucangCatalogDoc(doc *goquery.Document, section string) []catalogEntr
 	return out
 }
 
+// sto55Shards covers all 9 real Traditional->Simplified categories on sto55.com (2,193 pages x 30 = ~65,790 books;
+// class_4 歷史軍事 archived + auto-blacklisted as junshi) plus /full_{page}.html (694 pages ~20,820 completed books)
+// to upgrade status to Hoàn thành without overwriting already-assigned genres.
+var sto55Shards = []catalogShard{
+	{"1", "xuanhuan", "Huyền huyễn Kỳ huyễn (class_1 · 393 trang)"},
+	{"2", "wuxia", "Võ hiệp Tiên hiệp (class_2 · 140 trang)"},
+	{"3", "dushi", "Hiện đại Đô thị (class_3 · 590 trang)"},
+	{"4", "junshi", "Lịch sử Quân sự (class_4 · 116 trang · lưu kho chặn)"},
+	{"5", "kehuan", "Khoa huyễn (class_5 · 79 trang)"},
+	{"6", "wangyou", "Game Võng du (class_6 · 212 trang)"},
+	{"7", "kehuan", "Kinh dị Linh dị (class_7 · 14 trang)"},
+	{"8", "yanqing", "Ngôn tình (class_8 · 297 trang)"},
+	{"9", "qita", "Khác (class_9 · 352 trang)"},
+	{"full", "qita", "Toàn bản Hoàn thành (/full_ · 694 trang)"},
+}
+
+func parseSto55CatalogDocWithStatus(doc *goquery.Document, section, defaultStatus string) []catalogEntry {
+	var out []catalogEntry
+	seen := map[string]bool{}
+	if defaultStatus == "" {
+		defaultStatus = "Đang ra"
+	}
+	sourceStatus := "连载"
+	if defaultStatus == "Hoàn thành" {
+		sourceStatus = "全本"
+	}
+	doc.Find(".bookbox").Each(func(_ int, box *goquery.Selection) {
+		a := box.Find(".bookname a").First()
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		parsed, ok := ParseNovelURL(resolveAbsURL("https://sto55.com/", href))
+		if !ok || parsed.Provider != "sto55" || seen[parsed.ExternalID] {
+			return
+		}
+		rawTitle := TradToSimp(strings.TrimSpace(a.Text()))
+		if rawTitle == "" {
+			return
+		}
+		seen[parsed.ExternalID] = true
+
+		var author string
+		var wordCount int64
+		box.Find(".author").Each(func(_ int, el *goquery.Selection) {
+			t := TradToSimp(strings.TrimSpace(el.Text()))
+			if t == "" {
+				return
+			}
+			if strings.Contains(t, "字数") {
+				wordCount = parseChineseCount(t)
+			} else if author == "" {
+				author = stripAuthorLabel(t)
+			}
+		})
+
+		latestCh := TradToSimp(strings.TrimSpace(box.Find(".cat a").First().Text()))
+		intro := TradToSimp(strings.TrimSpace(box.Find(".update").First().Text()))
+		coverURL := sto55CoverURL(parsed.ExternalID)
+
+		out = append(out, catalogEntry{
+			SourceID:       "sto55_" + parsed.ExternalID,
+			Provider:       "sto55",
+			Number:         parseNum(parsed.ExternalID),
+			Section:        section,
+			OriginalTitle:  rawTitle,
+			OriginalAuthor: author,
+			Status:         defaultStatus,
+			SourceStatus:   sourceStatus,
+			CoverURL:       coverURL,
+			CoverClean:     true,
+			SourceURL:      parsed.CanonicalURL,
+			Description:    strings.TrimSpace(intro + "\n" + latestCh), // Ephemeral Gate 2 safety scan (stripped before DB save!)
+			WordCount:      wordCount,
+			LatestChapter:  latestCh,
+			ChapterCount:   extractChapterCountFromTitle(latestCh),
+		})
+	})
+	return out
+}
+
 // runExtraProviderCrawl executes parallel high-speed paginated catalog crawl for all extra live clean providers.
 func runExtraProviderCrawl(ctx context.Context, db *sql.DB, providerID string, totalPages *int, totalAdded *int64, mark func(state, note string)) bool {
 	if crawlPublicDomainProvider(ctx, db, providerID, totalPages, totalAdded, mark) {
@@ -1961,6 +2039,25 @@ func runExtraProviderCrawl(ctx context.Context, db *sql.DB, providerID string, t
 				}
 			}
 			return entries
+		}, totalPages, totalAdded, mark)
+		return true
+
+	case "sto55":
+		// 9 real categories class_1..9 (2,193p x 30 = ~65,790 books; class_4 junshi archived+blacklisted)
+		// + /full_{p}.html (694p ~20,820 completed books). Cloudflare SIN measured 12/12 in 0.13s -> 8 workers finishes in ~2-3 min!
+		crawlShardsParallel(ctx, db, "Sto55", sto55Shards, 750, 8, func(sh catalogShard, p int) string {
+			if sh.Path == "full" {
+				return fmt.Sprintf("https://sto55.com/full_%d.html", p)
+			}
+			return fmt.Sprintf("https://sto55.com/class_%s_%d.html", sh.Path, p)
+		}, func(doc *goquery.Document, section string) []catalogEntry {
+			status := "Đang ra"
+			t := doc.Find("title").First().Text()
+			if strings.Contains(t, "全本") || strings.Contains(t, "完本") || strings.Contains(t, "完結") || strings.Contains(t, "完结") ||
+				doc.Find("a[href*='/full_2.html'], a[href*='/full_3.html']").Length() > 0 {
+				status = "Hoàn thành"
+			}
+			return parseSto55CatalogDocWithStatus(doc, section, status)
 		}, totalPages, totalAdded, mark)
 		return true
 	}

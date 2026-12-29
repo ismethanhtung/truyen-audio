@@ -1213,3 +1213,63 @@ func TestZonghengHjwzwShucangParsersAndProviders(t *testing.T) {
 		t.Fatalf("unexpected shucang chapter page parse: body=%q nextURL=%q", scBody, nextURL)
 	}
 }
+
+func TestSto55ParsersAndProvider(t *testing.T) {
+	// 1. Registry, 10 shards (class_4 -> junshi, full -> completed), liveProvider, URL rules (sto55 + sto520)
+	if len(sto55Shards) != 10 {
+		t.Fatalf("expected 10 sto55Shards, got %d", len(sto55Shards))
+	}
+	if sto55Shards[3].Path != "4" || sto55Shards[3].Section != "junshi" {
+		t.Fatalf("expected sto55 class_4 mapped to junshi, got %+v", sto55Shards[3])
+	}
+	if _, ok := getLiveProvider("sto55"); !ok {
+		t.Fatalf("expected sto55 registered in liveProviders")
+	}
+	for _, u := range []string{"https://sto55.com/book/64889/", "https://www.sto520.com/book/64889/30940145.html"} {
+		if p, ok := ParseNovelURL(u); !ok || p.Provider != "sto55" || p.ExternalID != "64889" || p.CanonicalURL != "https://sto55.com/book/64889/" {
+			t.Fatalf("unexpected sto55 URL parse for %s: ok=%v %+v", u, ok, p)
+		}
+	}
+
+	// 2. Catalog card parser (.bookbox -> TradToSimp, real word_count, chapter_count, deterministic cover_url)
+	catHTML := `<div class="bookbox"><div class="p10"><div class="bookinfo">
+		<h4 class="bookname"><a href="https://sto55.com/book/56939/">驚鴻</a></h4>
+		<div class="author">作者：一夕煙雨</div>
+		<div class="author">字數：12565937</div>
+		<div class="cat"><span>更新到：</span><a href="https://sto55.com/book/56939/31504954.html">第4498章 殺紅拂</a></div>
+		<div class="update"><span>簡介：</span>傳統玄幻，煙雨樓主李慶之。</div>
+	</div></div></div>`
+	catDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(catHTML))
+	entries := parseSto55CatalogDocWithStatus(catDoc, "xuanhuan", "Hoàn thành")
+	if len(entries) != 1 || entries[0].SourceID != "sto55_56939" || entries[0].OriginalTitle != "惊鸿" ||
+		entries[0].OriginalAuthor != "一夕烟雨" || entries[0].WordCount != 12565937 || entries[0].ChapterCount != 4498 ||
+		entries[0].Status != "Hoàn thành" || entries[0].CoverURL != "https://sto55.com/files/article/image/56/56939/56939s.jpg" {
+		t.Fatalf("unexpected sto55 catalog entry: %+v", entries)
+	}
+
+	// 3. TOC parser reads #allchapter ascending 1..N (skips top latest preview)
+	tocHTML := `<div class="bookinfo"><a href="https://sto55.com/book/64889/31503051.html">第182章 御劍飛行？</a></div>
+		<dl class="book chapterlist"><div id="allchapter">
+			<dd data-num="1"><a href="https://sto55.com/book/64889/30940145.html">第1章 季恆</a></dd>
+			<dd data-num="2"><a href="https://sto55.com/book/64889/30940146.html">第2章 職業的選擇</a></dd>
+		</div></dl>`
+	tocDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(tocHTML))
+	toc, err := parseSto55TOC(tocDoc, "64889")
+	if err != nil || len(toc) != 2 || toc[0].ExternalID != "30940145" || toc[1].ExternalID != "30940146" || toc[1].OriginalTitle != "第2章 职业的选择" {
+		t.Fatalf("unexpected sto55 TOC: %+v err=%v", toc, err)
+	}
+
+	// 4. Chapter parser strips rotator div, loadAdv script, and emoji-obfuscated sto55.com watermark!
+	chHTML := `<div class="readcotent bbb font-normal">
+		<div style="text-align:center;"><script src="/style/rotator.js"></script></div>
+		&emsp;&emsp;神煌聯邦。<br /><br />
+		&emsp;&emsp;s🌶️to55.co💫m為您呈現最新的小說章節<br /><br />
+		&emsp;&emsp;青府三中，晨光剛漫過教學樓頂。<script>loadAdv(5,0);</script>
+	</div>`
+	chDoc, _ := goquery.NewDocumentFromReader(strings.NewReader(chHTML))
+	body, err := parseSto55Chapter(chDoc)
+	if err != nil || strings.Contains(body, "sto55") || strings.Contains(body, "loadAdv") || strings.Contains(body, "呈现最新") ||
+		!strings.Contains(body, "神煌联邦") || !strings.Contains(body, "青府三中") {
+		t.Fatalf("unexpected sto55 chapter body: %q err=%v", body, err)
+	}
+}

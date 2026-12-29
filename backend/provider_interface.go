@@ -84,6 +84,7 @@ var providerRegistry = []providerDef{
 	{ID: "quanben", Name: "Toàn Bản (Quanben.io)", Host: "quanben.io", Kind: "Tạm chặn IP EC2", Note: "IP EC2 đang bị quanben.io drop TCP timeout (đã thay thế bằng Quanben5 cùng kho ~245k bộ chạy rất nhanh trên EC2).", Enabled: true, PullSupported: true, CrawlSupported: false, DefaultHealth: "blocked", CoverRank: 62, EstimatedTotal: 225732},
 	{ID: "czbooks", Name: "Tiểu Thuyết Cuồng Nhân (CZBooks)", Host: "czbooks.net", Kind: "Pull-on-Read (Phồn→Giản)", Note: "15 chuyên mục thật + 15 tab /finish Hoàn thành (72 bộ/trang · ~431k bộ + ~104k Hoàn thành; lishi lưu kho chặn junshi; sửa wangyou=Khoa huyễn, bỏ normal BXH; 16 luồng đỉnh Cloudflare; đủ cover_url/ngày/số chương/lượt xem/sưu tầm).", Enabled: true, PullSupported: true, CrawlSupported: true, Done: false, DefaultHealth: "active", CoverRank: 70, EstimatedTotal: 431000},
 	{ID: "biquge365", Name: "Bút Thú Các 365 (Biquge365)", Host: "www.biquge365.net", Kind: "Pull-on-Read", Note: "8 chuyên mục thật (/sort/1..8 · 10.472 trang × 24 bộ thật ≈ ~251k bộ; sort/7 lưu kho chặn junshi) + 8 mục Hoàn thành /full/1..8 (12 luồng Cloudflare SIN; lấy tên đầy đủ từ attr title, đủ số chương & ngày; hỗ trợ đọc trực tiếp & Smart Delta Sync).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 64, EstimatedTotal: 251300},
+	{ID: "sto55", Name: "Tư Thỏ Duyệt Độc (Sto55)", Host: "sto55.com", Kind: "Pull-on-Read (Phồn→Giản)", Note: "9 chuyên mục thật class_1..9 (2.193 trang × 30 ≈ ~65.790 bộ Phồn→Giản; class_4 lưu kho chặn junshi) + /full_ (694 trang ~20,8k Hoàn thành); 8 luồng Cloudflare SIN; đủ tác giả/số chữ/số chương/cover_url; đọc trực tiếp lọc sạch watermark & Smart Delta Sync.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 68, EstimatedTotal: 65790},
 	{ID: "hjwzw", Name: "Hoàng Kim Ốc (HJWZW)", Host: "tw.hjwzw.com", Kind: "Pull-on-Read (Phồn→Giản)", Note: "12 chuyên mục kinh điển (~15.636 bộ Phồn→Giản, 99% hoàn thành; 歷史/軍事 lưu kho chặn junshi) + /List/全本 đánh dấu Hoàn thành (4 luồng; đọc trực tiếp & Smart Delta Sync).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 68, EstimatedTotal: 15636},
 	{ID: "shucang", Name: "Thư Thương Võng (Shucang)", Host: "www.shucang.cc", Kind: "Pull-on-Read (Cloudflare)", Note: "16 chuyên mục × 10 bảng xếp hạng × 2 trạng thái (320 lát cắt Cloudflare SIN ~12s quét trọn ~4.500–5.500 bộ hot/mới; mục 4 历史军事 lưu kho chặn junshi; tự động ghép chương nhiều trang & lọc quảng cáo).", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 66, EstimatedTotal: 4800},
 	{ID: "ttshu8", Name: "Thiên Thiên Thư Ba (TTShu8)", Host: "www.ttshu8.net", Kind: "Pull-on-Read", Note: "Pha 1: 10 mục thật /sort/1..10 (20 trang/mục, bỏ 5 BXH lẫn 18+) · Pha 2: 120 sitemap (~357k ID) lấy đủ 9 trường metadata + số chương + URL ảnh bìa; hỗ trợ đọc trực tiếp.", Enabled: true, PullSupported: true, CrawlSupported: true, DefaultHealth: "active", CoverRank: 58, EstimatedTotal: 357117},
@@ -164,6 +165,7 @@ var liveProviders = map[string]NovelProvider{
 	"3ywx":      ywx3Provider{},
 	"17k":       k17Provider{},
 	"biquge365": biquge365Provider{},
+	"sto55":     sto55Provider{},
 	"hjwzw":     hjwzwProvider{},
 	"shucang":   shucangProvider{},
 	"czbooks":   czbooksProvider{},
@@ -254,6 +256,17 @@ var urlMatcherRules = []urlPatternRule{
 			return ParsedNovelURL{
 				Provider: "shucang", ExternalID: m[1],
 				CanonicalURL: fmt.Sprintf("https://www.shucang.cc/shucang/%s/", m[1]),
+			}
+		},
+	},
+	// Sto55 / Sto520 (思兔閱讀): sto55.com/book/64889/ or sto520.com/book/64889/123.html
+	{
+		Provider: "sto55",
+		Re:       regexp.MustCompile(`(?i)sto(?:55|520)\.com/book/(\d+)`),
+		Build: func(m []string, _ string) ParsedNovelURL {
+			return ParsedNovelURL{
+				Provider: "sto55", ExternalID: m[1],
+				CanonicalURL: fmt.Sprintf("https://sto55.com/book/%s/", m[1]),
 			}
 		},
 	},
@@ -619,6 +632,8 @@ var urlMatcherRules = []urlPatternRule{
 				p.CanonicalURL = fmt.Sprintf("https://tw.hjwzw.com/Book/%s", extID)
 			case "shucang":
 				p.CanonicalURL = fmt.Sprintf("https://www.shucang.cc/shucang/%s/", extID)
+			case "sto55":
+				p.CanonicalURL = fmt.Sprintf("https://sto55.com/book/%s/", extID)
 			case "jjwxc":
 				p.CanonicalURL = fmt.Sprintf("https://www.jjwxc.net/onebook.php?novelid=%s", extID)
 			default:

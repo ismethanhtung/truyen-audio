@@ -2012,3 +2012,181 @@ func (shucangProvider) FetchChapter(ctx context.Context, extID, _, chExtID strin
 	}
 	return body, nil
 }
+
+// ===================== 19. STO55 (思兔閱讀 - Traditional -> Simplified, Cloudflare SIN) =====================
+
+type sto55Provider struct{}
+
+func (sto55Provider) ID() string { return "sto55" }
+
+func sto55CoverURL(extID string) string {
+	return fmt.Sprintf("https://sto55.com/files/article/image/%s/%s/%ss.jpg", ptwxzDirFromID(extID), extID, extID)
+}
+
+// stripSto55Ads removes both plain and emoji-obfuscated watermarks such as:
+// "s🌶️to55.co💫m為您呈現最新的小說章節" regardless of which emojis are inserted.
+func stripSto55Ads(text string) string {
+	lines := strings.Split(text, "\n")
+	out := make([]string, 0, len(lines))
+	for _, rawLine := range lines {
+		line := strings.TrimSpace(rawLine)
+		if line == "" {
+			continue
+		}
+		if strings.Contains(line, "为您呈现最新的小说章节") ||
+			strings.Contains(line, "思兔阅读") ||
+			strings.Contains(line, "最新章节请访问") {
+			continue
+		}
+		// Strip all non-ASCII-alphanumeric runes (emojis, symbols, punctuation) to detect obfuscated domain ads
+		var asciiBuf strings.Builder
+		for _, r := range line {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') {
+				if r >= 'A' && r <= 'Z' {
+					r += 'a' - 'A'
+				}
+				asciiBuf.WriteRune(r)
+			}
+		}
+		normASCII := asciiBuf.String()
+		if strings.Contains(normASCII, "sto55com") || strings.Contains(normASCII, "sto520com") {
+			continue
+		}
+		out = append(out, line)
+	}
+	return strings.Join(out, "\n\n")
+}
+
+func parseSto55Metadata(doc *goquery.Document, extID string) (*SourceMeta, error) {
+	pageURL := fmt.Sprintf("https://sto55.com/book/%s/", extID)
+	rawTitle := strings.TrimSpace(doc.Find("h1.booktitle, h1").First().Text())
+	if rawTitle == "" {
+		rawTitle = strings.TrimSpace(doc.Find("meta[property='og:title']").First().AttrOr("content", ""))
+	}
+	rawTitle = TradToSimp(rawTitle)
+	if rawTitle == "" {
+		return nil, validation("Sto55: không đọc được tên truyện.")
+	}
+
+	rawAuthor := TradToSimp(stripAuthorLabel(strings.TrimSpace(doc.Find(".booktag a").First().Text())))
+	var genreZh string
+	var wordCount int64
+	doc.Find(".booktag span.blue").Each(func(_ int, s *goquery.Selection) {
+		t := TradToSimp(strings.TrimSpace(s.Text()))
+		if strings.Contains(t, "字") {
+			if wc := parseChineseCount(t); wc > 0 {
+				wordCount = wc
+			}
+		} else if genreZh == "" && t != "" {
+			genreZh = t
+		}
+	})
+	statusZh := TradToSimp(strings.TrimSpace(doc.Find(".booktag span.red").First().Text()))
+	status := "Đang ra"
+	if strings.Contains(statusZh, "完") || strings.Contains(statusZh, "全本") {
+		status = "Hoàn thành"
+	}
+
+	coverURL := strings.TrimSpace(doc.Find("meta[property='og:image']").First().AttrOr("content", ""))
+	if coverURL == "" {
+		coverURL = sto55CoverURL(extID)
+	} else {
+		coverURL = resolveAbsURL("https://sto55.com/", coverURL)
+	}
+
+	descSel := doc.Find(".bookintro").First().Clone()
+	descSel.Find("img").Remove()
+	desc := TradToSimp(strings.TrimSpace(descSel.Text()))
+	if desc == "" {
+		desc = TradToSimp(strings.TrimSpace(doc.Find("meta[property='og:description']").First().AttrOr("content", "")))
+	}
+
+	return &SourceMeta{
+		Provider:       "sto55",
+		ExternalID:     extID,
+		SourceURL:      pageURL,
+		OriginalTitle:  rawTitle,
+		OriginalAuthor: rawAuthor,
+		Genre:          mapZhGenre(genreZh),
+		Status:         status,
+		Description:    cut(desc, 3000),
+		CoverURL:       coverURL,
+		WordCount:      wordCount,
+		Health:         "active",
+	}, nil
+}
+
+func parseSto55TOC(doc *goquery.Document, extID string) ([]TOCEntry, error) {
+	reCh := regexp.MustCompile(`/book/` + regexp.QuoteMeta(extID) + `/(\d+)\.html`)
+	// #allchapter holds real ascending chapters (data-num="1"..N), cleanly excluding the header latest-chapter preview.
+	sel := doc.Find("#allchapter dd a")
+	if sel.Length() == 0 {
+		sel = doc.Find("dl.chapterlist dd a")
+	}
+	var out []TOCEntry
+	seen := map[string]bool{}
+	sel.Each(func(_ int, a *goquery.Selection) {
+		href := strings.TrimSpace(a.AttrOr("href", ""))
+		m := reCh.FindStringSubmatch(href)
+		if m == nil || seen[m[1]] {
+			return
+		}
+		t := TradToSimp(strings.TrimSpace(a.Text()))
+		if t == "" {
+			return
+		}
+		seen[m[1]] = true
+		out = append(out, TOCEntry{
+			Seq:           len(out) + 1,
+			ExternalID:    m[1],
+			OriginalTitle: cut(t, 250),
+		})
+	})
+	if len(out) == 0 {
+		return nil, validation("Sto55: không tìm thấy danh sách chương.")
+	}
+	return out, nil
+}
+
+func parseSto55Chapter(doc *goquery.Document) (string, error) {
+	sel := doc.Find("div.readcotent").First()
+	if sel.Length() == 0 {
+		sel = doc.Find("#content, .content").First()
+	}
+	if sel.Length() == 0 {
+		return "", validation("Sto55: không tìm thấy nội dung chương.")
+	}
+	clone := sel.Clone()
+	clone.Find("script, style, div").Remove()
+	raw := TradToSimp(extractSelectionBody(clone))
+	body := cleanAudioChapterText(stripSto55Ads(raw))
+	if utf8.RuneCountInString(body) < 10 {
+		return "", validation("Sto55: nội dung chương quá ngắn.")
+	}
+	return body, nil
+}
+
+func (sto55Provider) FetchMetadata(ctx context.Context, extID, _ string) (*SourceMeta, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://sto55.com/book/%s/", extID))
+	if err != nil {
+		return nil, err
+	}
+	return parseSto55Metadata(doc, extID)
+}
+
+func (sto55Provider) FetchTOC(ctx context.Context, extID, _ string) ([]TOCEntry, error) {
+	doc, err := fetchExternalDoc(ctx, fmt.Sprintf("https://sto55.com/book/%s/", extID))
+	if err != nil {
+		return nil, fmt.Errorf("Sto55 mục lục: %w", err)
+	}
+	return parseSto55TOC(doc, extID)
+}
+
+func (sto55Provider) FetchChapter(ctx context.Context, extID, _, chExtID string) (string, error) {
+	chURL := fmt.Sprintf("https://sto55.com/book/%s/%s.html", extID, strings.TrimSuffix(chExtID, ".html"))
+	doc, err := fetchExternalDoc(ctx, chURL)
+	if err != nil {
+		return "", err
+	}
+	return parseSto55Chapter(doc)
+}
