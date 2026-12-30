@@ -60,14 +60,21 @@ export function useReader() {
   const [story, setStory] = useState(0),
     [seq, select] = useState(0),
     [sourceId, setSourceId] = useState(0),
-    [vi, setVi] = useState(false),
+    [autoTranslate, setAutoTranslate] = useState(true),
     [translating, setTranslating] = useState(false),
-    [translatedTitle, setTranslatedTitle] = useState(""),
-    [translatedBody, setTranslatedBody] = useState(""),
-    [tokens, setTokens] = useState<[string, string][][]>([]),
-    [clientEngine, setClientEngine] = useState<
-      "raw" | "client-hanviet" | "client-vietphrase"
-    >("raw"),
+    [translated, setTranslated] = useState<{
+      key: string;
+      title: string;
+      body: string;
+      tokens: [string, string][][];
+      engine: "raw" | "client-hanviet" | "client-vietphrase";
+    }>({
+      key: "",
+      title: "",
+      body: "",
+      tokens: [],
+      engine: "raw",
+    }),
     [dictStatus, setDictStatus] = useState<DictStatus>({
       stage: "idle",
       progress: 0,
@@ -121,24 +128,33 @@ export function useReader() {
   const rawBody = localMode
     ? activeLocal?.body || ""
     : serverChapter?.body || "";
+  const chapterKey = rawBody
+    ? `${localMode ? "local" : story}:${localMode ? localIdx : seq}:${sourceId}:${rawTitle.length}:${rawBody.length}`
+    : "";
+  const hasTranslation = Boolean(
+    chapterKey && translated.key === chapterKey && translated.body,
+  );
+  const vi = autoTranslate && hasTranslation;
+  const tokens = vi ? translated.tokens : [];
+  const clientEngine = vi ? translated.engine : "raw";
 
   const chapter: Chapter | undefined = localMode
     ? activeLocal
       ? {
           id: activeLocal.id,
           page: `local-${activeLocal.id}`,
-          title: vi && translatedTitle ? translatedTitle : activeLocal.title,
-          body: vi && translatedBody ? translatedBody : activeLocal.body,
+          title: vi && translated.title ? translated.title : activeLocal.title,
+          body: vi && translated.body ? translated.body : activeLocal.body,
           quality: "ok",
-          engine: vi ? clientEngine : "raw",
+          engine: vi ? translated.engine : "raw",
         }
       : undefined
     : serverChapter
       ? {
           ...serverChapter,
-          title: vi && translatedTitle ? translatedTitle : serverChapter.title,
-          body: vi && translatedBody ? translatedBody : serverChapter.body,
-          engine: vi ? clientEngine : "raw",
+          title: vi && translated.title ? translated.title : serverChapter.title,
+          body: vi && translated.body ? translated.body : serverChapter.body,
+          engine: vi ? translated.engine : "raw",
         }
       : undefined;
   const index = localMode
@@ -167,15 +183,17 @@ export function useReader() {
     document.querySelector<HTMLDialogElement>("#" + name + "Dialog");
 
   function resetClientTranslation() {
-    setVi(false);
-    setTranslatedTitle("");
-    setTranslatedBody("");
-    setTokens([]);
-    setClientEngine("raw");
+    setTranslated({
+      key: "",
+      title: "",
+      body: "",
+      tokens: [],
+      engine: "raw",
+    });
   }
 
   async function retranslateAfterDictSave() {
-    if (!rawBody || !vi) return;
+    if (!rawBody || !autoTranslate || !chapterKey) return;
     clearOverrideCache(story);
     clearOverrideCache(0);
     try {
@@ -185,45 +203,66 @@ export function useReader() {
         storyId: story,
         waitFull: true,
       });
-      setTranslatedTitle(res.title);
-      setTranslatedBody(res.body);
-      setTokens(res.tokens || []);
-      setClientEngine(res.engine);
+      setTranslated({
+        key: chapterKey,
+        title: res.title,
+        body: res.body,
+        tokens: res.tokens || [],
+        engine: res.engine,
+      });
     } catch {
       // keep existing translation on transient error
     }
   }
 
-  async function toggleClientTranslate() {
+  function toggleClientTranslate() {
     if (!rawBody) return;
-    if (vi) {
-      resetClientTranslation();
+    setAutoTranslate((prev) => !prev);
+  }
+
+  // Automatically translate the active chapter locally on device when autoTranslate is enabled
+  useEffect(() => {
+    if (!autoTranslate || !rawBody || !chapterKey) {
+      setTranslating(false);
       return;
     }
-    setTranslating(true);
-    try {
-      const res = await translateChapterLocally({
-        title: rawTitle,
-        body: rawBody,
-        storyId: story,
-        waitFull: true,
-      });
-      setTranslatedTitle(res.title);
-      setTranslatedBody(res.body);
-      setTokens(res.tokens || []);
-      setClientEngine(res.engine);
-      setVi(true);
-      if (res.engine !== "client-vietphrase") {
-        report(
-          "Đang tải ngầm bộ dịch đầy đủ vào máy bạn…",
-        );
-      }
-    } catch {
-      report("Không thể khởi chạy bộ dịch cục bộ trên trình duyệt này.");
-    } finally {
+    if (translated.key === chapterKey && translated.body) {
       setTranslating(false);
+      return;
     }
-  }
+    let cancelled = false;
+    setTranslating(true);
+    void translateChapterLocally({
+      title: rawTitle,
+      body: rawBody,
+      storyId: story,
+      waitFull: true,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        setTranslated({
+          key: chapterKey,
+          title: res.title,
+          body: res.body,
+          tokens: res.tokens || [],
+          engine: res.engine,
+        });
+        if (res.engine !== "client-vietphrase") {
+          report("Đang tải ngầm bộ dịch đầy đủ vào máy bạn…");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          report("Không thể khởi chạy bộ dịch cục bộ trên trình duyệt này.");
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setTranslating(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoTranslate, chapterKey, rawTitle, rawBody, story, translated.key, translated.body]);
 
   // Upgrade from quick HanViet to full VietPhrase automatically once background bundle finishes loading
   useEffect(() => {
@@ -231,20 +270,29 @@ export function useReader() {
       vi &&
       clientEngine === "client-hanviet" &&
       dictStage === "ready-full" &&
-      rawBody
+      rawBody &&
+      chapterKey
     ) {
+      let cancelled = false;
       void translateChapterLocally({
         title: rawTitle,
         body: rawBody,
         storyId: story,
       }).then((res) => {
-        setTranslatedTitle(res.title);
-        setTranslatedBody(res.body);
-        setTokens(res.tokens || []);
-        setClientEngine(res.engine);
+        if (cancelled) return;
+        setTranslated({
+          key: chapterKey,
+          title: res.title,
+          body: res.body,
+          tokens: res.tokens || [],
+          engine: res.engine,
+        });
       });
+      return () => {
+        cancelled = true;
+      };
     }
-  }, [dictStage, vi, clientEngine, rawBody, rawTitle, story]);
+  }, [dictStage, vi, clientEngine, rawBody, rawTitle, story, chapterKey]);
 
   async function openLocalFile(file: File) {
     try {

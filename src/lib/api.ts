@@ -154,8 +154,8 @@ export const genre = (b: Book) =>
     : Number(b.id) <= 4
       ? "Truyện ngắn"
       : "Chưa phân loại");
-// Text-only catalog compliance: never load external or stored book cover images.
-export const cover = (_b: Book) => "";
+// External cover_url metadata (zero server binary storage; falls back to typographic cover if missing/failed).
+export const cover = (b: Book) => (b.cover || "").trim();
 export const isPrologue = (c: Pick<Chapter, "title">) =>
   /^(mở đầu|lời mở đầu|lời nói đầu|văn án|tiết tử|tự chương|tự|dẫn tử|序章|序言|序幕|序|楔子|引子|简介|前言)/iu.test(
     c.title.trim(),

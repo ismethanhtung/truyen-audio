@@ -22,7 +22,25 @@ import type { PageProps } from "../../App";
 import { BookCover } from "../BookCover/BookCover";
 import { SiteIcon } from "../SiteIcon";
 import { UserMenu } from "../UserMenu/UserMenu";
+import { MobileHome } from "./MobileHome";
 import "./styles.css";
+
+function useIsMobileViewport(breakpoint = 768) {
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia(`(max-width: ${breakpoint}px)`).matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia(`(max-width: ${breakpoint}px)`);
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, [breakpoint]);
+  return isMobile;
+}
 
 const heroArtByGenre: Record<string, string> = {
   "huyền huyễn": "fantasy",
@@ -99,7 +117,7 @@ const GENRE_SIDEBAR = [
   {
     icon: "check-circle" as const,
     name: "Hoàn thành",
-    href: "/thu-vien?sort=chapters",
+    href: "/thu-vien?status=completed",
   },
   {
     icon: "squares-four" as const,
@@ -131,7 +149,12 @@ const GENRE_PAIR_BLOCKS = [
 function BookThumb({ book, className }: { book: Book; className: string }) {
   return (
     <div className={className}>
-      <BookCover title={book.title} author={book.author} genre={book.genre} />
+      <BookCover
+        title={book.title}
+        author={book.author}
+        genre={book.genre}
+        coverUrl={book.cover}
+      />
     </div>
   );
 }
@@ -151,6 +174,7 @@ function useLastLibraryCount(scope: string, live: number | undefined) {
 }
 
 export function LandingPage(_props: PageProps) {
+  const isMobile = useIsMobileViewport();
   const { t, tGenre } = useI18n();
   const { data: loadedBooks, error: booksError } = useBooks();
   const books = loadedBooks ?? [];
@@ -381,6 +405,19 @@ function AuthorPortrait({ name }: { name: string }) {
     location.href = q ? "/tim-kiem?q=" + encodeURIComponent(q) : "/tim-kiem";
   }
 
+  if (isMobile) {
+    return (
+      <MobileHome
+        books={books}
+        booksError={booksError}
+        policy={policy}
+        positions={positions}
+        signed={signed}
+        libraryTotal={libraryTotal}
+      />
+    );
+  }
+
   return (
     <div className="qd-page" id="top">
       <Topbar page="home" />
@@ -419,11 +456,11 @@ function AuthorPortrait({ name }: { name: string }) {
             </aside>
             <div className="qd-quick-box qd-side-quick">
               <div>
-                <strong>Nhúng truyện tức thì</strong>
-                <p>Dán link truyện Trung bất kỳ để đọc cục bộ ngay.</p>
+                <strong>Đọc tệp .TXT cục bộ</strong>
+                <p>Mở tệp .txt trên máy hoặc dán văn bản để dịch VietPhrase ngoại tuyến.</p>
               </div>
-              <a href="/tim-kiem" className="qd-red-btn">
-                Thử nhúng link →
+              <a href="/truyen/1/chuong/1?local=1" className="qd-red-btn">
+                Mở trình đọc .TXT →
               </a>
             </div>
           </div>
@@ -437,12 +474,6 @@ function AuthorPortrait({ name }: { name: string }) {
                   style={{ backgroundImage: `linear-gradient(90deg, #111419de, #111419ad 45%, #10131819 78%), url("${genreBackdrop(genre(activeHero), activeHero.id)}")` }}
                 >
                   <div className="qd-slide-copy">
-                    <span className="qd-slide-kicker">
-                      {genre(activeHero)}
-                      {(activeHero.sourceCount || 0) > 1
-                        ? ` · ${activeHero.sourceCount} nguồn`
-                        : ""}
-                    </span>
                     <h2>{activeHero.title}</h2>
                     <p>
                       {`${activeHero.author} · ${genre(activeHero)} · ${formatChLong(activeHero.total)} · Không lưu trữ trên máy chủ, dịch cục bộ trên thiết bị.`}
@@ -595,14 +626,14 @@ function AuthorPortrait({ name }: { name: string }) {
               ) : (
                 <>
                   <div>
-                    <strong>Nhúng truyện tức thì</strong>
+                    <strong>Tủ truyện &amp; Tìm nhanh</strong>
                     <p>
-                      Dán link truyện Trung bất kỳ từ PTWXZ, Qimao, Tadu,
-                      Zongheng để đọc ngay.
+                      Tra cứu theo tên truyện, tác giả hoặc lưu vào tủ truyện cá
+                      nhân để đọc tiếp mọi lúc.
                     </p>
                   </div>
-                  <a href="/tim-kiem" className="qd-red-btn">
-                    Thử nhúng link →
+                  <a href="/tu-truyen" className="qd-red-btn">
+                    Mở tủ truyện →
                   </a>
                 </>
               )}
@@ -672,6 +703,7 @@ function AuthorPortrait({ name }: { name: string }) {
                             title={cb.title}
                             author={cb.author}
                             genre={cb.genre}
+                            coverUrl={cb.cover}
                           />
                         </button>
                       );

@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import "./bookCover.css";
 
 type Palette = {
@@ -111,6 +112,7 @@ export type BookCoverProps = {
   title: string;
   author?: string;
   genre?: string;
+  coverUrl?: string;
   className?: string;
 };
 
@@ -151,7 +153,36 @@ function pickGenreStyle(genre?: string): GenreStyle {
  * Pure SVG + CSS or original genre-specific watercolor templates with distinct
  * typography per genre.
  */
-export function BookCover({ title, author, genre, className }: BookCoverProps) {
+const PLACEHOLDER_COVER_RE =
+  /(?:default[-_]?book[-_]?cover|nocover|no[-_]?pic|no[-_]?img|nophoto|blank\.gif)/i;
+
+export function BookCover({ title, author, genre, coverUrl, className }: BookCoverProps) {
+  const cleanCoverUrl = (coverUrl || "").trim();
+  const imgRef = useRef<HTMLImageElement>(null);
+  const [photoState, setPhotoState] = useState<{
+    url: string;
+    status: "loading" | "loaded" | "error";
+  }>({ url: cleanCoverUrl, status: "loading" });
+
+  const imgState =
+    photoState.url === cleanCoverUrl ? photoState.status : "loading";
+  const hasRealCover =
+    /^https?:\/\//i.test(cleanCoverUrl) &&
+    !PLACEHOLDER_COVER_RE.test(cleanCoverUrl) &&
+    imgState !== "error";
+
+  useEffect(() => {
+    const img = imgRef.current;
+    if (!img || !cleanCoverUrl) return;
+    if (img.complete) {
+      if (img.naturalWidth >= 24 && img.naturalHeight >= 24) {
+        setPhotoState({ url: cleanCoverUrl, status: "loaded" });
+      } else {
+        setPhotoState({ url: cleanCoverUrl, status: "error" });
+      }
+    }
+  }, [cleanCoverUrl]);
+
   const p = pickPalette(genre);
   const gs = pickGenreStyle(genre);
   const cleanTitle = (title || "Thong Thả").trim();
@@ -213,6 +244,27 @@ export function BookCover({ title, author, genre, className }: BookCoverProps) {
       </svg>}
 
       <div className="tt-cover-spine" aria-hidden="true" />
+
+      {hasRealCover && (
+        <img
+          ref={imgRef}
+          src={cleanCoverUrl}
+          alt={cleanTitle}
+          className={`tt-cover-photo ${imgState === "loaded" ? "is-ready" : ""}`}
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if (img.naturalWidth < 24 || img.naturalHeight < 24) {
+              setPhotoState({ url: cleanCoverUrl, status: "error" });
+            } else {
+              setPhotoState({ url: cleanCoverUrl, status: "loaded" });
+            }
+          }}
+          onError={() => setPhotoState({ url: cleanCoverUrl, status: "error" })}
+        />
+      )}
 
       <div className="tt-cover-content">
         <div className="tt-cover-top">

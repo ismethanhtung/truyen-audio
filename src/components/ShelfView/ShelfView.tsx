@@ -142,6 +142,7 @@ function ShelfRow({ item, summary, recent, onRemove }: {
           title={title}
           author={b?.author || ""}
           genre={b?.genre}
+          coverUrl={b?.cover}
         />
       </a>
       <div className="shelf-item-text">

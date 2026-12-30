@@ -84,7 +84,7 @@ func TestPolicyAndGoneEndpoints(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &pol); err != nil {
 		t.Fatal(err)
 	}
-	if pol["zeroStorage"] != true || pol["clientTranslationOnly"] != true || pol["audioEnabled"] != false || pol["coverImagesEnabled"] != false {
+	if pol["zeroStorage"] != true || pol["clientTranslationOnly"] != true || pol["audioEnabled"] != false || pol["coverImagesEnabled"] != true {
 		t.Fatalf("unexpected policy flags: %+v", pol)
 	}
 

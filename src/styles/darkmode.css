@@ -503,6 +503,28 @@
   border-color: var(--dm-border);
   color: var(--dm-text-sub);
 }
+:root[data-site-theme="dark"] .tt-ch-range-val {
+  background: var(--dm-surface-2);
+  color: var(--dm-text-sub);
+}
+:root[data-site-theme="dark"] .tt-ch-range-val.is-active {
+  background: rgba(191, 44, 36, 0.22);
+  color: #fca5a5;
+}
+:root[data-site-theme="dark"] .tt-ch-track {
+  background: var(--dm-border);
+}
+:root[data-site-theme="dark"] .tt-ch-input::-webkit-slider-thumb {
+  background: var(--dm-surface);
+  border-color: #ef4444;
+}
+:root[data-site-theme="dark"] .tt-ch-input::-moz-range-thumb {
+  background: var(--dm-surface);
+  border-color: #ef4444;
+}
+:root[data-site-theme="dark"] .tt-ch-ticks {
+  color: var(--dm-text-muted);
+}
 :root[data-site-theme="dark"] .stv-card-title {
   color: var(--dm-title);
 }

@@ -2,15 +2,23 @@ import { useEffect } from "react";
 import { Catalog } from "../LibraryView/Catalog";
 import { Topbar } from "../Topbar/Topbar";
 import { Footer } from "../Footer/Footer";
+import { MobileSearch } from "./MobileSearch";
+import { useIsMobileViewport } from "../../lib/useIsMobile";
 import type { PageProps } from "../../App";
 import "../LandingPage/styles.css";
 import "../LibraryView/library.css";
 import "./search.css";
 
 export function SearchView({ active }: PageProps) {
+  const isMobile = useIsMobileViewport(768);
+
   useEffect(() => {
     document.title = "Tìm kiếm truyện · Thong Thả";
   }, []);
+
+  if (isMobile) {
+    return <MobileSearch />;
+  }
 
   return (
     <div className="lib-page search-page">

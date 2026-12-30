@@ -64,7 +64,11 @@ export function BookView(_props: PageProps) {
     [shelfBusy, setShelfBusy] = useState(false),
     [shelfMsg, setShelfMsg] = useState(""),
     [activeRail, setActiveRail] = useState<"info" | "sources" | "toc">("info"),
-    [viSynopsis, setViSynopsis] = useState(""),
+    [viSynopsis, setViSynopsis] = useState<{ src: string; text: string }>({
+      src: "",
+      text: "",
+    }),
+    [showRawSynopsis, setShowRawSynopsis] = useState(false),
     [synBusy, setSynBusy] = useState(false);
 
   useEffect(() => {
@@ -155,6 +159,45 @@ export function BookView(_props: PageProps) {
     else if (demo) location.replace("/test/ben-ke/");
   }, [b]);
 
+  // Auto-translate ephemeral RAM synopsis locally in browser Web Worker by default
+  const rawSynopsis = b?.ephemeralDescription || "";
+  useEffect(() => {
+    setShowRawSynopsis(false);
+  }, [rawSynopsis, numericId]);
+
+  useEffect(() => {
+    if (!rawSynopsis || showRawSynopsis) {
+      setSynBusy(false);
+      return;
+    }
+    if (viSynopsis.src === rawSynopsis && viSynopsis.text) return;
+    let cancelled = false;
+    setSynBusy(true);
+    void translateChapterLocally({
+      title: "",
+      body: rawSynopsis,
+      storyId: numericId,
+      waitFull: true,
+    })
+      .then((res) => {
+        if (!cancelled) {
+          setViSynopsis({ src: rawSynopsis, text: res.body });
+        }
+      })
+      .catch(() => {
+        // Keep raw synopsis if local worker fails
+      })
+      .finally(() => {
+        if (!cancelled) setSynBusy(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawSynopsis, numericId, showRawSynopsis, viSynopsis.src, viSynopsis.text]);
+
+  const activeViSynopsis =
+    !showRawSynopsis && viSynopsis.src === rawSynopsis ? viSynopsis.text : "";
+
   const chapters = b?.chapters || [],
     last = chapters.at(-1);
   const href = (seq: number) =>
@@ -176,8 +219,8 @@ export function BookView(_props: PageProps) {
   const displayNum = (c: Chapter) =>
     hasPrologue ? Math.max(1, c.id - 1) : c.id;
   const groups = Array.from(
-    { length: Math.ceil(matches.length / 200) },
-    (_, i) => matches.slice(i * 200, i * 200 + 200),
+    { length: Math.ceil(matches.length / 500) },
+    (_, i) => matches.slice(i * 500, i * 500 + 500),
   );
   const firstReadHref = last
     ? pos?.seq
@@ -348,7 +391,12 @@ export function BookView(_props: PageProps) {
             {/* Combined White Rounded Hero + Integrated Author Card (.book-author) */}
             <section className="qdb-book-author" aria-labelledby="book-title">
               <div className="qdb-cover" id="book-cover">
-                <BookCover title={b.title} author={b.author} genre={b.genre} />
+                <BookCover
+                  title={b.title}
+                  author={b.author}
+                  genre={b.genre}
+                  coverUrl={b.cover}
+                />
               </div>
 
               <div className="qdb-info">
@@ -551,7 +599,7 @@ export function BookView(_props: PageProps) {
             <div className="qdb-lower">
               {!b.rightsBlocked && (
               <div className="qdb-main-stack">
-                {/* Ephemeral RAM Synopsis (Zero DB storage) + Client-side Opt-in Translation */}
+                {/* Ephemeral RAM Synopsis (Zero DB storage) + Automatic Client-side Translation */}
                 <section
                   id="gioi-thieu"
                   className="qdb-card"
@@ -559,29 +607,12 @@ export function BookView(_props: PageProps) {
                 >
                   <div className="qdb-card-head">
                     <h2 id="synopsis-heading">{t("book.synopsis")}</h2>
-                    {b.ephemeralDescription && (
+                    {rawSynopsis && (
                       <button
                         type="button"
                         className="qdb-fbtn"
                         disabled={synBusy}
-                        onClick={async () => {
-                          if (viSynopsis) {
-                            setViSynopsis("");
-                            return;
-                          }
-                          setSynBusy(true);
-                          try {
-                            const res = await translateChapterLocally({
-                              title: "",
-                              body: b.ephemeralDescription || "",
-                              storyId: numericId,
-                              waitFull: true,
-                            });
-                            setViSynopsis(res.body);
-                          } finally {
-                            setSynBusy(false);
-                          }
-                        }}
+                        onClick={() => setShowRawSynopsis((prev) => !prev)}
                       >
                         <svg
                           viewBox="0 0 24 24"
@@ -604,7 +635,7 @@ export function BookView(_props: PageProps) {
                         <span>
                           {synBusy
                             ? "Đang dịch cục bộ…"
-                            : viSynopsis
+                            : !showRawSynopsis && activeViSynopsis
                               ? "Xem nguyên văn gốc"
                               : t("book.translateSynopsis")}
                         </span>
@@ -616,8 +647,8 @@ export function BookView(_props: PageProps) {
                     className="qdb-synopsis-text"
                     style={{ whiteSpace: "pre-line" }}
                   >
-                    {viSynopsis ||
-                      b.ephemeralDescription ||
+                    {activeViSynopsis ||
+                      rawSynopsis ||
                       "Trang này không lưu trữ văn án hay ảnh bìa trên máy chủ. Văn án chỉ được tải tạm qua RAM khi nguồn mở phản hồi và dịch cục bộ trên trình duyệt của bạn."}
                   </p>
                   <p style={{ marginTop: 10, fontSize: 12.5, color: "#666" }}>
@@ -832,6 +863,7 @@ export function BookView(_props: PageProps) {
                               title={rb.title}
                               author={rb.author}
                               genre={rb.genre}
+                              coverUrl={rb.cover}
                             />
                           </div>
                           <div className="qdb-rel-info">

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { BookCover } from "../BookCover/BookCover";
 import { useI18n } from "../../lib/i18n";
 import {
@@ -29,7 +29,12 @@ type Kind = "lib" | "search" | "rank";
 function CoverImg({ book: b, className }: { book: Book; className: string }) {
   return (
     <span className={className}>
-      <BookCover title={b.title} author={b.author} genre={b.genre} />
+      <BookCover
+        title={b.title}
+        author={b.author}
+        genre={b.genre}
+        coverUrl={b.cover}
+      />
     </span>
   );
 }
@@ -581,9 +586,208 @@ function SearchBox({
   );
 }
 
+const CHAPTER_STOPS = [
+  0, 10, 20, 30, 50, 80, 100, 150, 200, 300, 400, 500, 700, 1000, 1500, 2000,
+  3000, 5000,
+] as const;
+const MAX_STOP_IDX = CHAPTER_STOPS.length - 1;
+const CHAPTER_TICKS: { idx: number; label: string }[] = [
+  { idx: 0, label: "0" },
+  { idx: 6, label: "100" },
+  { idx: 11, label: "500" },
+  { idx: 13, label: "1k" },
+  { idx: MAX_STOP_IDX, label: "5k+" },
+];
+
+function closestStopIndex(val: number): number {
+  let best = 0;
+  let bestDiff = Infinity;
+  for (let i = 0; i < CHAPTER_STOPS.length; i++) {
+    const diff = Math.abs(CHAPTER_STOPS[i] - val);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      best = i;
+    }
+  }
+  return best;
+}
+
+function parseChapterBounds(params: URLSearchParams): [number, number] {
+  const minRaw = Number(params.get("minChapters") || 0);
+  const maxRaw = Number(params.get("maxChapters") || 0);
+  if (minRaw > 0 || maxRaw > 0) {
+    const lo = minRaw > 0 ? closestStopIndex(minRaw) : 0;
+    const hi = maxRaw > 0 ? closestStopIndex(maxRaw) : MAX_STOP_IDX;
+    if (lo < hi) return [lo, hi];
+    return [Math.max(0, hi - 1), Math.min(MAX_STOP_IDX, Math.max(1, hi))];
+  }
+  switch (params.get("size")) {
+    case "short":
+      return [0, 1];
+    case "mid":
+      return [1, 6];
+    case "long":
+      return [6, MAX_STOP_IDX];
+    case "500":
+      return [11, MAX_STOP_IDX];
+    case "1000":
+      return [13, MAX_STOP_IDX];
+    default:
+      return [0, MAX_STOP_IDX];
+  }
+}
+
+function formatChapterRange(minIdx: number, maxIdx: number): string {
+  if (minIdx <= 0 && maxIdx >= MAX_STOP_IDX) return "Tất cả";
+  if (minIdx <= 0) return `≤ ${format(CHAPTER_STOPS[maxIdx])} ch.`;
+  if (maxIdx >= MAX_STOP_IDX) return `Từ ${format(CHAPTER_STOPS[minIdx])} ch.`;
+  return `${format(CHAPTER_STOPS[minIdx])} – ${format(CHAPTER_STOPS[maxIdx])} ch.`;
+}
+
+function normalizeStatusParam(raw: string | null): string {
+  const v = (raw || "").trim().toLowerCase();
+  if (v === "completed" || v === "hoàn thành" || v === "done" || v === "full") {
+    return "completed";
+  }
+  if (v === "ongoing" || v === "đang ra") {
+    return "ongoing";
+  }
+  return "all";
+}
+
+function ChapterRangeSlider({
+  params,
+  label,
+  variant,
+  onCommit,
+}: {
+  params: URLSearchParams;
+  label: string;
+  variant: "sidebar" | "inline";
+  onCommit: (minCh: number, maxCh: number) => void;
+}) {
+  const [urlMin, urlMax] = parseChapterBounds(params);
+  const [draft, setDraft] = useState<[number, number]>([urlMin, urlMax]);
+  const draftRef = useRef<[number, number]>([urlMin, urlMax]);
+
+  useEffect(() => {
+    draftRef.current = [urlMin, urlMax];
+    setDraft([urlMin, urlMax]);
+  }, [urlMin, urlMax]);
+
+  const [minIdx, maxIdx] = draft;
+  const isCustom = minIdx > 0 || maxIdx < MAX_STOP_IDX;
+  const leftPct = (minIdx / MAX_STOP_IDX) * 100;
+  const rightPct = (maxIdx / MAX_STOP_IDX) * 100;
+
+  const commitLatest = () => {
+    const [lo, hi] = draftRef.current;
+    if (lo === urlMin && hi === urlMax) return;
+    const minCh = lo > 0 ? CHAPTER_STOPS[lo] : 0;
+    const maxCh = hi < MAX_STOP_IDX ? CHAPTER_STOPS[hi] : 0;
+    onCommit(minCh, maxCh);
+  };
+
+  const reset = () => {
+    draftRef.current = [0, MAX_STOP_IDX];
+    setDraft([0, MAX_STOP_IDX]);
+    onCommit(0, 0);
+  };
+
+  const k = variant === "inline" ? "search" : "lib";
+
+  return (
+    <div className={k + "-filter-row"}>
+      <span className={k + "-filter-label"}>{label}</span>
+      <div className={`tt-ch-slider is-${variant}`}>
+        <div className="tt-ch-slider-head">
+          <span className={"tt-ch-range-val" + (isCustom ? " is-active" : "")}>
+            {formatChapterRange(minIdx, maxIdx)}
+          </span>
+          {isCustom && (
+            <button
+              type="button"
+              className="tt-ch-reset"
+              onClick={reset}
+            >
+              Đặt lại
+            </button>
+          )}
+        </div>
+        <div className="tt-ch-track-wrap">
+          <div className="tt-ch-track" aria-hidden="true">
+            <div
+              className="tt-ch-fill"
+              style={{
+                left: `${leftPct}%`,
+                width: `${Math.max(0, rightPct - leftPct)}%`,
+              }}
+            />
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={MAX_STOP_IDX}
+            step={1}
+            value={minIdx}
+            aria-label="Số chương tối thiểu"
+            className="tt-ch-input is-min"
+            style={{ zIndex: minIdx >= MAX_STOP_IDX - 1 ? 4 : 3 }}
+            onChange={(e) => {
+              const nextMin = Math.min(Number(e.target.value), draftRef.current[1] - 1);
+              const next: [number, number] = [nextMin, draftRef.current[1]];
+              draftRef.current = next;
+              setDraft(next);
+            }}
+            onPointerUp={commitLatest}
+            onMouseUp={commitLatest}
+            onTouchEnd={commitLatest}
+            onKeyUp={commitLatest}
+          />
+          <input
+            type="range"
+            min={0}
+            max={MAX_STOP_IDX}
+            step={1}
+            value={maxIdx}
+            aria-label="Số chương tối đa"
+            className="tt-ch-input is-max"
+            style={{ zIndex: 3 }}
+            onChange={(e) => {
+              const nextMax = Math.max(Number(e.target.value), draftRef.current[0] + 1);
+              const next: [number, number] = [draftRef.current[0], nextMax];
+              draftRef.current = next;
+              setDraft(next);
+            }}
+            onPointerUp={commitLatest}
+            onMouseUp={commitLatest}
+            onTouchEnd={commitLatest}
+            onKeyUp={commitLatest}
+          />
+        </div>
+        <div className="tt-ch-ticks" aria-hidden="true">
+          {CHAPTER_TICKS.map((tk) => (
+            <span
+              key={tk.idx}
+              style={{ left: `${(tk.idx / MAX_STOP_IDX) * 100}%` }}
+            >
+              {tk.label}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Catalog({ search = false }: { search?: boolean }) {
   const { t, tGenre } = useI18n();
-  const [params, set] = useState(new URLSearchParams());
+  const [params, set] = useState(
+    () =>
+      new URLSearchParams(
+        typeof window !== "undefined" ? window.location.search : "",
+      ),
+  );
   const { data: featured = [] } = useBooks();
 
   useEffect(() => {
@@ -593,15 +797,39 @@ export function Catalog({ search = false }: { search?: boolean }) {
     return () => window.removeEventListener("popstate", read);
   }, []);
 
+  useEffect(() => {
+    if (search) return;
+    const isDone = normalizeStatusParam(params.get("status")) === "completed";
+    document.title = isDone
+      ? "Truyện hoàn thành · Thong Thả"
+      : "Thư viện truyện · Thong Thả";
+  }, [params, search]);
+
   const k = search ? "search" : "lib";
+  const commitParams = (p: URLSearchParams, scrollTop = false) => {
+    history.pushState(null, "", location.pathname + (p.size ? "?" + p : ""));
+    set(p);
+    window.dispatchEvent(new Event("thongtha-url-change"));
+    if (scrollTop) window.scrollTo(0, 0);
+  };
+
   const change = (key: string, value: string) => {
     const p = new URLSearchParams(params);
     p.delete("page");
     if (value && value !== "all") p.set(key, value);
     else p.delete(key);
-    history.pushState(null, "", location.pathname + (p.size ? "?" + p : ""));
-    set(p);
-    if (key === "page") window.scrollTo(0, 0);
+    commitParams(p, key === "page");
+  };
+
+  const changeChapters = (minCh: number, maxCh: number) => {
+    const p = new URLSearchParams(params);
+    p.delete("page");
+    p.delete("size");
+    if (minCh > 0) p.set("minChapters", String(minCh));
+    else p.delete("minChapters");
+    if (maxCh > 0) p.set("maxChapters", String(maxCh));
+    else p.delete("maxChapters");
+    commitParams(p, false);
   };
 
   const queryStr = useMemo(() => {
@@ -618,6 +846,10 @@ export function Catalog({ search = false }: { search?: boolean }) {
   const { page = 1, pages = 1, total = items.length, genres = [] } = data || {};
 
   function filterGroup(key: string, label: string, options: string[][]) {
+    const activeVal =
+      key === "status"
+        ? normalizeStatusParam(params.get("status"))
+        : params.get(key) || "all";
     return (
       <div className={k + "-filter-row"}>
         <span className={k + "-filter-label"}>{label}</span>
@@ -626,11 +858,7 @@ export function Catalog({ search = false }: { search?: boolean }) {
             <button
               key={v}
               type="button"
-              className={
-                k +
-                "-pill" +
-                ((params.get(key) || "all") === v ? " is-active" : "")
-              }
+              className={k + "-pill" + (activeVal === v ? " is-active" : "")}
               onClick={() => change(key, v)}
             >
               {name}
@@ -756,22 +984,15 @@ export function Catalog({ search = false }: { search?: boolean }) {
               ])}
               {filterGroup("status", t("catalog.status"), [
                 ["all", t("catalog.all")],
-                ["Hoàn thành", t("catalog.finished")],
-                ["Đang ra", t("catalog.ongoing")],
+                ["completed", t("catalog.finished")],
+                ["ongoing", t("catalog.ongoing")],
               ])}
-              {filterGroup("size", t("catalog.chapters"), [
-                ["all", t("catalog.all")],
-                ["short", "< 10"],
-                ["mid", "10–100"],
-                ["long", "100+"],
-                ["500", "500+"],
-                ["1000", "1000+"],
-              ])}
-              {filterGroup("format", t("catalog.format"), [
-                ["all", t("catalog.all")],
-                ["ready", t("catalog.readNow")],
-                ["text", t("catalog.textOnly")],
-              ])}
+              <ChapterRangeSlider
+                params={params}
+                label={t("catalog.chapters")}
+                variant="inline"
+                onCommit={changeChapters}
+              />
               {filterGroup("sort", t("catalog.sort"), [
                 ["pick", t("catalog.sortPick")],
                 ["chapters", t("catalog.sortChapters")],
@@ -817,34 +1038,23 @@ export function Catalog({ search = false }: { search?: boolean }) {
     <main className="lib-main">
       <div className="lib-container">
         <aside className="lib-sidebar" id="libFilters">
-          <div className="lib-site-tabs">
-            <button
-              type="button"
-              className={
-                (params.get("format") || "all") === "all" ? "is-active" : ""
-              }
-              onClick={() => change("format", "all")}
-            >
-              Tất cả
-            </button>
-            <button
-              type="button"
-              className={params.get("format") === "ready" ? "is-active" : ""}
-              onClick={() => change("format", "ready")}
-            >
-              Đọc ngay
-            </button>
-          </div>
+          {filterGroup("status", "Trạng thái", [
+            ["all", "Tất cả"],
+            ["completed", "Hoàn thành"],
+            ["ongoing", "Đang ra"],
+          ])}
           {filterGroup("genre", "Thể loại", [
             ["all", "Tất cả"],
-            ...genres.map((g) => [g, g]),
+            ...genres
+              .filter((g) => !/quân sự|đam mỹ|quan trường/i.test(g))
+              .map((g) => [g, tGenre(g)]),
           ])}
-          {filterGroup("size", "Số chương", [
-            ["all", "Tất cả"],
-            ["short", "Dưới 10 ch."],
-            ["mid", "10–100 ch."],
-            ["long", "Trên 100 ch."],
-          ])}
+          <ChapterRangeSlider
+            params={params}
+            label="Số chương"
+            variant="sidebar"
+            onCommit={changeChapters}
+          />
         </aside>
 
         <section className="lib-right">

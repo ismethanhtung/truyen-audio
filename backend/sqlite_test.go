@@ -169,7 +169,7 @@ func TestCoverURLStoredAndJunshiAutoBlacklisted(t *testing.T) {
 		t.Fatalf("expected junshi novel to be auto-blacklisted in rights_blacklist")
 	}
 
-	// 3. Public library hides junshi and shows only the clean wuxia novel (and does NOT leak cover URL)
+	// 3. Public library hides junshi and shows only the clean wuxia novel (returning stored external cover_url)
 	pub, err := ListUnifiedLibrary(ctx, db, url.Values{})
 	if err != nil {
 		t.Fatalf("ListUnifiedLibrary err: %v", err)
@@ -178,8 +178,8 @@ func TestCoverURLStoredAndJunshiAutoBlacklisted(t *testing.T) {
 		t.Fatalf("expected public library total=1 (junshi hidden), got %v", pub["total"])
 	}
 	items := pub["items"].([]map[string]any)
-	if len(items) != 1 || items[0]["cover"] != "" {
-		t.Fatalf("expected 1 public item with empty cover, got %+v", items)
+	if len(items) != 1 || items[0]["cover"] != "https://www.piaotia.com/files/article/image/13/13527/13527s.jpg" {
+		t.Fatalf("expected 1 public item with external cover_url, got %+v", items)
 	}
 
 	// 4. Danmei must NOT be stored at all
@@ -265,5 +265,77 @@ func TestSmartDeltaSyncEarlyStopAndRejectedMemory(t *testing.T) {
 	}
 	if b1Ch != 55 || b1St != "Hoàn thành" {
 		t.Fatalf("expected b1 upgraded to 55 chapters & Hoàn thành, got ch=%d status=%q", b1Ch, b1St)
+	}
+}
+
+func TestListUnifiedLibrary_StatusAndChapterRange(t *testing.T) {
+	prev := isSQLite()
+	defer usingSQLite.Store(prev)
+
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "library_filter.db")
+
+	db, err := openSQLiteDB(dbPath)
+	if err != nil {
+		t.Fatalf("openSQLiteDB failed: %v", err)
+	}
+	defer db.Close()
+
+	ctx := context.Background()
+	seed := []catalogEntry{
+		{
+			SourceID: "p_a", Provider: "ptwxz", Section: "xuanhuan",
+			OriginalTitle: "短篇完结一", OriginalAuthor: "作者甲", Status: "Hoàn thành",
+			SourceURL: "https://example.com/a", ChapterCount: 80,
+		},
+		{
+			SourceID: "p_b", Provider: "ptwxz", Section: "xuanhuan",
+			OriginalTitle: "长篇完结二", OriginalAuthor: "作者乙", Status: "Hoàn thành",
+			SourceURL: "https://example.com/b", ChapterCount: 650,
+		},
+		{
+			SourceID: "p_c", Provider: "ptwxz", Section: "dushi",
+			OriginalTitle: "连载中三", OriginalAuthor: "作者丙", Status: "Đang ra",
+			SourceURL: "https://example.com/c", ChapterCount: 300,
+		},
+	}
+	if _, _, err := fastBatchUpsertEntries(ctx, db, seed); err != nil {
+		t.Fatalf("seed upsert failed: %v", err)
+	}
+
+	// 1. status=completed returns only the 2 completed novels
+	resCompleted, err := ListUnifiedLibrary(ctx, db, url.Values{"status": {"completed"}})
+	if err != nil {
+		t.Fatalf("ListUnifiedLibrary(completed): %v", err)
+	}
+	if resCompleted["total"] != 2 {
+		t.Fatalf("expected 2 completed novels, got %v", resCompleted["total"])
+	}
+
+	// 2. status=ongoing returns only the 1 ongoing novel
+	resOngoing, err := ListUnifiedLibrary(ctx, db, url.Values{"status": {"ongoing"}})
+	if err != nil {
+		t.Fatalf("ListUnifiedLibrary(ongoing): %v", err)
+	}
+	if resOngoing["total"] != 1 {
+		t.Fatalf("expected 1 ongoing novel, got %v", resOngoing["total"])
+	}
+
+	// 3. minChapters=100&maxChapters=500 returns only the 300-chapter novel
+	resRange, err := ListUnifiedLibrary(ctx, db, url.Values{"minChapters": {"100"}, "maxChapters": {"500"}})
+	if err != nil {
+		t.Fatalf("ListUnifiedLibrary(range): %v", err)
+	}
+	if resRange["total"] != 1 {
+		t.Fatalf("expected 1 novel in 100..500 chapters, got %v", resRange["total"])
+	}
+
+	// 4. status=completed&minChapters=500 returns only the 650-chapter completed novel
+	resCombo, err := ListUnifiedLibrary(ctx, db, url.Values{"status": {"Hoàn thành"}, "minChapters": {"500"}})
+	if err != nil {
+		t.Fatalf("ListUnifiedLibrary(combo): %v", err)
+	}
+	if resCombo["total"] != 1 {
+		t.Fatalf("expected 1 completed novel with >=500 chapters, got %v", resCombo["total"])
 	}
 }

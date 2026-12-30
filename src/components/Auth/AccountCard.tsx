@@ -209,11 +209,14 @@ export function AccountCard({
           {busy ? t("auth.busy") : label}
         </button>
       </form>
-      <GoogleButton
-        id={showForm ? session?.clientId : undefined}
-        registration={registration}
-        signIn={(credential) => void signIn("google", { credential })}
-      />
+      {showForm && (
+        <GoogleButton
+          id={session?.clientId}
+          sessionLoaded={session !== undefined}
+          registration={registration}
+          signIn={(credential) => void signIn("google", { credential })}
+        />
+      )}
       <p
         id="status"
         className="account-status"

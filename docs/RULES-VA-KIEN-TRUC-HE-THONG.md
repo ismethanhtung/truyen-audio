@@ -10,9 +10,9 @@
 
 Hệ thống **Thong Thả** được thiết kế để đạt điểm cân bằng tối ưu nhất giữa **trải nghiệm web đọc nhanh, danh mục phong phú** và **giảm thiểu tối đa rủi ro pháp lý tại Việt Nam** (Luật SHTT sửa đổi `131/2025/QH15`, NĐ `17/2023/NĐ-CP`, NĐ `341/2025/NĐ-CP`, BLHS Điều `225`/`326`/`344`, Luật Xuất bản, Luật An ninh mạng, NĐ `147/2024/NĐ-CP`, Luật BVDLCN `91/2025/QH15`):
 
-1. **Zero-Storage Nội dung:** Không bao giờ lưu trữ nội dung chương, bản dịch chương, tệp ảnh bìa nhị phân, văn án sao chép hay tệp âm thanh (Audio) trên MySQL/SQLite, Cloudflare R2, Redis hay CDN. *(Chỉ lưu chuỗi `cover_url` ngoài dưới dạng metadata tham chiếu trong DB, không tải/lưu tệp ảnh và chưa sử dụng hiển thị trên giao diện công khai.)*
+1. **Zero-Storage Nội dung:** Không bao giờ lưu trữ nội dung chương, bản dịch chương, tệp ảnh bìa nhị phân, văn án sao chép hay tệp âm thanh (Audio) trên MySQL/SQLite, Cloudflare R2, Redis hay CDN. *(Chỉ lưu chuỗi `cover_url` ngoài dưới dạng metadata tham chiếu trong DB, không tải/lưu tệp ảnh trên máy chủ và `/api/books/*/cover` trả `410 Gone`; giao diện có thể hiển thị tạm trực tiếp từ `cover_url` kèm khung bìa chữ dự phòng khi thiếu/lỗi tải.)*
 2. **Fetch-on-Click Tuyệt đối:** **Chỉ khi người dùng chủ động nhấn vào 1 chương cụ thể**, máy chủ mới tải đơn lẻ đúng chương đó vào RAM, quét an toàn và trả về nguyên văn tiếng Trung rồi giải phóng RAM ngay.
-3. **Client-Side Opt-In Translation:** Máy chủ không dịch nội dung chương. Trình duyệt mặc định hiện nguyên văn tiếng Trung; chỉ khi người dùng chủ động nhấn nút Dịch, Web Worker trên máy người dùng mới dịch cục bộ.
+3. **Client-Side Local Translation:** Máy chủ không dịch nội dung chương và luôn trả nguyên văn tiếng Trung (`engine: "raw"`). Web Worker (`src/lib/vietphrase.worker.ts`) chạy 100% trên trình duyệt người dùng tự động dịch cục bộ văn án tạm và chương đang mở (kèm nút chuyển về nguyên văn gốc bất cứ lúc nào), không lưu bản dịch trên máy chủ hay `localStorage`.
 4. **Lọc Cứng Chủ quyền & 18+ ở cả 2 đầu:** Chặn ngay từ khâu lập chỉ mục dữ kiện và chặn tiếp trên RAM khi truyền chương (`HTTP 451`).
 5. **Trung thực Tuyệt đối:** Mọi thông tin công bố trên trang `/ban-quyen` phải khớp **100%** với mã nguồn đang chạy.
 
@@ -35,9 +35,9 @@ Hệ thống **Thong Thả** được thiết kế để đạt điểm cân b�
 
 ### Luồng B — Khi Người Dùng Vào Trang Chủ, Thư Viện, Tìm Kiếm, Bảng Xếp Hạng
 
-1. **Giao diện thuần chữ (Text-Only Catalog):**
-   - Chỉ hiển thị dữ kiện (Tên truyện, Tác giả, Thể loại, Trạng thái, Số chương) cùng khung bìa chữ Typography tự sinh bằng CSS.
-   - **0 thẻ `<img>` ảnh bìa truyện**, **0 đoạn văn án sao chép**, **0 mục/bộ lọc Truyện Audio**.
+1. **Hiển thị danh mục & Bìa dự phòng (Zero-Storage):**
+   - Hiển thị dữ kiện (Tên truyện, Tác giả, Thể loại, Trạng thái, Số chương) cùng ảnh bìa từ chuỗi `cover_url` ngoài (tải trực tiếp trên trình duyệt với `referrerPolicy="no-referrer"`, tự động chuyển sang khung bìa chữ Typography nếu thiếu/lỗi tải — máy chủ **không** lưu trữ tệp ảnh bìa).
+   - **0 đoạn văn án sao chép lưu DB**, **0 mục/bộ lọc Truyện Audio**.
 2. **Không vận hành tính năng Mạng xã hội (tuân thủ Nghị định `147/2024/NĐ-CP`):**
    - Không mở bình luận, không mở đánh giá/review công khai, không mở diễn đàn.
    - Không cho người dùng vãng lai tự nhúng link đẩy truyện lên danh mục công khai (`POST /api/embed` trả `403 Forbidden`).
@@ -53,7 +53,7 @@ Hệ thống **Thong Thả** được thiết kế để đạt điểm cân b�
    - Nếu tác phẩm thuộc diện hạn chế bản quyền (`rightsBlocked == true`): **ẩn hoàn toàn nút đọc**, hiển thị rõ tên đơn vị nắm bản quyền và liên kết tới kênh phát hành chính thức (nếu có).
 2. **Chỉ tải lười Mục lục (Lazy TOC Index) & Văn án tạm thời qua RAM — TUYỆT ĐỐI KHÔNG lưu văn án vào DB và KHÔNG tải nội dung chương:**
    - Chỉ khi người dùng vào `/truyen/{id}` và nguồn đang chọn chưa có mục lục (hoặc đã quá TTL), hệ thống mới tải danh sách mục lục và lưu đúng 3 cột dữ kiện vào `source_chapters` (`seq`, `external_chapter_id`, `original_title`) để ánh xạ đường dẫn chương.
-   - **Văn án (`ephemeralDescription`):** Không lưu vào MySQL. Khi người dùng mở `/truyen/{id}` (và `ALLOW_SERVER_STREAM=true`), máy chủ có thể tải tạm nguyên văn giới thiệu tiếng Trung vào RAM → chạy `checkContentSafety()` trên RAM → trả về kèm `Cache-Control: private, no-store` để trình duyệt tự dịch cục bộ khi người dùng bấm nút. **Vẫn bỏ hoàn toàn ảnh bìa.**
+   - **Văn án (`ephemeralDescription`):** Không lưu vào MySQL. Khi người dùng mở `/truyen/{id}` (và `ALLOW_SERVER_STREAM=true`), máy chủ có thể tải tạm nguyên văn giới thiệu tiếng Trung vào RAM → chạy `checkContentSafety()` trên RAM → trả về kèm `Cache-Control: private, no-store` để trình duyệt tự động dịch cục bộ trên thiết bị (có nút chuyển về nguyên văn gốc).
    - **Cấm tuyệt đối:** Không được tự động tải trước chương 1 hay bất kỳ nội dung chương nào khi người dùng mới ở trang chi tiết truyện.
 3. **Các nút thao tác chuẩn bắt buộc có:**
    - `[Mở trình đọc (Nguyên văn & Dịch cục bộ)]` (khi không bị chặn bản quyền).
@@ -81,10 +81,10 @@ Mọi request tới `GET /api/books/{id}/{seq}` bắt buộc đi qua chuỗi 6 c
 
 ---
 
-### Luồng E — Khi Người Dùng Chủ Động Bấm Nút Dịch Trên Trình Duyệt (Client-Side Opt-In)
+### Luồng E — Dịch Cục Bộ Trên Trình Duyệt (Client-Side Web Worker)
 
-1. **Mặc định hiển thị nguyên văn:** Khi chương tải xong, trình duyệt hiển thị văn bản gốc tiếng Trung ở trạng thái `Nguyên văn (Chưa dịch)`.
-2. **Chỉ dịch khi người dùng bấm nút:** Khi người dùng chủ động nhấn **`[Dịch trên thiết bị (VietPhrase)]`**, Web Worker (`src/lib/vietphrase.worker.ts`) chạy trên CPU máy người dùng:
+1. **Máy chủ chỉ trả nguyên văn:** API chương và văn án tạm luôn trả nguyên văn tiếng Trung (`engine: "raw"`).
+2. **Tự động dịch cục bộ trên thiết bị (kèm nút xem nguyên văn):** Khi văn án tạm (`/truyen/{id}`) hoặc chương đang mở (`/truyen/{id}/chuong/{seq}`) tải xong, Web Worker (`src/lib/vietphrase.worker.ts`) chạy trên CPU máy người dùng sẽ tự động chuyển ngữ ngay sang tiếng Việt (người dùng luôn có nút **`[Xem nguyên văn]`** để chuyển lại văn bản gốc bất cứ lúc nào):
    - Nạp bộ từ điển `dict/HanViet.txt`, `dict/Blacklist.txt`, `dict/bundle.tsv` (tải 1 lần duy nhất từ `/api/dict/*` dạng nén gzip sẵn và lưu cache bộ từ điển trong `IndexedDB` của trình duyệt) + Name riêng của truyện (`/api/dict/overrides`).
    - Chuyển ngữ toàn bộ chương sang tiếng Việt ngay trên RAM của tab trình duyệt.
 3. **Không lưu trữ bản dịch & Không gửi về Server:**

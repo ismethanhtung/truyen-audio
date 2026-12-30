@@ -105,6 +105,32 @@ export function Topbar({
 
   const libraryTotal = stats.data?.total ?? cachedTotal;
 
+  const [isCompletedView, setIsCompletedView] = useState(() => {
+    if (typeof window === "undefined") return false;
+    const st = (new URLSearchParams(window.location.search).get("status") || "").toLowerCase();
+    return (
+      window.location.pathname === "/thu-vien" &&
+      (st === "completed" || st === "hoàn thành" || st === "done" || st === "full")
+    );
+  });
+
+  useEffect(() => {
+    const syncUrl = () => {
+      const st = (new URLSearchParams(window.location.search).get("status") || "").toLowerCase();
+      setIsCompletedView(
+        window.location.pathname === "/thu-vien" &&
+          (st === "completed" || st === "hoàn thành" || st === "done" || st === "full"),
+      );
+    };
+    syncUrl();
+    window.addEventListener("popstate", syncUrl);
+    window.addEventListener("thongtha-url-change", syncUrl);
+    return () => {
+      window.removeEventListener("popstate", syncUrl);
+      window.removeEventListener("thongtha-url-change", syncUrl);
+    };
+  }, []);
+
   const [searchText, setSearchText] = useState(() => {
     if (typeof window === "undefined") return "";
     return new URLSearchParams(window.location.search).get("q") || "";
@@ -239,7 +265,9 @@ export function Topbar({
               <div className="qd-nav-list">
                 <a
                   href="/thu-vien"
-                  aria-current={current === "library" ? "page" : undefined}
+                  aria-current={
+                    current === "library" && !isCompletedView ? "page" : undefined
+                  }
                 >
                   {t("nav.allBooks")}
                 </a>
@@ -249,12 +277,41 @@ export function Topbar({
                 >
                   {t("nav.rank")}
                 </a>
-                <a href="/thu-vien?sort=chapters">{t("nav.completed")}</a>
+                <a
+                  href="/thu-vien?status=completed"
+                  aria-current={
+                    current === "library" && isCompletedView ? "page" : undefined
+                  }
+                >
+                  {t("nav.completed")}
+                </a>
                 <a
                   href="/donate"
+                  className="qd-nav-pill is-donate"
                   aria-current={current === "donate" ? "page" : undefined}
                 >
-                  {t("nav.donate")}
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="15"
+                    height="15"
+                    fill="none"
+                    strokeWidth="2.15"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <linearGradient id="ttHeartGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#9333ea" />
+                        <stop offset="100%" stopColor="#3b82f6" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"
+                      stroke="url(#ttHeartGrad)"
+                    />
+                  </svg>
+                  <span>{t("nav.donate")}</span>
                 </a>
                 <a
                   href="/gop-y"
@@ -270,9 +327,31 @@ export function Topbar({
                 </a>
                 <a
                   href="/tim-kiem"
+                  className="qd-nav-pill is-quicksearch"
                   aria-current={current === "search" ? "page" : undefined}
                 >
-                  {t("nav.search")}
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="15"
+                    height="15"
+                    fill="none"
+                    strokeWidth="2.15"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <linearGradient id="ttBoltGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#0284c7" />
+                        <stop offset="100%" stopColor="#7c3aed" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M13 2L4.5 13.5h6L9.5 22 19.5 10h-6L13 2z"
+                      stroke="url(#ttBoltGrad)"
+                    />
+                  </svg>
+                  <span>{t("nav.quickSearch")}</span>
                 </a>
                 <a
                   href="/tu-truyen"

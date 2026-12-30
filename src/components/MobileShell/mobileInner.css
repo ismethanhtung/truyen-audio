@@ -1,0 +1,1081 @@
+/* ==========================================================================
+   Qidian-Inspired Mobile Inner Pages for Thong Thả (.qmi-* strictly isolated)
+   Zero impact on desktop (> 768px) layouts.
+   ========================================================================== */
+
+.qmi-page {
+  --qmi-bg: #f5f6f8;
+  --qmi-card: #ffffff;
+  --qmi-soft: #f4f5f7;
+  --qmi-text: #191919;
+  --qmi-sub: #6f747d;
+  --qmi-muted: #9da2ab;
+  --qmi-red: #e5353e;
+  --qmi-red-soft: #fdecef;
+  --qmi-border: rgba(0, 0, 0, 0.06);
+  --qmi-font: "Be Vietnam Pro", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-height: 100vh;
+  background: var(--qmi-bg);
+  color: var(--qmi-text);
+  font: 14px/1.45 var(--qmi-font);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+  padding-bottom: 28px;
+}
+
+.qmi-page *,
+.qmi-page *::before,
+.qmi-page *::after {
+  box-sizing: border-box;
+}
+
+.qmi-page a {
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: rgba(0, 0, 0, 0.04);
+}
+
+.qmi-page h1,
+.qmi-page h2,
+.qmi-page h3,
+.qmi-page p,
+.qmi-page ol,
+.qmi-page ul {
+  margin: 0;
+  padding: 0;
+}
+
+.qmi-page ol,
+.qmi-page ul {
+  list-style: none;
+}
+
+/* Sticky Mobile Inner Header */
+.qmi-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  height: 48px;
+  padding: 0 10px 0 8px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--qmi-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qmi-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 4px 6px 4px 2px;
+  color: var(--qmi-text);
+}
+
+.qmi-title {
+  font-size: 16.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--qmi-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qmi-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.qmi-icon-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--qmi-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.qmi-icon-btn:active {
+  background: rgba(0, 0, 0, 0.06);
+}
+
+.qmi-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--qmi-red);
+  border: 1.5px solid #fff;
+}
+
+/* Header Drop-down Drawer */
+.qmi-drawer {
+  position: absolute;
+  top: 48px;
+  left: 0;
+  right: 0;
+  z-index: 45;
+  background: var(--qmi-card);
+  border-bottom: 1px solid var(--qmi-border);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.12);
+  padding: 14px 12px 14px;
+}
+
+.qmi-drawer-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.qmi-drawer-grid a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border-radius: 8px;
+  background: var(--qmi-soft);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--qmi-text);
+  text-align: center;
+  padding: 0 4px;
+}
+
+.qmi-drawer-grid a:active {
+  background: var(--qmi-red-soft);
+  color: var(--qmi-red);
+}
+
+.qmi-drawer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--qmi-border);
+}
+
+.qmi-drawer-account {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--qmi-red);
+}
+
+.qmi-drawer-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qmi-lang-row {
+  display: inline-flex;
+  background: var(--qmi-soft);
+  border-radius: 999px;
+  padding: 2px;
+}
+
+.qmi-lang-row button {
+  border: 0;
+  background: transparent;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font: 600 11px var(--qmi-font);
+  color: var(--qmi-sub);
+  cursor: pointer;
+}
+
+.qmi-lang-row button.is-active {
+  background: var(--qmi-card);
+  color: var(--qmi-red);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.qmi-theme-btn {
+  border: 0;
+  border-radius: 999px;
+  background: var(--qmi-soft);
+  color: var(--qmi-text);
+  padding: 4px 10px;
+  font: 600 11.5px var(--qmi-font);
+  cursor: pointer;
+}
+
+/* Shared Card Container */
+.qmi-card {
+  width: calc(100% - 24px);
+  max-width: calc(100% - 24px);
+  margin: 12px auto 0;
+  background: var(--qmi-card);
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+.qmi-card-pad {
+  padding: 14px 12px;
+}
+
+/* Sticky Sub-Tab Strip (like Ảnh 1 top tabs) */
+.qmi-sticky-tabs {
+  position: sticky;
+  top: 48px;
+  z-index: 30;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--qmi-border);
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.qmi-sticky-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.qmi-tab-pill {
+  flex: none;
+  border: 0;
+  border-radius: 8px;
+  background: var(--qmi-soft);
+  color: var(--qmi-sub);
+  padding: 6px 13px;
+  font: 600 13px/1.2 var(--qmi-font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.qmi-tab-pill.is-active {
+  background: var(--qmi-red-soft);
+  color: var(--qmi-red);
+}
+
+/* Horizontal Scrollable Genre Strip */
+.qmi-chip-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 12px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.qmi-chip-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.qmi-chip {
+  flex: none;
+  border: 0;
+  border-radius: 6px;
+  background: var(--qmi-card);
+  color: var(--qmi-sub);
+  padding: 5px 11px;
+  font: 500 12.5px/1.25 var(--qmi-font);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.qmi-chip.is-active {
+  background: var(--qmi-red-soft);
+  color: var(--qmi-red);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   1. MOBILE LEADERBOARD (Ảnh 1: Champagne-gold card header + ranked rows)
+   ========================================================================== */
+.qmi-rank-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 46px;
+  padding: 0 14px;
+  background: linear-gradient(
+    180deg,
+    #fff4d2 0%,
+    #fff9e8 60%,
+    #ffffff 100%
+  );
+  color: #6b4c14;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.qmi-rank-banner.is-rose {
+  background: linear-gradient(180deg, #ffe9ec 0%, #fff6f7 62%, #ffffff 100%);
+  color: #8f2230;
+}
+
+.qmi-rank-banner.is-sky {
+  background: linear-gradient(180deg, #e7f2ff 0%, #f4f9ff 62%, #ffffff 100%);
+  color: #1f4c7d;
+}
+
+.qmi-laurel {
+  opacity: 0.65;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.qmi-rank-list {
+  padding: 4px 12px 6px;
+  display: flex;
+  flex-direction: column;
+}
+
+.qmi-rank-row {
+  display: grid;
+  grid-template-columns: 50px 22px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  padding: 9px 0;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.04);
+}
+
+.qmi-rank-row:last-child {
+  border-bottom: 0;
+}
+
+.qmi-rank-cover {
+  width: 50px;
+  height: 67px;
+  border-radius: 5px;
+  overflow: hidden;
+  display: block;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+  flex-shrink: 0;
+}
+
+.qmi-rank-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--qmi-muted);
+  background: transparent;
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+.qmi-rank-num.is-top-1 {
+  background: #f04155;
+  color: #ffffff;
+}
+
+.qmi-rank-num.is-top-2 {
+  background: #f56e57;
+  color: #ffffff;
+}
+
+.qmi-rank-num.is-top-3 {
+  background: #f59d3d;
+  color: #ffffff;
+}
+
+.qmi-rank-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.qmi-rank-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--qmi-text);
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qmi-rank-sub {
+  font-size: 12px;
+  color: var(--qmi-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qmi-rank-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--qmi-sub);
+}
+
+.qmi-rank-badge {
+  background: var(--qmi-soft);
+  color: var(--qmi-sub);
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.qmi-card-more-wrap {
+  padding: 6px 12px 14px;
+}
+
+.qmi-card-more {
+  width: 100%;
+  height: 38px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--qmi-soft);
+  color: var(--qmi-text);
+  font: 600 13px var(--qmi-font);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.qmi-card-more:active {
+  background: var(--qmi-red-soft);
+  color: var(--qmi-red);
+}
+
+/* ==========================================================================
+   2. MOBILE LIBRARY & COMPLETED (Ảnh 2 + Ảnh 4)
+   ========================================================================== */
+.qmi-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.qmi-sec-head h2 {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--qmi-text);
+}
+
+.qmi-sec-head span {
+  font-size: 12px;
+  color: var(--qmi-muted);
+}
+
+/* Pastel Genre Showcase Tiles (inspired by Ảnh 2 "热门标签") */
+.qmi-genre-tiles {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+.qmi-genre-tiles::-webkit-scrollbar {
+  display: none;
+}
+
+.qmi-genre-tile {
+  flex: none;
+  width: 92px;
+  border: 1.5px solid transparent;
+  border-radius: 10px;
+  padding: 9px 8px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 3px;
+  cursor: pointer;
+}
+
+.qmi-genre-tile.t0 { background: #eef1ef; }
+.qmi-genre-tile.t1 { background: #e8f2ec; }
+.qmi-genre-tile.t2 { background: #f5efe6; }
+.qmi-genre-tile.t3 { background: #f6ecf1; }
+.qmi-genre-tile.t4 { background: #edf0f7; }
+.qmi-genre-tile.t5 { background: #f1eef7; }
+.qmi-genre-tile.t6 { background: #e9f3f5; }
+
+.qmi-genre-tile.is-active {
+  border-color: var(--qmi-red);
+  box-shadow: 0 2px 8px rgba(229, 53, 62, 0.14);
+}
+
+.qmi-genre-tile strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--qmi-text);
+  line-height: 1.25;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qmi-genre-tile small {
+  font-size: 11px;
+  color: var(--qmi-sub);
+}
+
+/* Filter Groups Inside Card */
+.qmi-filter-group {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--qmi-border);
+}
+
+.qmi-filter-group:first-child {
+  padding-top: 2px;
+}
+
+.qmi-filter-group:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.qmi-filter-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--qmi-sub);
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.qmi-pill-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.qmi-pill {
+  border: 0;
+  border-radius: 6px;
+  background: var(--qmi-soft);
+  color: var(--qmi-text);
+  padding: 5px 11px;
+  font: 500 12.5px/1.25 var(--qmi-font);
+  cursor: pointer;
+}
+
+.qmi-pill.is-active {
+  background: var(--qmi-red-soft);
+  color: var(--qmi-red);
+  font-weight: 700;
+}
+
+.qmi-sort-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--qmi-border);
+}
+
+.qmi-sort-tabs {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.qmi-sort-btn {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  font: 600 13px var(--qmi-font);
+  color: var(--qmi-sub);
+  cursor: pointer;
+}
+
+.qmi-sort-btn.is-active {
+  color: var(--qmi-red);
+}
+
+.qmi-count {
+  font-size: 12px;
+  color: var(--qmi-muted);
+  white-space: nowrap;
+}
+
+.qmi-count strong {
+  color: var(--qmi-text);
+  font-weight: 700;
+}
+
+/* Detailed Horizontal Book Rows (Ảnh 4 style) */
+.qmi-book-list {
+  padding: 2px 12px 6px;
+  display: flex;
+  flex-direction: column;
+}
+
+.qmi-book-row {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.045);
+}
+
+.qmi-book-row:last-child {
+  border-bottom: 0;
+}
+
+.qmi-book-cover {
+  width: 66px;
+  height: 88px;
+  border-radius: 6px;
+  overflow: hidden;
+  display: block;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.09);
+  flex-shrink: 0;
+}
+
+.qmi-book-info {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.qmi-book-title {
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: var(--qmi-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.qmi-book-desc {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--qmi-sub);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qmi-book-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
+}
+
+.qmi-book-author {
+  font-size: 12px;
+  color: var(--qmi-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.qmi-book-tags {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.qmi-tag {
+  font-size: 10.5px;
+  line-height: 1.2;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--qmi-soft);
+  color: var(--qmi-sub);
+  white-space: nowrap;
+}
+
+.qmi-tag.is-done {
+  background: #edf7f2;
+  color: #1f7a52;
+}
+
+.qmi-tag.is-src {
+  background: var(--qmi-red-soft);
+  color: var(--qmi-red);
+  font-weight: 600;
+}
+
+/* ==========================================================================
+   3. MOBILE SEARCH / TÌM NHANH (Ảnh 5 top pills + 3-BOOKS-PER-ROW grid!)
+   ========================================================================== */
+.qmi-search-bar-wrap {
+  background: var(--qmi-card);
+  padding: 8px 12px 10px;
+  border-bottom: 1px solid var(--qmi-border);
+}
+
+.qmi-search-form {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.qmi-search-input-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.qmi-search-ico {
+  position: absolute;
+  left: 11px;
+  color: var(--qmi-muted);
+  pointer-events: none;
+  display: flex;
+}
+
+.qmi-search-input {
+  width: 100%;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--qmi-soft);
+  padding: 0 32px 0 33px;
+  font: 13.5px var(--qmi-font);
+  color: var(--qmi-text);
+  outline: none;
+}
+
+.qmi-search-input::placeholder {
+  color: var(--qmi-muted);
+}
+
+.qmi-search-clear {
+  position: absolute;
+  right: 6px;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--qmi-muted);
+  font-size: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.qmi-search-submit {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--qmi-red);
+  color: #ffffff;
+  font: 600 13px var(--qmi-font);
+  cursor: pointer;
+}
+
+.qmi-recent-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  font-size: 11.5px;
+  color: var(--qmi-muted);
+}
+.qmi-recent-row::-webkit-scrollbar {
+  display: none;
+}
+
+.qmi-recent-chip {
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  background: var(--qmi-soft);
+  color: var(--qmi-sub);
+  padding: 3px 9px;
+  font: 11.5px var(--qmi-font);
+  cursor: pointer;
+}
+
+/* Ảnh 5-style floating pill matrix on canvas */
+.qmi-canvas-pills {
+  width: calc(100% - 24px);
+  margin: 10px auto 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.qmi-canvas-pill {
+  border: 0;
+  border-radius: 6px;
+  background: var(--qmi-card);
+  color: var(--qmi-sub);
+  padding: 6px 11px;
+  font: 500 12.5px/1.2 var(--qmi-font);
+  cursor: pointer;
+}
+
+.qmi-canvas-pill.is-active {
+  background: var(--qmi-red-soft);
+  color: var(--qmi-red);
+  font-weight: 700;
+}
+
+/* Meta + Filter Toggle Row (Ảnh 5 date/meta bar style) */
+.qmi-meta-bar {
+  width: calc(100% - 24px);
+  margin: 12px auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--qmi-muted);
+}
+
+.qmi-filter-toggle {
+  border: 0;
+  border-radius: 999px;
+  background: var(--qmi-card);
+  color: var(--qmi-text);
+  padding: 5px 11px;
+  font: 600 12px var(--qmi-font);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.qmi-filter-toggle.has-active {
+  background: var(--qmi-red-soft);
+  color: var(--qmi-red);
+}
+
+/* 3-Column Book Grid inside Rounded White Card (User's explicit 3/row requirement!) */
+.qmi-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 10px;
+  padding: 12px;
+}
+
+.qmi-grid-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.qmi-grid-cover-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: 7px;
+  overflow: hidden;
+  background: #f0ece4;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.09);
+}
+
+.qmi-grid-cover-wrap .tt-cover-genre,
+.qmi-grid-cover-wrap .tt-cover-rule {
+  display: none;
+}
+
+.qmi-grid-ch {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  z-index: 6;
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: rgba(17, 17, 17, 0.68);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.15;
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+
+.qmi-grid-title {
+  margin-top: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.32;
+  color: var(--qmi-text);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: break-word;
+}
+
+.qmi-grid-author {
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--qmi-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qmi-grid-tags {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.qmi-grid-tags .qmi-tag {
+  font-size: 10px;
+  padding: 1.5px 5px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Pagination */
+.qmi-pager {
+  width: calc(100% - 24px);
+  margin: 14px auto 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.qmi-page-btn {
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--qmi-card);
+  color: var(--qmi-text);
+  font: 600 12.5px var(--qmi-font);
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+.qmi-page-btn.is-active {
+  background: var(--qmi-red);
+  color: #ffffff;
+}
+
+.qmi-page-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* Loading & Empty States */
+.qmi-empty {
+  padding: 36px 16px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--qmi-muted);
+}
+
+.qmi-sk-row {
+  display: grid;
+  grid-template-columns: 66px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+}
+
+.qmi-sk {
+  border-radius: 6px;
+  background: linear-gradient(90deg, #eff0f3 25%, #e5e7ec 50%, #eff0f3 75%);
+  background-size: 200% 100%;
+  animation: qmiPulse 1.3s ease-in-out infinite;
+}
+
+@keyframes qmiPulse {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Dark Mode Overrides */
+:root[data-site-theme="dark"] .qmi-page {
+  --qmi-bg: #121316;
+  --qmi-card: #1b1d22;
+  --qmi-soft: #24272e;
+  --qmi-text: #eceef2;
+  --qmi-sub: #a6adb8;
+  --qmi-muted: #767d8a;
+  --qmi-red: #f0515a;
+  --qmi-red-soft: rgba(240, 81, 90, 0.16);
+  --qmi-border: rgba(255, 255, 255, 0.08);
+}
+
+:root[data-site-theme="dark"] .qmi-header,
+:root[data-site-theme="dark"] .qmi-sticky-tabs {
+  background: rgba(27, 29, 34, 0.96);
+}
+
+:root[data-site-theme="dark"] .qmi-rank-banner {
+  background: linear-gradient(180deg, rgba(245, 190, 70, 0.18) 0%, #1b1d22 100%);
+  color: #f6d386;
+}
+
+:root[data-site-theme="dark"] .qmi-rank-banner.is-rose {
+  background: linear-gradient(180deg, rgba(240, 81, 90, 0.2) 0%, #1b1d22 100%);
+  color: #fda4af;
+}
+
+:root[data-site-theme="dark"] .qmi-rank-banner.is-sky {
+  background: linear-gradient(180deg, rgba(96, 165, 250, 0.2) 0%, #1b1d22 100%);
+  color: #93c5fd;
+}
+
+:root[data-site-theme="dark"] .qmi-genre-tile.t0,
+:root[data-site-theme="dark"] .qmi-genre-tile.t1,
+:root[data-site-theme="dark"] .qmi-genre-tile.t2,
+:root[data-site-theme="dark"] .qmi-genre-tile.t3,
+:root[data-site-theme="dark"] .qmi-genre-tile.t4,
+:root[data-site-theme="dark"] .qmi-genre-tile.t5,
+:root[data-site-theme="dark"] .qmi-genre-tile.t6 {
+  background: #24272e;
+}
+
+:root[data-site-theme="dark"] .qmi-tag.is-done {
+  background: rgba(31, 122, 82, 0.22);
+  color: #6ee7b7;
+}

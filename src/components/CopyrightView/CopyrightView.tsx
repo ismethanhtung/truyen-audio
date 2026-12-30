@@ -18,8 +18,8 @@ const DEFAULT_POLICY: SystemPolicy = {
   r2ChapterCache: false,
   clientTranslationOnly: true,
   audioEnabled: false,
-  textOnlyCatalog: true,
-  coverImagesEnabled: false,
+  textOnlyCatalog: false,
+  coverImagesEnabled: true,
   copiedSynopsisEnabled: false,
   publicEmbedEnabled: false,
   socialFeaturesEnabled: false,
@@ -100,7 +100,7 @@ const ROLE_MATRIX = [
   {
     component: "Trình duyệt thực hiện dịch",
     value:
-      "Có (chỉ chạy trên CPU thiết bị khi người dùng chủ động nhấn nút Dịch)",
+      "Có (100% chạy cục bộ trên CPU thiết bị bằng Web Worker, mặc định tự dịch khi mở và có nút chuyển lại nguyên văn)",
     kind: "yes",
   },
 ];
@@ -124,8 +124,8 @@ const SEVEN_LAYERS = [
   {
     code: "Lớp 4",
     title:
-      "Danh mục Thuần Chữ & Chỉ Dữ Kiện (Không Hiển thị Ảnh Bìa, Không Lưu Văn Án, Không Audio)",
-    desc: "Hệ thống chỉ hiển thị thông tin dữ kiện tối giản (tên tác phẩm, tác giả, thể loại, số chương). Máy chủ không tải hay lưu trữ tệp ảnh bìa gốc, không lưu văn án sao chép dài và đã gỡ bỏ hoàn toàn tính năng âm thanh (Audio/TTS); liên kết ảnh ngoài (nếu có) chỉ lưu dạng chuỗi metadata tham chiếu và không hiển thị trên giao diện công khai.",
+      "Dữ Kiện Tối Giản (Không Lưu Tệp Ảnh Bìa, Không Lưu Văn Án, Không Audio)",
+    desc: "Hệ thống không tải hay lưu trữ tệp ảnh bìa gốc trên máy chủ/R2 (`/api/books/*/cover` trả 410 Gone), không lưu văn án sao chép dài và đã gỡ bỏ hoàn toàn tính năng âm thanh (Audio/TTS). Chuỗi liên kết ảnh ngoài (`cover_url`) có thể được trình duyệt hiển thị trực tiếp (kèm khung bìa chữ dự phòng khi thiếu hoặc lỗi tải).",
   },
   {
     code: "Lớp 5",
@@ -134,8 +134,8 @@ const SEVEN_LAYERS = [
   },
   {
     code: "Lớp 6",
-    title: "Dịch 100% Cục bộ trên Thiết bị Người dùng (Opt-in)",
-    desc: "Máy chủ không thực hiện dịch thuật nội dung chương. Trình duyệt mặc định nhận nguyên văn tiếng Trung; chỉ khi người dùng chủ động nhấn nút Dịch, Web Worker trên máy người dùng mới nạp bộ từ điển cục bộ để chuyển ngữ ngay trên RAM của tab và tự xóa khi đóng trang.",
+    title: "Dịch 100% Cục bộ trên Thiết bị Người dùng (Web Worker)",
+    desc: "Máy chủ không thực hiện dịch thuật nội dung chương và chỉ trả nguyên văn tiếng Trung. Khi mở văn án hoặc chương truyện, Web Worker ngay trên trình duyệt của người dùng nạp bộ từ điển cục bộ để tự động chuyển ngữ trên RAM của tab (tự xóa khi đóng trang) và luôn có nút chuyển về nguyên văn gốc bất cứ lúc nào.",
   },
   {
     code: "Lớp 7",
@@ -225,7 +225,7 @@ export function CopyrightView({
     {
       label: "Dịch thuật",
       value: policy.clientTranslationOnly
-        ? "100% Cục bộ trên máy người dùng (Opt-in)"
+        ? "100% Cục bộ trên trình duyệt người dùng (Web Worker)"
         : "Máy chủ",
       ok: policy.clientTranslationOnly,
     },
@@ -235,12 +235,13 @@ export function CopyrightView({
       ok: !policy.audioEnabled,
     },
     {
-      label: "Ảnh bìa gốc & Văn án lưu trữ trong DB",
-      value:
-        !policy.coverImagesEnabled && !policy.copiedSynopsisEnabled
-          ? "ĐÃ GỠ BỎ (0 ảnh bìa; văn án chỉ tải tạm qua RAM không lưu DB)"
-          : "Đang bật",
-      ok: !policy.coverImagesEnabled && !policy.copiedSynopsisEnabled,
+      label: "Lưu trữ tệp ảnh bìa & Văn án trong DB",
+      value: !policy.copiedSynopsisEnabled
+        ? policy.coverImagesEnabled
+          ? "KHÔNG LƯU TỆP (410 Gone; hiển thị tạm liên kết ngoài cover_url; văn án chỉ qua RAM)"
+          : "ĐÃ GỠ BỎ (0 ảnh bìa; văn án chỉ tải tạm qua RAM không lưu DB)"
+        : "Đang bật",
+      ok: !policy.copiedSynopsisEnabled,
     },
     {
       label: "Bình luận / Diễn đàn / Nhúng link công khai",

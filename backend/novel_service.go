@@ -1101,15 +1101,26 @@ func GetNovelDetail(ctx context.Context, db *sql.DB, novelID, preferredSourceID 
 	// Layer 2: Check rights_blacklist
 	blocked, rightsHolder, officialURL := isRightsBlocked(ctx, db, id, origTitle, title)
 
-	// Layer 4: Text-only factual metadata (no copied synopsis, no cover images, no audio)
+	// Layer 4: Zero-Storage factual metadata (no copied synopsis, no local cover binary, no audio; keep external cover_url string)
 	desc = ""
-	coverURL = ""
+	coverURL = strings.TrimSpace(coverURL)
 	hasLocalCover := 0
 	audioCount = 0
 
 	sources, err := loadNovelSources(ctx, db, id)
 	if err != nil {
 		return nil, err
+	}
+	if coverURL == "" {
+		for _, s := range sources {
+			if strings.TrimSpace(s.CoverURL) != "" {
+				coverURL = strings.TrimSpace(s.CoverURL)
+				break
+			}
+		}
+	}
+	if blocked {
+		coverURL = ""
 	}
 	activeSrc, hasSrc := pickNovelSource(sources, preferredSourceID)
 
@@ -1540,8 +1551,17 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	if genreFilter == "all" {
 		genreFilter = ""
 	}
+	statusFilter := strings.TrimSpace(clean(p.Get("status"), 32))
 	formatFilter := p.Get("format")
 	sizeFilter := p.Get("size")
+	minChapters, _ := strconv.Atoi(p.Get("minChapters"))
+	maxChapters, _ := strconv.Atoi(p.Get("maxChapters"))
+	if minChapters < 0 {
+		minChapters = 0
+	}
+	if maxChapters < 0 {
+		maxChapters = 0
+	}
 	sortBy := p.Get("sort")
 
 	genres := getCachedGenres(ctx, db)
@@ -1576,6 +1596,14 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 		terms = append(terms, "n.genre=?")
 		args = append(args, genreFilter)
 	}
+	switch strings.ToLower(statusFilter) {
+	case "completed", "done", "full", "hoàn thành":
+		terms = append(terms, "n.status=?")
+		args = append(args, "Hoàn thành")
+	case "ongoing", "đang ra":
+		terms = append(terms, "n.status=?")
+		args = append(args, "Đang ra")
+	}
 	switch formatFilter {
 	case "audio":
 		terms = append(terms, "n.audio_count > 0")
@@ -1584,13 +1612,31 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	case "text":
 		terms = append(terms, "((n.best_chapter_count > 0 OR n.source_count > 0) AND n.audio_count = 0)")
 	}
-	switch sizeFilter {
-	case "short":
-		terms = append(terms, "n.best_chapter_count BETWEEN 1 AND 9")
-	case "mid":
-		terms = append(terms, "n.best_chapter_count BETWEEN 10 AND 100")
-	case "long":
-		terms = append(terms, "n.best_chapter_count > 100")
+	if minChapters > 0 && maxChapters > 0 {
+		if minChapters > maxChapters {
+			minChapters, maxChapters = maxChapters, minChapters
+		}
+		terms = append(terms, "n.best_chapter_count BETWEEN ? AND ?")
+		args = append(args, minChapters, maxChapters)
+	} else if minChapters > 0 {
+		terms = append(terms, "n.best_chapter_count >= ?")
+		args = append(args, minChapters)
+	} else if maxChapters > 0 {
+		terms = append(terms, "n.best_chapter_count BETWEEN 1 AND ?")
+		args = append(args, maxChapters)
+	} else {
+		switch sizeFilter {
+		case "short":
+			terms = append(terms, "n.best_chapter_count BETWEEN 1 AND 9")
+		case "mid":
+			terms = append(terms, "n.best_chapter_count BETWEEN 10 AND 100")
+		case "long":
+			terms = append(terms, "n.best_chapter_count > 100")
+		case "500":
+			terms = append(terms, "n.best_chapter_count >= 500")
+		case "1000":
+			terms = append(terms, "n.best_chapter_count >= 1000")
+		}
 	}
 
 	clause := where(terms)
@@ -1656,7 +1702,7 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	items, err := rows(ctx, db, `
 		SELECT n.id, n.title, n.author, n.original_title AS originalTitle,
 		       n.genre, n.status, '' AS description,
-		       '' AS cover,
+		       COALESCE(n.cover_url,'') AS cover,
 		       0 AS hasCover,
 		       n.best_chapter_count AS total,
 		       n.word_count AS wordCount,
@@ -1674,6 +1720,8 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 		return nil, err
 	}
 	filtered := make([]map[string]any, 0, len(items))
+	missingCoverIDs := make([]any, 0)
+	missingCoverRow := make(map[int64]map[string]any)
 	for _, it := range items {
 		nid, _ := strconv.ParseInt(fmt.Sprint(it["id"]), 10, 64)
 		origT := fmt.Sprint(it["originalTitle"])
@@ -1684,7 +1732,34 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 		tot, _ := strconv.Atoi(fmt.Sprint(it["total"]))
 		sc, _ := strconv.Atoi(fmt.Sprint(it["sourceCount"]))
 		it["pending"] = tot == 0 && sc == 0
+		if strings.TrimSpace(fmt.Sprint(it["cover"])) == "" && nid > 0 {
+			missingCoverIDs = append(missingCoverIDs, nid)
+			missingCoverRow[nid] = it
+		}
 		filtered = append(filtered, it)
+	}
+	if len(missingCoverIDs) > 0 {
+		ph := make([]string, len(missingCoverIDs))
+		for i := range missingCoverIDs {
+			ph[i] = "?"
+		}
+		crs, cerr := db.QueryContext(ctx,
+			`SELECT novel_id, COALESCE(cover_url,'')
+			 FROM novel_sources
+			 WHERE novel_id IN (`+strings.Join(ph, ",")+`) AND cover_url != ''
+			 ORDER BY chapter_count DESC`, missingCoverIDs...)
+		if cerr == nil {
+			for crs.Next() {
+				var nid int64
+				var scover string
+				if crs.Scan(&nid, &scover) == nil && scover != "" {
+					if r, ok := missingCoverRow[nid]; ok && fmt.Sprint(r["cover"]) == "" {
+						r["cover"] = scover
+					}
+				}
+			}
+			crs.Close()
+		}
 	}
 
 	return object{"total": total, "page": page, "pages": pages, "genres": genres, "items": filtered}, nil
@@ -1728,7 +1803,7 @@ func queryFeaturedBooks(ctx context.Context, db *sql.DB) ([]map[string]any, erro
 		SELECT n.id, n.title, n.author, n.genre, '' AS description,
 		       'vi' AS language, n.status, '' AS tags,
 		       n.original_title, n.original_author, n.created_at, n.updated_at,
-		       '' AS cover,
+		       COALESCE(n.cover_url,'') AS cover,
 		       0 AS hasCover,
 		       n.best_chapter_count AS total,
 		       n.word_count AS wordCount,
@@ -1805,18 +1880,23 @@ func queryFeaturedBooks(ctx context.Context, db *sql.DB) ([]map[string]any, erro
 			rowByID[nid] = r
 		}
 		lrs, lerr := db.QueryContext(ctx,
-			`SELECT novel_id, latest_chapter_title, chapter_count
+			`SELECT novel_id, latest_chapter_title, COALESCE(cover_url,''), chapter_count
 			 FROM novel_sources
-			 WHERE novel_id IN (`+strings.Join(ph, ",")+`) AND latest_chapter_title != ''
+			 WHERE novel_id IN (`+strings.Join(ph, ",")+`) AND (latest_chapter_title != '' OR cover_url != '')
 			 ORDER BY chapter_count DESC`, idArgs...)
 		if lerr == nil {
 			for lrs.Next() {
 				var nid int64
-				var lat string
+				var lat, srcCover string
 				var ch int
-				if lrs.Scan(&nid, &lat, &ch) == nil {
-					if r, ok := rowByID[nid]; ok && fmt.Sprint(r["latest"]) == "" {
-						r["latest"] = lat
+				if lrs.Scan(&nid, &lat, &srcCover, &ch) == nil {
+					if r, ok := rowByID[nid]; ok {
+						if lat != "" && fmt.Sprint(r["latest"]) == "" {
+							r["latest"] = lat
+						}
+						if srcCover != "" && fmt.Sprint(r["cover"]) == "" {
+							r["cover"] = srcCover
+						}
 					}
 				}
 			}
@@ -1838,7 +1918,7 @@ func RelatedNovels(ctx context.Context, db *sql.DB, novelID int64) ([]map[string
 	_ = db.QueryRowContext(ctx, "SELECT COALESCE(genre,'') FROM novels WHERE id=?", novelID).Scan(&g)
 	const relCols = `
 		SELECT n.id, n.title, n.author, n.genre, n.status, n.read_count AS ` + "`reads`" + `,
-		       '' AS cover,
+		       COALESCE(n.cover_url,'') AS cover,
 		       0 AS hasCover,
 		       n.best_chapter_count AS total,
 		       0 AS audioCount,

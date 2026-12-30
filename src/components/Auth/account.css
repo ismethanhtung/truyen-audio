@@ -146,15 +146,15 @@ button {
   transform: translateX(100%);
 }
 
-/* Smooth slide-open for Confirm Password + helper */
+/* Smooth slide-open for Confirm Password + helper (zero padding jitter) */
 .field-collapse {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
   pointer-events: none;
   transition:
-    grid-template-rows 0.24s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.18s ease;
+    grid-template-rows 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.16s ease;
 }
 
 .field-collapse.is-open {
@@ -164,15 +164,14 @@ button {
 }
 
 .field-collapse-inner {
+  min-height: 0;
   overflow: hidden;
   display: grid;
   gap: 8px;
-  padding-bottom: 12px;
 }
 
-.field-collapse:not(.is-open) .field-collapse-inner {
-  padding-bottom: 0;
-  transition: padding-bottom 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+.field-collapse-inner .helper {
+  padding-bottom: 12px;
 }
 
 .account-card form {
@@ -284,6 +283,7 @@ button {
   gap: 10px;
   color: #9ca3af;
   font-size: 11.5px;
+  height: 16px;
   margin: 0 0 12px;
 }
 
@@ -297,8 +297,11 @@ button {
 
 #googleButton {
   display: flex;
+  align-items: center;
   justify-content: center;
-  min-height: 40px;
+  height: 44px;
+  min-height: 44px;
+  overflow: hidden;
 }
 
 .guest {

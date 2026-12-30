@@ -172,6 +172,7 @@ func ensureSQLiteSchema(ctx context.Context, db *sql.DB) error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS idx_novel_hot ON novels(hot_score DESC, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_novel_genre_hot ON novels(genre, hot_score DESC, id DESC)`,
+		`CREATE INDEX IF NOT EXISTS idx_novel_status_hot ON novels(status, hot_score DESC, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_novel_views ON novels(source_views DESC, hot_score DESC, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_novel_chapters ON novels(best_chapter_count DESC, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_novel_updated ON novels(updated_at DESC, id DESC)`,
