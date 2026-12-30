@@ -8,9 +8,15 @@ import {
   formatChLong,
   genre,
 } from "../../lib/api";
-import { LOCALES, useI18n } from "../../lib/i18n";
-import { useSiteTheme } from "../../lib/theme";
+import { useI18n } from "../../lib/i18n";
 import { BookCover } from "../BookCover/BookCover";
+import { MobileFooter } from "../MobileShell/MobileFooter";
+import {
+  MobileDrawerBackdrop,
+  MobileMenuButton,
+  MobileNavDrawer,
+} from "../MobileShell/MobileSubHeader";
+import "../MobileShell/mobileInner.css";
 import "./mobileHome.css";
 
 type MobileHomeProps = {
@@ -519,8 +525,7 @@ export function MobileHome({
   positions,
   signed,
 }: MobileHomeProps) {
-  const { locale, setLocale, t } = useI18n();
-  const { isDark, toggleTheme } = useSiteTheme();
+  const { t } = useI18n();
 
   const [searchText, setSearchText] = useState("");
   const [heroIdx, setHeroIdx] = useState(0);
@@ -533,7 +538,7 @@ export function MobileHome({
   const [scrolled, setScrolled] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
-  const menuRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLElement>(null);
   const touchStartX = useRef<number | null>(null);
 
   useEffect(() => {
@@ -653,96 +658,38 @@ export function MobileHome({
     <div className="qdm-page" id="top">
       <div className="qdm-top-wash" aria-hidden="true" />
 
-      {/* 1. Sticky Top Header (Logo | Tủ truyện pill + User Icon) */}
-      <header className={`qdm-header ${scrolled ? "is-scrolled" : ""}`}>
+      {/* 1. Sticky Top Header (Logo | Tủ truyện pill + 3-bar Menu Drawer) */}
+      <header
+        ref={menuRef}
+        className={`qdm-header${scrolled ? " is-scrolled" : ""}${userMenuOpen ? " is-menu-open" : ""}`}
+      >
         <a href="/" className="qdm-logo" aria-label={t("brand.name")}>
           {t("brand.name")}
         </a>
 
-        <div className="qdm-header-right" ref={menuRef}>
+        <div className="qdm-header-right">
           <a href="/tu-truyen" className="qdm-shelf-pill">
             Tủ truyện{savedCount > 0 ? ` (${savedCount})` : ""}
           </a>
 
-          <button
-            type="button"
+          <MobileMenuButton
+            open={userMenuOpen}
+            signed={signed}
             className="qdm-user-btn"
-            aria-label={signed ? t("nav.myAccount") : t("nav.login")}
-            aria-expanded={userMenuOpen}
-            onClick={() => setUserMenuOpen((v) => !v)}
-          >
-            <svg
-              viewBox="0 0 24 24"
-              width="22"
-              height="22"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.9"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden="true"
-            >
-              <circle cx="12" cy="8" r="4" />
-              <path d="M4.5 20c1.4-3.7 4.2-5.5 7.5-5.5s6.1 1.8 7.5 5.5" />
-            </svg>
-            {signed && <span className="qdm-user-dot" aria-hidden="true" />}
-          </button>
-
-          {userMenuOpen && (
-            <div className="qdm-user-popover" role="menu">
-              <a href={signed ? "/tai-khoan" : "/dang-nhap"} role="menuitem">
-                <strong>{signed ? t("nav.myAccount") : t("nav.login")}</strong>
-                <span>
-                  {signed
-                    ? "Quản lý hồ sơ & đồng bộ"
-                    : "Lưu vị trí đọc & tủ truyện"}
-                </span>
-              </a>
-              {!signed && (
-                <a href="/dang-ky" role="menuitem">
-                  <span>{t("nav.register")}</span>
-                </a>
-              )}
-              <a href="/tu-truyen" role="menuitem">
-                <span>{t("nav.shelf")}</span>
-                {savedCount > 0 && <em>{savedCount}</em>}
-              </a>
-              <a href="/truyen/1/chuong/1?local=1" role="menuitem">
-                <span>Đọc tệp .TXT trên máy</span>
-              </a>
-              <a href="/ban-quyen" role="menuitem">
-                <span>{t("nav.copyright")} &amp; Báo cáo</span>
-              </a>
-              <div className="qdm-pop-divider" />
-              <div className="qdm-pop-controls">
-                <button
-                  type="button"
-                  className="qdm-pop-chip"
-                  onClick={toggleTheme}
-                >
-                  {isDark ? "☀ Chế độ Sáng" : "☾ Chế độ Tối"}
-                </button>
-                <div
-                  className="qdm-pop-langs"
-                  role="group"
-                  aria-label="Ngôn ngữ"
-                >
-                  {LOCALES.map((item) => (
-                    <button
-                      key={item.code}
-                      type="button"
-                      className={locale === item.code ? "is-active" : undefined}
-                      onClick={() => setLocale(item.code)}
-                    >
-                      {item.short}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
+            onToggle={() => setUserMenuOpen((v) => !v)}
+          />
         </div>
+
+        <MobileNavDrawer
+          open={userMenuOpen}
+          signed={signed}
+          onClose={() => setUserMenuOpen(false)}
+        />
       </header>
+      <MobileDrawerBackdrop
+        open={userMenuOpen}
+        onClose={() => setUserMenuOpen(false)}
+      />
 
       <main className="qdm-content">
         {booksError && books.length === 0 && (
@@ -1431,27 +1378,8 @@ export function MobileHome({
         </section>
       </main>
 
-      {/* 17. Compact Mobile Footer (No Fixed Bottom Bar) */}
-      <footer className="qdm-footer">
-        {!signed && (
-          <div className="qdm-footer-auth">
-            <span>Đăng nhập để đồng bộ tủ truyện?</span>
-            <a href="/dang-nhap">Đăng nhập ngay</a>
-          </div>
-        )}
-        <nav className="qdm-footer-links" aria-label="Liên kết nhanh">
-          <a href="/thu-vien">Thư viện</a>
-          <a href="/bang-xep-hang">Xếp hạng</a>
-          <a href="/tu-truyen">Tủ truyện</a>
-          <a href="/dich-cuc-bo">Dịch cục bộ</a>
-          <a href="/ban-quyen">Bản quyền</a>
-          <a href="/donate">Donate</a>
-          <a href="/gop-y">Góp ý</a>
-        </nav>
-        <p className="qdm-footer-copy">
-          © 2026 Thong Thả · Trình đọc dịch văn bản cục bộ trên thiết bị
-        </p>
-      </footer>
+      {/* 17. Shared Mobile Footer */}
+      <MobileFooter signed={signed} />
     </div>
   );
 }

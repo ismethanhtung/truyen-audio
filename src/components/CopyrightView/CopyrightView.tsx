@@ -2,6 +2,10 @@ import { InfoNav } from "../InfoNav";
 import { useEffect, useState } from "react";
 import { Topbar } from "../Topbar/Topbar";
 import { Footer } from "../Footer/Footer";
+import { MobileSubHeader } from "../MobileShell/MobileSubHeader";
+import { MobileInfoTabs } from "../MobileShell/MobileInfoTabs";
+import { MobileFooter } from "../MobileShell/MobileFooter";
+import { useIsMobileViewport } from "../../lib/useIsMobile";
 import {
   fetchPolicy,
   submitTakedown,
@@ -10,6 +14,7 @@ import {
 } from "../../lib/api";
 import type { PageProps } from "../../App";
 import "../LandingPage/styles.css";
+import "../MobileShell/mobileInner.css";
 import "./copyright.css";
 
 const DEFAULT_POLICY: SystemPolicy = {
@@ -100,7 +105,7 @@ const ROLE_MATRIX = [
   {
     component: "Trình duyệt thực hiện dịch",
     value:
-      "Có (100% chạy cục bộ trên CPU thiết bị bằng Web Worker, mặc định tự dịch khi mở và có nút chuyển lại nguyên văn)",
+      "Có (100% cục bộ bằng Web Worker; lần đầu mặc định nguyên văn, khi người dùng nhấn Dịch 1 lần sẽ nhớ tùy chọn trong localStorage và luôn có nút về nguyên văn)",
     kind: "yes",
   },
 ];
@@ -134,8 +139,8 @@ const SEVEN_LAYERS = [
   },
   {
     code: "Lớp 6",
-    title: "Dịch 100% Cục bộ trên Thiết bị Người dùng (Web Worker)",
-    desc: "Máy chủ không thực hiện dịch thuật nội dung chương và chỉ trả nguyên văn tiếng Trung. Khi mở văn án hoặc chương truyện, Web Worker ngay trên trình duyệt của người dùng nạp bộ từ điển cục bộ để tự động chuyển ngữ trên RAM của tab (tự xóa khi đóng trang) và luôn có nút chuyển về nguyên văn gốc bất cứ lúc nào.",
+    title: "Dịch 100% Cục bộ trên Thiết bị Người dùng (Opt-in ghi nhớ cục bộ)",
+    desc: "Máy chủ không thực hiện dịch thuật và luôn trả nguyên văn tiếng Trung. Lần đầu mở trang sẽ mặc định hiện nguyên văn; khi người dùng chủ động nhấn nút Dịch, Web Worker ngay trên trình duyệt nạp bộ từ điển cục bộ để chuyển ngữ trên RAM của tab và ghi nhớ tùy chọn bật dịch trong localStorage cho các lần đọc sau (luôn có nút chuyển về nguyên văn bất cứ lúc nào).",
   },
   {
     code: "Lớp 7",
@@ -149,6 +154,7 @@ export function CopyrightView({
   active,
   contact = false,
 }: PageProps & { contact?: boolean }) {
+  const isMobile = useIsMobileViewport(768);
   const [policy, setPolicy] = useState<SystemPolicy>(DEFAULT_POLICY);
   const [novelId, setNovelId] = useState("");
   const [targetUrl, setTargetUrl] = useState("");
@@ -265,6 +271,291 @@ export function CopyrightView({
       ok: true,
     },
   ];
+
+  if (isMobile) {
+    return (
+      <div className="qmi-page">
+        <MobileSubHeader
+          title={contact ? "Liên hệ & Báo cáo" : "Chính sách bản quyền"}
+          showSearch
+        />
+
+        <MobileInfoTabs currentPath={contact ? "/lien-he" : "/ban-quyen"} />
+
+        <main id="main">
+          {/* Hero Card */}
+          <section className="qmi-card qmi-card-pad qmi-cr-hero">
+            <span className="qmi-cr-kicker">
+              THONG THẢ · {contact ? "04" : "03"}
+            </span>
+            {contact ? (
+              <>
+                <h2>Liên hệ và báo cáo vi phạm</h2>
+                <p>
+                  Để phản ánh nội dung 18+, vấn đề chủ quyền hoặc thông tin sai
+                  về tác phẩm, hãy gửi đường dẫn và vị trí chương cần kiểm tra
+                  đến{" "}
+                  <a
+                    href={"mailto:" + policy.contactEmail}
+                    className="qmi-cr-link"
+                  >
+                    {policy.contactEmail}
+                  </a>
+                  . Bạn chỉ cần mô tả ngắn vấn đề, không cần gửi toàn bộ chương.
+                </p>
+              </>
+            ) : (
+              <>
+                <h2>Chính sách bản quyền</h2>
+                <p>
+                  Chúng tôi tôn trọng quyền tác giả và trân trọng công sức của
+                  những người viết, dịch, biên tập và đưa từng cuốn sách đến tay
+                  bạn đọc. Chúng tôi mong rằng khi một câu chuyện được nhiều
+                  người yêu mến, người đã viết nên câu chuyện ấy cũng được ghi
+                  nhận và hưởng thành quả từ tác phẩm của mình.
+                </p>
+                <p>
+                  Nếu bạn là tác giả, chủ sở hữu quyền hoặc người đại diện và
+                  nhận thấy tác phẩm của mình xuất hiện trên Thong Thả ngoài
+                  phạm vi đã cho phép, xin hãy cho chúng tôi biết.
+                </p>
+                <a href="/lien-he#bao-cao" className="qmi-btn-primary qmi-cr-cta">
+                  Gửi yêu cầu gỡ bỏ tác phẩm →
+                </a>
+              </>
+            )}
+          </section>
+
+          {!contact ? (
+            <>
+              {/* Live Technical Checks */}
+              <section
+                className="qmi-card qmi-card-pad"
+                aria-labelledby="m-live-status"
+              >
+                <div className="qmi-bd-sec-head">
+                  <h3 id="m-live-status">Cách hệ thống xử lý nội dung</h3>
+                  <a href="/kiem-duyet" className="qmi-bd-more-link">
+                    Nhật ký ›
+                  </a>
+                </div>
+                <div className="qmi-cr-list">
+                  {liveChecks.map((item) => (
+                    <div key={item.label} className="qmi-cr-row">
+                      <span className="qmi-cr-label">{item.label}</span>
+                      <strong
+                        className={
+                          "qmi-cr-val " + (item.ok ? "is-ok" : "is-warn")
+                        }
+                      >
+                        {item.value}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* Role Matrix */}
+              <section
+                className="qmi-card qmi-card-pad"
+                aria-labelledby="m-role-matrix"
+              >
+                <div className="qmi-bd-sec-head">
+                  <h3 id="m-role-matrix">Máy chủ và thiết bị của bạn</h3>
+                </div>
+                <div className="qmi-cr-list">
+                  {ROLE_MATRIX.map((row) => (
+                    <div key={row.component} className="qmi-cr-row">
+                      <span className="qmi-cr-label">{row.component}</span>
+                      <strong className={"qmi-cr-pill is-" + row.kind}>
+                        {row.value}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              </section>
+
+              {/* 7 Layers */}
+              <section
+                className="qmi-card qmi-card-pad"
+                aria-labelledby="m-seven-layers"
+              >
+                <div className="qmi-bd-sec-head">
+                  <h3 id="m-seven-layers">Bảy biện pháp bảo vệ nội dung</h3>
+                </div>
+                <div className="qmi-cr-layers">
+                  {SEVEN_LAYERS.map((layer) => (
+                    <article key={layer.code} className="qmi-cr-layer">
+                      <span className="qmi-cr-code">{layer.code}</span>
+                      <h4>{layer.title}</h4>
+                      <p>{layer.desc}</p>
+                    </article>
+                  ))}
+                </div>
+              </section>
+
+              {/* Legal Refs */}
+              <section
+                className="qmi-card qmi-card-pad"
+                aria-labelledby="m-legal-refs"
+              >
+                <div className="qmi-bd-sec-head">
+                  <h3 id="m-legal-refs">Văn bản tham khảo</h3>
+                </div>
+                <ul className="qmi-cr-laws">
+                  {policy.legalFramework.map((law) => (
+                    <li key={law}>{law}</li>
+                  ))}
+                </ul>
+              </section>
+
+              {/* Bottom CTA */}
+              <section className="qmi-card qmi-card-pad qmi-cr-hero" id="bao-cao">
+                <div className="qmi-bd-sec-head">
+                  <h3>Cùng chúng tôi bảo vệ quyền tác giả</h3>
+                </div>
+                <p>
+                  Nếu bạn đọc phát hiện tên tác giả bị ghi sai, thiếu tên người
+                  dịch hoặc thấy một bản dịch được chia sẻ khi chưa được phép,
+                  xin gửi đường dẫn kèm thông tin bạn có để chúng tôi kiểm tra.
+                </p>
+                <a href="/lien-he" className="qmi-cr-link">
+                  Gửi phản ánh hoặc yêu cầu gỡ bỏ tác phẩm →
+                </a>
+              </section>
+            </>
+          ) : (
+            <section
+              className="qmi-card qmi-card-pad"
+              id="bao-cao"
+              aria-labelledby="m-takedown"
+            >
+              <div className="qmi-bd-sec-head">
+                <h3 id="m-takedown">Yêu cầu gỡ bỏ tác phẩm</h3>
+              </div>
+              <p className="qmi-cr-intro">
+                Điền ít nhất một trong ba mục gồm mã truyện, liên kết hoặc tên
+                tác phẩm. Các trường có dấu * là bắt buộc. Xem{" "}
+                <a href="/ban-quyen" className="qmi-cr-link">
+                  chính sách bản quyền
+                </a>{" "}
+                trước khi gửi.
+              </p>
+              <form className="qmi-cr-form" onSubmit={handleSubmit}>
+                <label>
+                  <span>ID truyện trên hệ thống (nếu có)</span>
+                  <input
+                    type="text"
+                    value={novelId}
+                    pattern="[0-9]+"
+                    onChange={(e) => {
+                      setNovelId(e.target.value);
+                      setTargetUrl("");
+                    }}
+                    placeholder="Ví dụ: 47"
+                  />
+                </label>
+                <label>
+                  <span>Liên kết trang truyện</span>
+                  <input
+                    type="url"
+                    value={targetUrl}
+                    onChange={(e) => {
+                      setTargetUrl(e.target.value);
+                      setNovelId("");
+                    }}
+                    placeholder="https://.../truyen/47"
+                  />
+                </label>
+                <label>
+                  <span>Tên tác phẩm</span>
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="Tên tiếng Việt hoặc tên gốc chữ Hán"
+                  />
+                </label>
+                <label>
+                  <span>Liên kết phát hành chính thức (tùy chọn)</span>
+                  <input
+                    type="url"
+                    value={officialUrl}
+                    onChange={(e) => setOfficialUrl(e.target.value)}
+                    placeholder="Link nhà xuất bản / nền tảng giữ bản quyền"
+                  />
+                </label>
+                <label>
+                  <span>Họ và tên người gửi *</span>
+                  <input
+                    type="text"
+                    required
+                    value={claimantName}
+                    onChange={(e) => setClaimantName(e.target.value)}
+                    placeholder="Nguyễn Văn A"
+                  />
+                </label>
+                <label>
+                  <span>Email liên hệ *</span>
+                  <input
+                    type="email"
+                    required
+                    value={claimantEmail}
+                    onChange={(e) => setClaimantEmail(e.target.value)}
+                    placeholder="ban@example.com"
+                  />
+                </label>
+                <label>
+                  <span>Đơn vị / Tổ chức sở hữu bản quyền</span>
+                  <input
+                    type="text"
+                    value={organization}
+                    onChange={(e) => setOrganization(e.target.value)}
+                    placeholder="Tên Nhà xuất bản / Công ty / Tác giả"
+                  />
+                </label>
+                <label>
+                  <span>Lý do yêu cầu gỡ bỏ *</span>
+                  <textarea
+                    rows={4}
+                    required
+                    value={proofNote}
+                    onChange={(e) => setProofNote(e.target.value)}
+                    placeholder="Mô tả vấn đề, chương liên quan và lý do bạn đề nghị gỡ bỏ."
+                  />
+                </label>
+
+                {errorMsg && (
+                  <div className="qmi-cr-alert is-error" role="alert">
+                    {errorMsg}
+                  </div>
+                )}
+                {result && (
+                  <div className="qmi-cr-alert is-success" role="status">
+                    <strong>{result.message}</strong>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  className="qmi-btn-primary"
+                  style={{ width: "100%" }}
+                  disabled={submitting}
+                >
+                  {submitting ? "Đang xử lý..." : "Gửi yêu cầu gỡ bỏ"}
+                </button>
+                <p className="qmi-cr-hint">
+                  Đầu mối pháp lý trực tiếp:{" "}
+                  <strong>{policy.contactEmail}</strong>
+                </p>
+              </form>
+            </section>
+          )}
+        </main>
+        <MobileFooter />
+      </div>
+    );
+  }
 
   return (
     <div className="cr-page">

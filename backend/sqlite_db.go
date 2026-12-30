@@ -4,12 +4,14 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode"
 
 	"golang.org/x/text/unicode/norm"
@@ -17,8 +19,9 @@ import (
 )
 
 var (
-	usingSQLite   atomic.Bool
-	sqliteWriteMu sync.Mutex
+	usingSQLite           atomic.Bool
+	sqliteWriteMu         sync.Mutex
+	searchBackfillRunning atomic.Bool
 )
 
 func isSQLite() bool {
@@ -54,38 +57,19 @@ func normalizeVI(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// buildFTS5Query converts user input like "kiem lai" or "Toàn Chức Pháp Sư" into an FTS5 prefix MATCH expression:
-// `"kiem"* "lai"*` so both accentless and accented queries match anywhere in title/author/original_title!
+// buildFTS5Query converts user input like "kiem lai", "Quỉ Bí Chi Chủ", or "劍來"
+// into an FTS5 prefix MATCH expression with Traditional->Simplified folding and
+// Vietnamese y<->i syllable equivalence (`"kiem"* "lai"*`, `("qui"* OR "quy"*)`).
 func buildFTS5Query(raw string) string {
-	normed := normalizeVI(raw)
-	if normed == "" {
-		return ""
-	}
-	// Split into safe alphanumeric/CJK tokens
-	var tokens []string
-	var cur strings.Builder
-	flush := func() {
-		if cur.Len() > 0 {
-			tokens = append(tokens, cur.String())
-			cur.Reset()
-		}
-	}
-	for _, r := range normed {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			cur.WriteRune(r)
-		} else {
-			flush()
-		}
-	}
-	flush()
+	tokens := cleanSearchTokens(raw)
 	if len(tokens) == 0 {
 		return ""
 	}
 	parts := make([]string, 0, len(tokens))
 	for _, tok := range tokens {
-		parts = append(parts, `"`+tok+`"*`)
+		parts = append(parts, formatFTSTokenWithYI(tok))
 	}
-	return strings.Join(parts, " ")
+	return strings.Join(parts, " AND ")
 }
 
 // openSQLiteDB opens a WAL + FTS5 SQLite database optimized for high-concurrency reads
@@ -149,7 +133,9 @@ func ensureSQLiteSchema(ctx context.Context, db *sql.DB) error {
 			title TEXT NOT NULL,
 			author TEXT NOT NULL DEFAULT '',
 			title_norm TEXT NOT NULL DEFAULT '',
+			hanviet_norm TEXT NOT NULL DEFAULT '',
 			author_norm TEXT NOT NULL DEFAULT '',
+			search_extra TEXT NOT NULL DEFAULT '',
 			genre TEXT NOT NULL DEFAULT 'Khác',
 			status TEXT NOT NULL DEFAULT 'Đang ra',
 			original_description TEXT NOT NULL DEFAULT '',
@@ -177,27 +163,6 @@ func ensureSQLiteSchema(ctx context.Context, db *sql.DB) error {
 		`CREATE INDEX IF NOT EXISTS idx_novel_chapters ON novels(best_chapter_count DESC, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_novel_updated ON novels(updated_at DESC, id DESC)`,
 		`CREATE INDEX IF NOT EXISTS idx_novel_title_norm ON novels(title_norm)`,
-
-		// FTS5 Full-Text Search index (accent-stripped Vietnamese + original Chinese!)
-		`CREATE VIRTUAL TABLE IF NOT EXISTS novels_fts USING fts5(
-			title_norm, author_norm, original_title, original_author,
-			content='novels', content_rowid='id',
-			tokenize='unicode61 remove_diacritics 2'
-		)`,
-		`CREATE TRIGGER IF NOT EXISTS novels_ai AFTER INSERT ON novels BEGIN
-			INSERT INTO novels_fts(rowid, title_norm, author_norm, original_title, original_author)
-			VALUES (new.id, new.title_norm, new.author_norm, new.original_title, new.original_author);
-		END`,
-		`CREATE TRIGGER IF NOT EXISTS novels_ad AFTER DELETE ON novels BEGIN
-			INSERT INTO novels_fts(novels_fts, rowid, title_norm, author_norm, original_title, original_author)
-			VALUES ('delete', old.id, old.title_norm, old.author_norm, old.original_title, old.original_author);
-		END`,
-		`CREATE TRIGGER IF NOT EXISTS novels_au AFTER UPDATE OF title_norm, author_norm, original_title, original_author ON novels BEGIN
-			INSERT INTO novels_fts(novels_fts, rowid, title_norm, author_norm, original_title, original_author)
-			VALUES ('delete', old.id, old.title_norm, old.author_norm, old.original_title, old.original_author);
-			INSERT INTO novels_fts(rowid, title_norm, author_norm, original_title, original_author)
-			VALUES (new.id, new.title_norm, new.author_norm, new.original_title, new.original_author);
-		END`,
 
 		`CREATE TABLE IF NOT EXISTS novel_sources (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -340,12 +305,192 @@ func ensureSQLiteSchema(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("sqlite schema: %w (sql: %.80s)", err, s)
 		}
 	}
-	// Idempotent column migration for existing SQLite databases
-	var hasPop int
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('novels') WHERE name='source_popularity'").Scan(&hasPop); err == nil && hasPop == 0 {
-		_, _ = db.ExecContext(ctx, "ALTER TABLE novels ADD COLUMN source_popularity INTEGER NOT NULL DEFAULT 0")
+	// Idempotent column migrations for existing SQLite databases
+	for _, colDDL := range []struct {
+		col string
+		ddl string
+	}{
+		{"source_popularity", "ALTER TABLE novels ADD COLUMN source_popularity INTEGER NOT NULL DEFAULT 0"},
+		{"hanviet_norm", "ALTER TABLE novels ADD COLUMN hanviet_norm TEXT NOT NULL DEFAULT ''"},
+		{"search_extra", "ALTER TABLE novels ADD COLUMN search_extra TEXT NOT NULL DEFAULT ''"},
+	} {
+		var hasCol int
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('novels') WHERE name=?", colDDL.col).Scan(&hasCol); err == nil && hasCol == 0 {
+			_, _ = db.ExecContext(ctx, colDDL.ddl)
+		}
 	}
+	ensureSQLiteSearchIndexUpgrade(ctx, db)
 	return nil
+}
+
+var sqliteRecreateFTS6ColStmts = []string{
+	`DROP TRIGGER IF EXISTS novels_ai`,
+	`DROP TRIGGER IF EXISTS novels_ad`,
+	`DROP TRIGGER IF EXISTS novels_au`,
+	`DROP TABLE IF EXISTS novels_fts`,
+	`CREATE VIRTUAL TABLE novels_fts USING fts5(
+		title_norm, hanviet_norm, author_norm, search_extra, original_title, original_author,
+		content='novels', content_rowid='id',
+		tokenize='unicode61 remove_diacritics 2'
+	)`,
+	`CREATE TRIGGER novels_ai AFTER INSERT ON novels BEGIN
+		INSERT INTO novels_fts(rowid, title_norm, hanviet_norm, author_norm, search_extra, original_title, original_author)
+		VALUES (new.id, new.title_norm, new.hanviet_norm, new.author_norm, new.search_extra, new.original_title, new.original_author);
+	END`,
+	`CREATE TRIGGER novels_ad AFTER DELETE ON novels BEGIN
+		INSERT INTO novels_fts(novels_fts, rowid, title_norm, hanviet_norm, author_norm, search_extra, original_title, original_author)
+		VALUES ('delete', old.id, old.title_norm, old.hanviet_norm, old.author_norm, old.search_extra, old.original_title, old.original_author);
+	END`,
+	`CREATE TRIGGER novels_au AFTER UPDATE OF title_norm, hanviet_norm, author_norm, search_extra, original_title, original_author ON novels BEGIN
+		INSERT INTO novels_fts(novels_fts, rowid, title_norm, hanviet_norm, author_norm, search_extra, original_title, original_author)
+		VALUES ('delete', old.id, old.title_norm, old.hanviet_norm, old.author_norm, old.search_extra, old.original_title, old.original_author);
+		INSERT INTO novels_fts(rowid, title_norm, hanviet_norm, author_norm, search_extra, original_title, original_author)
+		VALUES (new.id, new.title_norm, new.hanviet_norm, new.author_norm, new.search_extra, new.original_title, new.original_author);
+	END`,
+}
+
+func ensureSQLiteSearchIndexUpgrade(ctx context.Context, db *sql.DB) {
+	var ftsSQL string
+	_ = db.QueryRowContext(ctx, "SELECT COALESCE(sql,'') FROM sqlite_master WHERE type='table' AND name='novels_fts'").Scan(&ftsSQL)
+	has6Cols := strings.Contains(ftsSQL, "hanviet_norm") && strings.Contains(ftsSQL, "search_extra")
+
+	// Brand-new DB without novels_fts yet: create 6-col FTS5 + triggers immediately (<1ms)
+	if ftsSQL == "" {
+		for _, s := range sqliteRecreateFTS6ColStmts {
+			_, _ = db.ExecContext(ctx, s)
+		}
+		return
+	}
+
+	var missingRow int
+	_ = db.QueryRowContext(ctx, "SELECT 1 FROM novels WHERE original_title != '' AND hanviet_norm = '' LIMIT 1").Scan(&missingRow)
+
+	if has6Cols && missingRow == 0 {
+		// Ensure triggers exist on already-upgraded DBs
+		for _, s := range sqliteRecreateFTS6ColStmts[5:] {
+			_, _ = db.ExecContext(ctx, strings.Replace(s, "CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ", 1))
+		}
+		return
+	}
+
+	var totalNovels int64
+	_ = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM novels").Scan(&totalNovels)
+	if totalNovels <= 5000 {
+		backfillNovelSearchIndexRun(ctx, db, false)
+		return
+	}
+	if searchBackfillRunning.CompareAndSwap(false, true) {
+		go func() {
+			defer searchBackfillRunning.Store(false)
+			backfillNovelSearchIndexRun(context.Background(), db, true)
+		}()
+	}
+}
+
+func backfillNovelSearchIndexRun(ctx context.Context, db *sql.DB, throttle bool) {
+	start := time.Now()
+	type rowIn struct {
+		id         int64
+		origTitle  string
+		origAuthor string
+		title      string
+		author     string
+	}
+	type rowOut struct {
+		id    int64
+		hv    string
+		extra string
+	}
+
+	var ftsSQL string
+	_ = db.QueryRowContext(ctx, "SELECT COALESCE(sql,'') FROM sqlite_master WHERE type='table' AND name='novels_fts'").Scan(&ftsSQL)
+	already6Cols := strings.Contains(ftsSQL, "hanviet_norm")
+
+	// Always drop novels_au during bulk backfill so updating hanviet_norm/search_extra
+	// has zero per-row FTS trigger overhead and never conflicts with legacy 4-col FTS5!
+	sqliteWriteMu.Lock()
+	_, _ = db.ExecContext(ctx, "DROP TRIGGER IF EXISTS novels_au")
+	sqliteWriteMu.Unlock()
+
+	var lastID int64
+	var updatedTotal int64
+	const batchSize = 4000
+	for {
+		rows, err := db.QueryContext(ctx, `
+			SELECT id, original_title, original_author, title, author
+			FROM novels
+			WHERE id > ? AND original_title != '' AND hanviet_norm = ''
+			ORDER BY id ASC
+			LIMIT ?`, lastID, batchSize)
+		if err != nil {
+			log.Printf("warn: search-index scan failed at id>%d: %v", lastID, err)
+			break
+		}
+		batch := make([]rowIn, 0, batchSize)
+		for rows.Next() {
+			var r rowIn
+			if rows.Scan(&r.id, &r.origTitle, &r.origAuthor, &r.title, &r.author) == nil {
+				batch = append(batch, r)
+				lastID = r.id
+			}
+		}
+		rows.Close()
+		if len(batch) == 0 {
+			break
+		}
+
+		// Compute Hán-Việt + multi-meaning VietPhrase tokens in pure Go RAM outside write lock!
+		computed := make([]rowOut, len(batch))
+		for i, r := range batch {
+			hv, extra := buildNovelSearchFields(r.origTitle, r.origAuthor, r.title, r.author)
+			computed[i] = rowOut{id: r.id, hv: hv, extra: extra}
+		}
+
+		sqliteWriteMu.Lock()
+		tx, txErr := db.BeginTx(ctx, nil)
+		if txErr == nil {
+			stmt, sErr := tx.PrepareContext(ctx, "UPDATE novels SET hanviet_norm=?, search_extra=? WHERE id=?")
+			if sErr == nil {
+				for _, c := range computed {
+					if _, e := stmt.ExecContext(ctx, c.hv, c.extra, c.id); e != nil {
+						log.Printf("warn: search-index update id=%d: %v", c.id, e)
+						break
+					}
+				}
+				stmt.Close()
+			}
+			_ = tx.Commit()
+		}
+		sqliteWriteMu.Unlock()
+
+		updatedTotal += int64(len(computed))
+		if throttle && updatedTotal%100000 == 0 {
+			log.Printf("search-index: backfilled %d novels (%s)...", updatedTotal, time.Since(start).Round(time.Millisecond))
+		}
+		if throttle {
+			time.Sleep(15 * time.Millisecond)
+		}
+	}
+
+	// Atomically swap FTS5 to 6-column schema + rebuild inverted index
+	sqliteWriteMu.Lock()
+	recreateOK := true
+	for _, s := range sqliteRecreateFTS6ColStmts {
+		if _, err := db.ExecContext(ctx, s); err != nil {
+			log.Printf("warn: search-index DDL (%s): %v", cut(s, 60), err)
+			recreateOK = false
+			break
+		}
+	}
+	if recreateOK {
+		if _, err := db.ExecContext(ctx, `INSERT INTO novels_fts(novels_fts) VALUES('rebuild')`); err != nil {
+			log.Printf("warn: search-index FTS5 rebuild: %v", err)
+		} else if updatedTotal > 0 || !already6Cols {
+			log.Printf("search-index: ready (backfilled %d novels + rebuilt 6-col FTS5 in %s)", updatedTotal, time.Since(start).Round(time.Millisecond))
+		}
+	}
+	sqliteWriteMu.Unlock()
+	invalidateCatalogCaches()
 }
 
 // sqliteBatchUpsertEntries performs a single-writer, single-transaction bulk upsert into SQLite (WAL + FTS5).
@@ -366,14 +511,16 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 
 	stmtNovel, err := tx.PrepareContext(ctx, `
 		INSERT INTO novels(
-			original_title, original_author, title, author, title_norm, author_norm,
+			original_title, original_author, title, author, title_norm, hanviet_norm, author_norm, search_extra,
 			genre, status, original_description, description, cover_url,
 			best_chapter_count, word_count, source_views, source_likes, source_popularity, rating, hot_score,
 			source_count, read_count, audio_count, created_at, updated_at
-		) VALUES (?,?,?,?,?,?,?,?,'','',?,?,?,?,?,?,?,?,0,0,0,?,?)
+		) VALUES (?,?,?,?,?,?,?,?,?,?,'','',?,?,?,?,?,?,?,?,0,0,0,?,?)
 		ON CONFLICT(original_title) DO UPDATE SET
 			author = CASE WHEN novels.author='' OR novels.author='Đang cập nhật' THEN excluded.author ELSE novels.author END,
 			author_norm = CASE WHEN novels.author='' OR novels.author='Đang cập nhật' THEN excluded.author_norm ELSE novels.author_norm END,
+			hanviet_norm = CASE WHEN novels.hanviet_norm='' THEN excluded.hanviet_norm ELSE novels.hanviet_norm END,
+			search_extra = CASE WHEN LENGTH(excluded.search_extra) > LENGTH(novels.search_extra) THEN excluded.search_extra ELSE novels.search_extra END,
 			original_author = CASE WHEN novels.original_author='' THEN excluded.original_author ELSE novels.original_author END,
 			status = CASE WHEN excluded.status='Hoàn thành' THEN 'Hoàn thành' ELSE novels.status END,
 			cover_url = CASE WHEN novels.cover_url='' AND excluded.cover_url!='' THEN excluded.cover_url ELSE novels.cover_url END,
@@ -454,13 +601,16 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 				genreLabel = "Khác"
 			}
 			hot := computeHotScore(e.SourceViews, e.SourceLikes, e.SourcePopularity, 1, e.ChapterCount, 0)
+			hvNorm, searchExtra := buildNovelSearchFields(nt, e.OriginalAuthor, e.Title, e.Author)
 			if err := stmtNovel.QueryRowContext(ctx,
 				nt,
 				cut(strings.TrimSpace(e.OriginalAuthor), 155),
 				cut(e.Title, 295),
 				cut(e.Author, 195),
 				cut(normalizeVI(e.Title), 295),
+				hvNorm,
 				cut(normalizeVI(e.Author), 195),
+				searchExtra,
 				cut(genreLabel, 60),
 				cut(e.Status, 30),
 				coverURL,

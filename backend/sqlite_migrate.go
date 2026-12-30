@@ -70,11 +70,11 @@ func runMigrateMySQLToSQLite(targetPath string) error {
 		}
 		stmt, err := tx.PrepareContext(ctx, `
 			INSERT INTO novels(
-				id, original_title, original_author, title, author, title_norm, author_norm,
+				id, original_title, original_author, title, author, title_norm, hanviet_norm, author_norm, search_extra,
 				genre, status, original_description, description, cover_url, cover_source,
 				best_chapter_count, word_count, source_views, source_likes, rating, hot_score,
 				source_count, read_count, audio_count, legacy_story_id, created_at, updated_at
-			) VALUES (?,?,?,?,?,?,?,?,?,'','','','',?,?,?,?,?,?,?,?,?,?,?,?)`)
+			) VALUES (?,?,?,?,?,?,?,?,?,?,?,'','','','',?,?,?,?,?,?,?,?,?,?,?,?)`)
 		if err != nil {
 			tx.Rollback()
 			rows.Close()
@@ -98,8 +98,9 @@ func runMigrateMySQLToSQLite(targetPath string) error {
 			if legacyID.Valid {
 				legArg = legacyID.Int64
 			}
+			hvNorm, searchExtra := buildNovelSearchFields(origTitle, origAuthor, title, author)
 			if _, err := stmt.ExecContext(ctx,
-				id, origTitle, origAuthor, title, author, normalizeVI(title), normalizeVI(author),
+				id, origTitle, origAuthor, title, author, normalizeVI(title), hvNorm, normalizeVI(author), searchExtra,
 				genre, status, bestCh, wordCount, views, likes, rating, hot,
 				srcCnt, reads, audios, legArg, createdAt, updatedAt,
 			); err != nil {

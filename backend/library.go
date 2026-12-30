@@ -277,18 +277,21 @@ func stored(ctx context.Context, db *sql.DB, in input) (object, error) {
 		terms = append(terms, "n.status=?")
 		args = append(args, in.Status)
 	}
-	if q := clean(in.Query, 150); q != "" {
+	qClean := clean(in.Query, 150)
+	ftsArgIdx := -1
+	if q := qClean; q != "" {
 		if isSQLite() {
 			if idNum, err := strconv.ParseInt(q, 10, 64); err == nil && idNum > 0 {
 				terms = append(terms, "(n.id=? OR EXISTS (SELECT 1 FROM novel_sources ns WHERE ns.novel_id=n.id AND ns.external_id=?))")
 				args = append(args, idNum, q)
 			} else if ftsQ := buildFTS5Query(q); ftsQ != "" {
+				ftsArgIdx = len(args)
 				terms = append(terms, "n.id IN (SELECT rowid FROM novels_fts WHERE novels_fts MATCH ?)")
 				args = append(args, ftsQ)
 			} else {
 				nv := like(normalizeVI(q))
-				terms = append(terms, "(n.title_norm LIKE ? ESCAPE '!' OR n.author_norm LIKE ? ESCAPE '!' OR n.original_title LIKE ? ESCAPE '!')")
-				args = append(args, nv, nv, like(q))
+				terms = append(terms, "(n.title_norm LIKE ? ESCAPE '!' OR n.hanviet_norm LIKE ? ESCAPE '!' OR n.author_norm LIKE ? ESCAPE '!' OR n.original_title LIKE ? ESCAPE '!')")
+				args = append(args, nv, nv, nv, like(q))
 			}
 		} else {
 			v := like(q)
@@ -363,6 +366,13 @@ func stored(ctx context.Context, db *sql.DB, in input) (object, error) {
 		if e := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM novels n"+clause, args...).Scan(&n); e != nil {
 			return nil, e
 		}
+		if n == 0 && ftsArgIdx >= 0 && qClean != "" {
+			if rescueQ := buildSynonymRescueFTS5Query(qClean); rescueQ != "" && rescueQ != fmt.Sprint(args[ftsArgIdx]) {
+				args[ftsArgIdx] = rescueQ
+				cacheKey = "adm:" + clause + "|" + fmt.Sprint(args)
+				_ = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM novels n"+clause, args...).Scan(&n)
+			}
+		}
 		countCacheMu.Lock()
 		if countCacheDB != db || len(countCacheMap) > 512 {
 			countCacheDB = db
@@ -417,7 +427,17 @@ func stored(ctx context.Context, db *sql.DB, in input) (object, error) {
 		}
 	}
 
-	// Uses idx_novel_updated (updated_at DESC, id DESC) -> <2ms!
+	// Uses idx_novel_updated (updated_at DESC, id DESC) -> <2ms, or smart relevance rank when searching!
+	admOrderBy := "n.updated_at DESC, n.id DESC"
+	var admOrderArgs []any
+	if qClean != "" && isSQLite() && ftsArgIdx >= 0 {
+		admOrderBy, admOrderArgs = buildSearchRelevanceOrderSQL(qClean)
+	}
+	admQueryArgs := make([]any, 0, len(args)+len(admOrderArgs)+2)
+	admQueryArgs = append(admQueryArgs, args...)
+	admQueryArgs = append(admQueryArgs, admOrderArgs...)
+	admQueryArgs = append(admQueryArgs, limit, (page-1)*limit)
+
 	items, e := rows(ctx, db, `SELECT
 		n.id, n.title, n.original_title, n.author, n.original_author,
 		n.genre, n.status, COALESCE(n.cover_url,'') AS cover_url,
@@ -426,8 +446,8 @@ func stored(ctx context.Context, db *sql.DB, in input) (object, error) {
 		n.legacy_story_id, n.created_at, n.updated_at,
 		(COALESCE(n.description,'') != '') AS has_description,
 		0 AS has_legacy_cover
-		FROM novels n`+clause+` ORDER BY n.updated_at DESC, n.id DESC LIMIT ? OFFSET ?`,
-		append(args, limit, (page-1)*limit)...)
+		FROM novels n`+clause+` ORDER BY `+admOrderBy+` LIMIT ? OFFSET ?`,
+		admQueryArgs...)
 	if e != nil {
 		return nil, e
 	}

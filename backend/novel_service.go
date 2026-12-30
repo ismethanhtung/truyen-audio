@@ -1271,6 +1271,7 @@ func GetNovelDetail(ctx context.Context, db *sql.DB, novelID, preferredSourceID 
 		"title":                title,
 		"author":               author,
 		"originalTitle":        origTitle,
+		"hanvietTitle":         NovelHanVietTitle(origTitle, title),
 		"genre":                genre,
 		"status":               status,
 		"description":          desc,
@@ -1570,16 +1571,18 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	var args []any
 	usedPrefix := false
 	usedFTS5 := false
+	ftsArgIdx := -1
 	if q != "" {
 		if isSQLite() {
 			if ftsQ := buildFTS5Query(q); ftsQ != "" {
+				ftsArgIdx = len(args)
 				terms = append(terms, "n.id IN (SELECT rowid FROM novels_fts WHERE novels_fts MATCH ?)")
 				args = append(args, ftsQ)
 				usedFTS5 = true
 			} else {
 				nv := like(normalizeVI(q))
-				terms = append(terms, "(n.title_norm LIKE ? ESCAPE '!' OR n.author_norm LIKE ? ESCAPE '!' OR n.original_title LIKE ? ESCAPE '!')")
-				args = append(args, nv, nv, like(q))
+				terms = append(terms, "(n.title_norm LIKE ? ESCAPE '!' OR n.hanviet_norm LIKE ? ESCAPE '!' OR n.author_norm LIKE ? ESCAPE '!' OR n.original_title LIKE ? ESCAPE '!')")
+				args = append(args, nv, nv, nv, like(q))
 			}
 		} else {
 			// Stage 1: B-Tree index_merge prefix search (idx_novel_title + idx_novel_author + uq_novel_orig_title + idx_novel_orig_author -> ~2ms!)
@@ -1589,7 +1592,6 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 			usedPrefix = true
 		}
 	}
-	_ = usedFTS5
 	// Always exclude archived junshi (Quân sự, lịch sử) from public library pagination & results.
 	terms = append(terms, "n.genre != 'Quân sự, lịch sử'")
 	if genreFilter != "" {
@@ -1656,7 +1658,15 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM novels n"+clause, args...).Scan(&total); err != nil {
 			return nil, err
 		}
-		// Stage 2 fallback: only if prefix index search returned 0 matches, fall back to substring LIKE '%q%'
+		// Stage 2a (SQLite FTS5): zero-match Hán-Việt <-> VietPhrase synonym expansion rescue
+		if total == 0 && usedFTS5 && ftsArgIdx >= 0 && q != "" {
+			if rescueQ := buildSynonymRescueFTS5Query(q); rescueQ != "" && rescueQ != fmt.Sprint(args[ftsArgIdx]) {
+				args[ftsArgIdx] = rescueQ
+				cacheKey = clause + "|" + fmt.Sprint(args)
+				_ = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM novels n"+clause, args...).Scan(&total)
+			}
+		}
+		// Stage 2b (MySQL): only if prefix index search returned 0 matches, fall back to substring LIKE '%q%'
 		if total == 0 && usedPrefix && q != "" {
 			v := like(q)
 			args[0], args[1], args[2], args[3] = v, v, v, v
@@ -1690,6 +1700,7 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	offset := (page - 1) * limit
 
 	orderBy := "n.hot_score DESC, n.id DESC"
+	var orderArgs []any
 	switch sortBy {
 	case "chapters":
 		orderBy = "n.best_chapter_count DESC, n.id DESC"
@@ -1697,7 +1708,16 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 		orderBy = "n.source_views DESC, n.hot_score DESC, n.id DESC"
 	case "az":
 		orderBy = "n.title ASC, n.id DESC"
+	default:
+		if q != "" && isSQLite() {
+			orderBy, orderArgs = buildSearchRelevanceOrderSQL(q)
+		}
 	}
+
+	queryArgs := make([]any, 0, len(args)+len(orderArgs)+2)
+	queryArgs = append(queryArgs, args...)
+	queryArgs = append(queryArgs, orderArgs...)
+	queryArgs = append(queryArgs, limit, offset)
 
 	items, err := rows(ctx, db, `
 		SELECT n.id, n.title, n.author, n.original_title AS originalTitle,
@@ -1715,7 +1735,7 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 		       n.read_count AS `+"`reads`"+`,
 		       n.source_count AS sourceCount
 		FROM novels n`+clause+` ORDER BY `+orderBy+` LIMIT ? OFFSET ?`,
-		append(args, limit, offset)...)
+		queryArgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -1732,6 +1752,9 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 		tot, _ := strconv.Atoi(fmt.Sprint(it["total"]))
 		sc, _ := strconv.Atoi(fmt.Sprint(it["sourceCount"]))
 		it["pending"] = tot == 0 && sc == 0
+		if hvTitle := NovelHanVietTitle(origT, titleT); hvTitle != "" {
+			it["hanvietTitle"] = hvTitle
+		}
 		if strings.TrimSpace(fmt.Sprint(it["cover"])) == "" && nid > 0 {
 			missingCoverIDs = append(missingCoverIDs, nid)
 			missingCoverRow[nid] = it

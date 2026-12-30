@@ -66,6 +66,26 @@ function getWorker(): Worker {
   return worker;
 }
 
+const AUTO_TRANSLATE_KEY = "thongtha-client-translate-optin";
+
+export function readTranslateOptIn(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    return localStorage.getItem(AUTO_TRANSLATE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function writeTranslateOptIn(enabled: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(AUTO_TRANSLATE_KEY, enabled ? "1" : "0");
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function getDictStage(): DictStage {
   return currentStatus.stage;
 }

@@ -8,15 +8,19 @@ import {
   useData,
   type Position,
   type Book,
+  format,
   formatChLong,
 } from "../../lib/api";
 import { Topbar } from "../Topbar/Topbar";
 import { Footer } from "../Footer/Footer";
 import { BookCover } from "../BookCover/BookCover";
+import { MobileShelf } from "./MobileShelf";
+import { useIsMobileViewport } from "../../lib/useIsMobile";
 import { useI18n } from "../../lib/i18n";
 import type { PageProps } from "../../App";
 import "./shelf.css";
 export function ShelfView({ active }: PageProps) {
+  const isMobile = useIsMobileViewport(768);
   const { t } = useI18n();
   const { items, set, ready, error, signed } = usePositions();
   const { data: books = [], error: bookError } = useBooks();
@@ -48,6 +52,10 @@ export function ShelfView({ active }: PageProps) {
     if (window.location.hash !== nextHash) {
       window.history.replaceState(null, "", window.location.pathname + nextHash);
     }
+  }
+
+  if (isMobile) {
+    return <MobileShelf />;
   }
 
   return (

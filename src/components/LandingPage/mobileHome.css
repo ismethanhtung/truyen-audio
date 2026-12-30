@@ -75,7 +75,7 @@
 .qdm-header {
   position: sticky;
   top: 0;
-  z-index: 30;
+  z-index: 40;
   height: 48px;
   padding: 0 12px;
   display: flex;
@@ -90,6 +90,13 @@
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 1px 0 var(--qdm-border);
+}
+
+.qdm-header.is-menu-open {
+  background: var(--qdm-card);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
   box-shadow: 0 1px 0 var(--qdm-border);
 }
 
@@ -1040,7 +1047,7 @@
   gap: 10px;
 }
 
-.qdm-compliance-top strong {
+.qdm-compliance-top > strong {
   display: block;
   font-size: 14px;
   font-weight: 600;
@@ -1056,6 +1063,7 @@
 
 .qdm-compliance-top a {
   color: var(--qdm-red);
+  font-weight: 600;
 }
 
 .qdm-compliance-actions {
@@ -1081,40 +1089,7 @@
   color: var(--qdm-red) !important;
 }
 
-/* 17. Compact Mobile Footer */
-.qdm-footer {
-  padding: 12px 16px calc(24px + env(safe-area-inset-bottom));
-  text-align: center;
-  color: var(--qdm-text-sub);
-}
-
-.qdm-footer-auth {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  font-size: 13px;
-  margin-bottom: 14px;
-}
-
-.qdm-footer-auth a {
-  color: var(--qdm-blue);
-  font-weight: 600;
-}
-
-.qdm-footer-links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px 14px;
-  font-size: 12px;
-  margin-bottom: 10px;
-}
-
-.qdm-footer-copy {
-  font-size: 11px;
-  color: var(--qdm-text-muted);
-}
+/* 17. Mobile Footer now lives in MobileShell/MobileFooter.tsx + mobileFooter.css */
 
 /* Shimmer Skeletons */
 @keyframes qdmShimmer {

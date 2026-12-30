@@ -172,7 +172,14 @@ func (d *flatDict) HanViet(zh string) (string, string) {
 }
 
 var dictionary = sync.OnceValues(func() (*flatDict, error) {
-	raw, err := os.ReadFile(dictRoot + "/bundle.tsv")
+	root := dictRoot
+	raw, err := os.ReadFile(root + "/bundle.tsv")
+	if err != nil && root == "dict" {
+		if altRaw, altErr := os.ReadFile("../dict/bundle.tsv"); altErr == nil {
+			root = "../dict"
+			raw, err = altRaw, nil
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +215,7 @@ var dictionary = sync.OnceValues(func() (*flatDict, error) {
 	}
 
 	var bl []string
-	if bRaw, bErr := os.ReadFile(dictRoot + "/Blacklist.txt"); bErr == nil {
+	if bRaw, bErr := os.ReadFile(root + "/Blacklist.txt"); bErr == nil {
 		for _, line := range strings.Split(strings.ReplaceAll(string(bRaw), "\r\n", "\n"), "\n") {
 			t := strings.TrimSpace(line)
 			if t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, "BLACKLIST") {
@@ -218,7 +225,7 @@ var dictionary = sync.OnceValues(func() (*flatDict, error) {
 		}
 	}
 	hv := make(map[rune]string, 17000)
-	if hRaw, hErr := os.ReadFile(dictRoot + "/HanViet.txt"); hErr == nil {
+	if hRaw, hErr := os.ReadFile(root + "/HanViet.txt"); hErr == nil {
 		for _, line := range strings.Split(strings.ReplaceAll(string(hRaw), "\r\n", "\n"), "\n") {
 			k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
 			if !ok || k == "" || v == "" {

@@ -4,6 +4,8 @@ import { WordInspector } from "./WordInspector";
 import { Topbar } from "../Topbar/Topbar";
 import { chapterLabel } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
+import { navigateBack } from "../../lib/mobileNav";
+import { useIsMobileViewport } from "../../lib/useIsMobile";
 import { useReader } from "./useReader";
 import type { PageProps } from "../../App";
 import "../Topbar/topbar.css";
@@ -35,6 +37,7 @@ const READER_FONTS = [
 ];
 
 export function ReaderView(_props: PageProps) {
+  const isMobile = useIsMobileViewport(768);
   const { t } = useI18n();
   const {
     story,
@@ -59,7 +62,6 @@ export function ReaderView(_props: PageProps) {
     cycleTheme,
     font,
     setFont,
-    progress,
     size,
     resize,
     prefs,
@@ -82,6 +84,7 @@ export function ReaderView(_props: PageProps) {
     report,
   } = useReader();
   const [pasteText, setPasteText] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const bookUrl = "/truyen/" + story + (sourceId ? "?source=" + sourceId : "");
   const paragraphs = chapter?.body
     ? chapter.body.split(/\n+/).filter((p) => p.trim())
@@ -102,119 +105,211 @@ export function ReaderView(_props: PageProps) {
 
   return (
     <>
-      <div className="read-progress" aria-hidden="true">
-        <span style={{ width: progress.toFixed(1) + "%" }} />
-      </div>
       <a className="skip" href="#reader">
         Đến nội dung chương
       </a>
-      <Topbar page="reader" utilityOnly />
-      <main id="reader" className="sheet" tabIndex={-1}>
+      {isMobile ? (
+        <header className="rdm-topbar" aria-label="Thanh đọc truyện">
+          <a
+            href={bookUrl}
+            className="rdm-back"
+            aria-label="Về trang truyện"
+            onClick={(e) => {
+              e.preventDefault();
+              navigateBack(bookUrl);
+            }}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="20"
+              height="20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.1"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M15 18l-6-6 6-6" />
+            </svg>
+            <span>{book?.title || (localMode ? "Tệp cục bộ" : "Trang truyện")}</span>
+          </a>
+          <div className="rdm-top-acts">
+            <button
+              id="convertBtn"
+              type="button"
+              className={"rdm-pill-btn" + (!vi ? " is-active" : "")}
+              aria-pressed={vi}
+              onClick={() => void toggleClientTranslate()}
+              disabled={!chapter?.body || translating}
+            >
+              {translating ? "Đang dịch…" : vi ? "Nguyên văn" : "Dịch"}
+            </button>
+          </div>
+        </header>
+      ) : (
+        <Topbar page="reader" utilityOnly />
+      )}
+      <main
+        id="reader"
+        className={"sheet" + (isMobile ? " is-mobile" : "")}
+        tabIndex={-1}
+      >
         <article aria-labelledby="title">
-          <div className="chapter-heading reader-title-block">
-            {book?.title ? (
-              <a className="reader-book-title" href={bookUrl}>
-                {book.title}
-              </a>
-            ) : !localMode ? (
-              <div className="rd-skel rd-skel-book" aria-hidden="true" />
-            ) : null}
-            <h1 id="title" className="reader-chapter-title" aria-live="polite">
-              {chapter ? (
-                chapterLabel(chapter)
-              ) : loadError ? (
-                loadError
-              ) : (
-                <span
-                  className="rd-skel rd-skel-ch"
-                  aria-label="Đang tải chương…"
-                />
-              )}
-            </h1>
-          </div>
-          <nav className="reader-strip-nav" aria-label="Điều hướng chương">
-            <button
-              type="button"
-              disabled={!prevChapterId}
-              onClick={() => go(prevChapterId)}
-            >
-              {t("reader.prev")}
-            </button>
-            <a href={bookUrl} className="reader-strip-toc">
-              {t("reader.toc")}
-            </a>
-            <button
-              type="button"
-              disabled={!nextChapterId}
-              onClick={() => go(nextChapterId)}
-            >
-              {t("reader.next")}
-            </button>
-          </nav>
-          <div className="chapter-meta">
-            <div className="reader-action-row">
-              <button
-                id="convertBtn"
-                className="translation-toggle is-primary"
-                type="button"
-                aria-pressed={vi}
-                onClick={() => void toggleClientTranslate()}
-                disabled={!chapter?.body || translating}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="16"
-                  height="16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="m5 8 6 6" />
-                  <path d="m4 14 6-6 2-3" />
-                  <path d="M2 5h12" />
-                  <path d="M7 2h1" />
-                  <path d="m22 22-5-10-5 10" />
-                  <path d="M14 18h6" />
-                </svg>
-                <span>
-                  {translating
-                    ? t("reader.translating")
-                    : vi
-                      ? t("reader.showRaw")
-                      : t("reader.translate")}
-                </span>
-              </button>
-              <a
-                href={`/lien-he?novel=${story}`}
-                className="translation-toggle"
-                style={{ textDecoration: "none" }}
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="15"
-                  height="15"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M4 21V4" />
-                  <path d="M4 5h12l-2 4 2 4H4" />
-                </svg>
-                <span>{t("reader.report")}</span>
-              </a>
-            </div>
-            {dictStage === "loading-full" && (
-              <div style={{ marginTop: 6, fontSize: 12, opacity: 0.72 }}>
-                Đang nạp bộ từ điển vào trình duyệt…
+          {isMobile ? (
+            <>
+              <div className="rdm-ch-head">
+                <h1 id="title" className="rdm-ch-title" aria-live="polite">
+                  {chapter ? (
+                    chapterLabel(chapter)
+                  ) : loadError ? (
+                    loadError
+                  ) : (
+                    <span
+                      className="rd-skel rd-skel-ch"
+                      aria-label="Đang tải chương…"
+                    />
+                  )}
+                </h1>
+                {dictStage === "loading-full" && (
+                  <div className="rdm-dict-note">
+                    Đang nạp bộ từ điển vào trình duyệt…
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+              <nav className="rdm-simple-nav is-top" aria-label="Điều hướng chương">
+                <button
+                  type="button"
+                  disabled={!prevChapterId}
+                  onClick={() => go(prevChapterId)}
+                >
+                  ‹ Trước
+                </button>
+                <span className="rdm-nav-sep" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={() => dialog("toc")?.showModal()}
+                >
+                  Mục lục
+                </button>
+                <span className="rdm-nav-sep" aria-hidden="true" />
+                <button
+                  type="button"
+                  disabled={!nextChapterId}
+                  onClick={() => go(nextChapterId)}
+                >
+                  Sau ›
+                </button>
+              </nav>
+            </>
+          ) : (
+            <>
+              <div className="chapter-heading reader-title-block">
+                {book?.title ? (
+                  <a className="reader-book-title" href={bookUrl}>
+                    {book.title}
+                  </a>
+                ) : !localMode ? (
+                  <div className="rd-skel rd-skel-book" aria-hidden="true" />
+                ) : null}
+                <h1 id="title" className="reader-chapter-title" aria-live="polite">
+                  {chapter ? (
+                    chapterLabel(chapter)
+                  ) : loadError ? (
+                    loadError
+                  ) : (
+                    <span
+                      className="rd-skel rd-skel-ch"
+                      aria-label="Đang tải chương…"
+                    />
+                  )}
+                </h1>
+              </div>
+              <nav className="reader-strip-nav" aria-label="Điều hướng chương">
+                <button
+                  type="button"
+                  disabled={!prevChapterId}
+                  onClick={() => go(prevChapterId)}
+                >
+                  {t("reader.prev")}
+                </button>
+                <a href={bookUrl} className="reader-strip-toc">
+                  {t("reader.toc")}
+                </a>
+                <button
+                  type="button"
+                  disabled={!nextChapterId}
+                  onClick={() => go(nextChapterId)}
+                >
+                  {t("reader.next")}
+                </button>
+              </nav>
+              <div className="chapter-meta">
+                <div className="reader-action-row">
+                  <button
+                    id="convertBtn"
+                    className={"translation-toggle" + (!vi ? " is-primary" : "")}
+                    type="button"
+                    aria-pressed={vi}
+                    onClick={() => void toggleClientTranslate()}
+                    disabled={!chapter?.body || translating}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="16"
+                      height="16"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m5 8 6 6" />
+                      <path d="m4 14 6-6 2-3" />
+                      <path d="M2 5h12" />
+                      <path d="M7 2h1" />
+                      <path d="m22 22-5-10-5 10" />
+                      <path d="M14 18h6" />
+                    </svg>
+                    <span>
+                      {translating
+                        ? t("reader.translating")
+                        : vi
+                          ? t("reader.showRaw")
+                          : t("reader.translate")}
+                    </span>
+                  </button>
+                  <a
+                    href={`/lien-he?novel=${story}`}
+                    className="translation-toggle"
+                    style={{ textDecoration: "none" }}
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      width="15"
+                      height="15"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="M4 21V4" />
+                      <path d="M4 5h12l-2 4 2 4H4" />
+                    </svg>
+                    <span>{t("reader.report")}</span>
+                  </a>
+                </div>
+                {dictStage === "loading-full" && (
+                  <div style={{ marginTop: 6, fontSize: 12, opacity: 0.72 }}>
+                    Đang nạp bộ từ điển vào trình duyệt…
+                  </div>
+                )}
+              </div>
+            </>
+          )}
 
           {localMode && (
             <section
@@ -388,31 +483,290 @@ export function ReaderView(_props: PageProps) {
             )}
           </div>
         </article>
-        <nav
-          className="reader-strip-nav reader-strip-nav-bottom"
-          aria-label="Chuyển chương"
-        >
-          <button
-            id="prevBot"
-            type="button"
-            disabled={!prevChapterId}
-            onClick={() => go(prevChapterId)}
+        {isMobile ? (
+          <nav className="rdm-simple-nav is-bottom" aria-label="Chuyển chương">
+            <button
+              id="prevBot"
+              type="button"
+              disabled={!prevChapterId}
+              onClick={() => go(prevChapterId)}
+            >
+              ‹ Trước
+            </button>
+            <span className="rdm-nav-sep" aria-hidden="true" />
+            <button
+              id="tocBot"
+              type="button"
+              onClick={() => dialog("toc")?.showModal()}
+            >
+              Mục lục
+            </button>
+            <span className="rdm-nav-sep" aria-hidden="true" />
+            <button
+              id="nextBot"
+              type="button"
+              disabled={!nextChapterId}
+              onClick={() => go(nextChapterId)}
+            >
+              Sau ›
+            </button>
+          </nav>
+        ) : (
+          <nav
+            className="reader-strip-nav reader-strip-nav-bottom"
+            aria-label="Chuyển chương"
           >
-            {t("reader.prev")}
-          </button>
-          <a id="tocBot" className="reader-strip-toc" href={bookUrl}>
-            {t("reader.toc")}
-          </a>
-          <button
-            id="nextBot"
-            type="button"
-            disabled={!nextChapterId}
-            onClick={() => go(nextChapterId)}
-          >
-            {t("reader.next")}
-          </button>
-        </nav>
+            <button
+              id="prevBot"
+              type="button"
+              disabled={!prevChapterId}
+              onClick={() => go(prevChapterId)}
+            >
+              {t("reader.prev")}
+            </button>
+            <a id="tocBot" className="reader-strip-toc" href={bookUrl}>
+              {t("reader.toc")}
+            </a>
+            <button
+              id="nextBot"
+              type="button"
+              disabled={!nextChapterId}
+              onClick={() => go(nextChapterId)}
+            >
+              {t("reader.next")}
+            </button>
+          </nav>
+        )}
       </main>
+      {isMobile ? (
+        <>
+          <div
+            className={"rdm-fab-backdrop" + (mobileMenuOpen ? " is-open" : "")}
+            aria-hidden="true"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div
+            className={"rdm-fab-stack" + (mobileMenuOpen ? " is-open" : "")}
+            role="menu"
+            aria-label="Công cụ đọc"
+            aria-hidden={!mobileMenuOpen}
+          >
+            <button
+              id="saveBtn"
+              type="button"
+              className="rdm-sq-item"
+              tabIndex={mobileMenuOpen ? 0 : -1}
+              disabled={!ready}
+              aria-pressed={saved}
+              onClick={() => {
+                bookmark();
+                setMobileMenuOpen(false);
+              }}
+            >
+              <span className="rdm-sq-label">
+                {saved ? t("reader.saved") : t("reader.save")}
+              </span>
+              <span className="rdm-sq-ico is-pink" aria-hidden="true">
+                <svg viewBox="0 0 32 32" fill="none">
+                  <defs>
+                    <linearGradient id="rdm-g-pink" x1="6" y1="5" x2="26" y2="27" gradientUnits="userSpaceOnUse">
+                      <stop stopColor="#FF7585" />
+                      <stop offset="1" stopColor="#EE3E54" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M9.5 7.5A2.5 2.5 0 0 1 12 5h8a2.5 2.5 0 0 1 2.5 2.5v18.8a1 1 0 0 1-1.56.83L16 23.6l-4.94 3.53A1 1 0 0 1 9.5 26.3V7.5Z"
+                    fill="url(#rdm-g-pink)"
+                  />
+                  <rect x="13" y="10.5" width="6" height="2" rx="1" fill="#fff" opacity="0.9" />
+                </svg>
+              </span>
+            </button>
+
+            <button
+              id="tocBtn"
+              type="button"
+              className="rdm-sq-item"
+              tabIndex={mobileMenuOpen ? 0 : -1}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                dialog("toc")?.showModal();
+              }}
+            >
+              <span className="rdm-sq-label">{t("reader.toc")}</span>
+              <span className="rdm-sq-ico is-blue" aria-hidden="true">
+                <svg viewBox="0 0 32 32" fill="none">
+                  <defs>
+                    <linearGradient id="rdm-g-blue" x1="7" y1="6" x2="25" y2="26" gradientUnits="userSpaceOnUse">
+                      <stop stopColor="#77B1FF" />
+                      <stop offset="1" stopColor="#4383F5" />
+                    </linearGradient>
+                  </defs>
+                  <rect x="6.5" y="6" width="19" height="20" rx="4.5" fill="url(#rdm-g-blue)" />
+                  <rect x="10.5" y="11" width="11" height="2.2" rx="1.1" fill="#fff" opacity="0.92" />
+                  <rect x="10.5" y="15.2" width="11" height="2.2" rx="1.1" fill="#fff" opacity="0.88" />
+                  <rect x="10.5" y="19.4" width="7.5" height="2.2" rx="1.1" fill="#fff" opacity="0.85" />
+                </svg>
+              </span>
+            </button>
+
+            <button
+              id="themeBtn"
+              type="button"
+              className="rdm-sq-item"
+              tabIndex={mobileMenuOpen ? 0 : -1}
+              aria-pressed={dark}
+              onClick={cycleTheme}
+            >
+              <span className="rdm-sq-label">{themeLabel}</span>
+              <span className="rdm-sq-ico is-amber" aria-hidden="true">
+                <svg viewBox="0 0 32 32" fill="none">
+                  <defs>
+                    <linearGradient id="rdm-g-amber" x1="7" y1="6" x2="25" y2="26" gradientUnits="userSpaceOnUse">
+                      <stop stopColor="#FFD26A" />
+                      <stop offset="1" stopColor="#F59B23" />
+                    </linearGradient>
+                  </defs>
+                  {dark ? (
+                    <>
+                      <circle cx="16" cy="16" r="5.5" fill="url(#rdm-g-amber)" />
+                      <path
+                        d="M16 5.5v2.6M16 23.9v2.6M5.5 16h2.6M23.9 16h2.6M8.6 8.6l1.8 1.8M21.6 21.6l1.8 1.8M23.4 8.6l-1.8 1.8M10.4 21.6l-1.8 1.8"
+                        stroke="#F59B23"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                      />
+                    </>
+                  ) : (
+                    <path
+                      d="M23.6 19.2A8.6 8.6 0 0 1 12.8 8.4a8.8 8.8 0 1 0 10.8 10.8Z"
+                      fill="url(#rdm-g-amber)"
+                    />
+                  )}
+                </svg>
+              </span>
+            </button>
+
+            <button
+              id="fontBtn"
+              type="button"
+              className="rdm-sq-item"
+              tabIndex={mobileMenuOpen ? 0 : -1}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                dialog("font")?.showModal();
+              }}
+            >
+              <span className="rdm-sq-label">{t("reader.settings")}</span>
+              <span className="rdm-sq-ico is-purple" aria-hidden="true">
+                <svg viewBox="0 0 32 32" fill="none">
+                  <defs>
+                    <linearGradient id="rdm-g-purple" x1="7" y1="6" x2="25" y2="26" gradientUnits="userSpaceOnUse">
+                      <stop stopColor="#A892FF" />
+                      <stop offset="1" stopColor="#6E52F5" />
+                    </linearGradient>
+                  </defs>
+                  <rect x="6" y="7" width="20" height="18" rx="5" fill="url(#rdm-g-purple)" />
+                  <path
+                    d="M11.8 20.5 15.2 11.5h1.7l3.4 9h-2l-.7-2h-3.1l-.7 2h-2Zm3.3-3.6h2l-1-3-1 3Z"
+                    fill="#fff"
+                  />
+                </svg>
+              </span>
+            </button>
+
+            <button
+              id="shareBtn"
+              type="button"
+              className="rdm-sq-item"
+              tabIndex={mobileMenuOpen ? 0 : -1}
+              onClick={() => {
+                setMobileMenuOpen(false);
+                dialog("share")?.showModal();
+              }}
+            >
+              <span className="rdm-sq-label">{t("reader.share")}</span>
+              <span className="rdm-sq-ico is-green" aria-hidden="true">
+                <svg viewBox="0 0 32 32" fill="none">
+                  <defs>
+                    <linearGradient id="rdm-g-green" x1="7" y1="6" x2="25" y2="26" gradientUnits="userSpaceOnUse">
+                      <stop stopColor="#66DF8E" />
+                      <stop offset="1" stopColor="#26B966" />
+                    </linearGradient>
+                  </defs>
+                  <circle cx="21.5" cy="9.5" r="3.5" fill="url(#rdm-g-green)" />
+                  <circle cx="10.5" cy="16" r="3.5" fill="url(#rdm-g-green)" />
+                  <circle cx="21.5" cy="22.5" r="3.5" fill="url(#rdm-g-green)" />
+                  <path
+                    d="M13.5 14.3 18.5 11.2M13.5 17.7 18.5 20.8"
+                    stroke="#26B966"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                  />
+                </svg>
+              </span>
+            </button>
+
+            <a
+              id="reportBtn"
+              href={`/lien-he?novel=${story}`}
+              className="rdm-sq-item"
+              tabIndex={mobileMenuOpen ? 0 : -1}
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              <span className="rdm-sq-label">Báo cáo</span>
+              <span className="rdm-sq-ico is-coral" aria-hidden="true">
+                <svg viewBox="0 0 32 32" fill="none">
+                  <defs>
+                    <linearGradient id="rdm-g-coral" x1="8" y1="6" x2="25" y2="25" gradientUnits="userSpaceOnUse">
+                      <stop stopColor="#FF9B6A" />
+                      <stop offset="1" stopColor="#F05638" />
+                    </linearGradient>
+                  </defs>
+                  <path
+                    d="M9.5 6.5v19"
+                    stroke="#F05638"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M10.5 7.5h12.2a1 1 0 0 1 .84 1.54L21.3 12.5l2.24 3.46a1 1 0 0 1-.84 1.54H10.5v-10Z"
+                    fill="url(#rdm-g-coral)"
+                  />
+                </svg>
+              </span>
+            </a>
+          </div>
+
+          <button
+            type="button"
+            className={"rdm-fab" + (mobileMenuOpen ? " is-open" : "")}
+            aria-label={mobileMenuOpen ? "Đóng công cụ đọc" : "Mở công cụ đọc"}
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen((v) => !v)}
+          >
+            <span className="rdm-fab-glyph is-grid" aria-hidden="true">
+              <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+                <defs>
+                  <linearGradient id="rdm-fab-grad" x1="6" y1="6" x2="26" y2="26" gradientUnits="userSpaceOnUse">
+                    <stop stopColor="#FF7585" />
+                    <stop offset="1" stopColor="#EE3E54" />
+                  </linearGradient>
+                </defs>
+                <rect x="7" y="7" width="8" height="8" rx="2.6" fill="url(#rdm-fab-grad)" />
+                <rect x="17" y="7" width="8" height="8" rx="2.6" fill="url(#rdm-fab-grad)" opacity="0.62" />
+                <rect x="7" y="17" width="8" height="8" rx="2.6" fill="url(#rdm-fab-grad)" opacity="0.62" />
+                <rect x="17" y="17" width="8" height="8" rx="2.6" fill="url(#rdm-fab-grad)" />
+              </svg>
+            </span>
+            <span className="rdm-fab-glyph is-close" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+                <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />
+              </svg>
+            </span>
+          </button>
+        </>
+      ) : (
       <nav className="reader-tools" aria-label="Công cụ đọc">
         <button
           id="saveBtn"
@@ -520,6 +874,7 @@ export function ReaderView(_props: PageProps) {
           <span>{t("reader.share")}</span>
         </button>
       </nav>
+      )}
       <dialog id="tocDialog" aria-labelledby="tocTitle">
         <form method="dialog" className="dialog-head">
           <h2 id="tocTitle">Mục lục</h2>

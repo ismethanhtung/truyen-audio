@@ -11,7 +11,8 @@ import {
 import { useI18n } from "../../lib/i18n";
 import { BookCover } from "../BookCover/BookCover";
 import { MobileSubHeader } from "../MobileShell/MobileSubHeader";
-import { MobileChapterSlider } from "../MobileShell/MobileChapterSlider";
+import { MobileFilterPanel } from "../MobileShell/MobileFilterPanel";
+import { MobileFooter } from "../MobileShell/MobileFooter";
 import "../MobileShell/mobileInner.css";
 
 type Result = {
@@ -63,7 +64,6 @@ export function MobileLibrary() {
         typeof window !== "undefined" ? window.location.search : "",
       ),
   );
-  const [filtersOpen, setFiltersOpen] = useState(true);
 
   useEffect(() => {
     const read = () => setParams(new URLSearchParams(location.search));
@@ -73,7 +73,6 @@ export function MobileLibrary() {
 
   const activeStatus = normalizeStatusParam(params.get("status"));
   const activeGenre = params.get("genre") || "all";
-  const activeSort = params.get("sort") || "pick";
   const isCompletedPage = activeStatus === "completed";
 
   useEffect(() => {
@@ -116,9 +115,10 @@ export function MobileLibrary() {
 
   const items = data?.items ?? [];
   const { page = 1, pages = 1, total = items.length, genres = [] } = data || {};
-  const cleanGenres = genres.filter(
-    (g) => !/quân sự|đam mỹ|quan trường/i.test(g),
-  );
+
+  function resetFilters() {
+    commitParams(new URLSearchParams(), false);
+  }
 
   const pageNums = [...new Set([1, page - 1, page, page + 1, pages])]
     .filter((n) => n >= 1 && n <= pages)
@@ -164,109 +164,18 @@ export function MobileLibrary() {
           </div>
         </section>
 
-        {/* Filter Card (Trạng thái + Thể loại + Số chương dual slider) */}
-        <section className="qmi-card qmi-card-pad" aria-label="Bộ lọc thư viện">
-          <div className="qmi-filter-group">
-            <div className="qmi-filter-title">
-              <span>Trạng thái</span>
-              <button
-                type="button"
-                className="tt-ch-reset"
-                onClick={() => setFiltersOpen((v) => !v)}
-              >
-                {filtersOpen ? "Thu gọn" : "Mở rộng lọc"}
-              </button>
-            </div>
-            <div className="qmi-pill-wrap">
-              {[
-                ["all", "Tất cả"],
-                ["completed", "Hoàn thành"],
-                ["ongoing", "Đang ra"],
-              ].map(([v, label]) => (
-                <button
-                  key={v}
-                  type="button"
-                  className={
-                    "qmi-pill" + (activeStatus === v ? " is-active" : "")
-                  }
-                  onClick={() => change("status", v)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
+        {/* Unified Filter Bar & Collapsible Panel (same component as Tìm nhanh) */}
+        <MobileFilterPanel
+          params={params}
+          genres={genres}
+          total={total}
+          onChange={change}
+          onChangeChapters={changeChapters}
+          onReset={resetFilters}
+        />
 
-          {filtersOpen && (
-            <>
-              <div className="qmi-filter-group">
-                <div className="qmi-filter-title">
-                  <span>Thể loại</span>
-                </div>
-                <div className="qmi-pill-wrap">
-                  <button
-                    type="button"
-                    className={
-                      "qmi-pill" + (activeGenre === "all" ? " is-active" : "")
-                    }
-                    onClick={() => change("genre", "all")}
-                  >
-                    Tất cả
-                  </button>
-                  {cleanGenres.map((g) => (
-                    <button
-                      key={g}
-                      type="button"
-                      className={
-                        "qmi-pill" + (activeGenre === g ? " is-active" : "")
-                      }
-                      onClick={() => change("genre", g)}
-                    >
-                      {tGenre(g)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="qmi-filter-group">
-                <div className="qmi-filter-title">
-                  <span>Số chương</span>
-                </div>
-                <MobileChapterSlider
-                  params={params}
-                  onCommit={changeChapters}
-                />
-              </div>
-            </>
-          )}
-        </section>
-
-        {/* Results Card (Sort bar + Ảnh 4 clean horizontal book rows) */}
+        {/* Results Card (clean horizontal book rows) */}
         <section className="qmi-card" aria-label="Danh sách truyện">
-          <div className="qmi-sort-row">
-            <div className="qmi-sort-tabs">
-              {[
-                ["pick", "Đề cử"],
-                ["chapters", "Nhiều chương"],
-                ["az", "Tên A–Z"],
-              ].map(([v, label]) => (
-                <button
-                  key={v}
-                  type="button"
-                  className={
-                    "qmi-sort-btn" + (activeSort === v ? " is-active" : "")
-                  }
-                  onClick={() => change("sort", v)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <span className="qmi-count">
-              <strong>{format(total)}</strong> truyện
-            </span>
-          </div>
-
           {error ? (
             <div className="qmi-empty">{error}</div>
           ) : !data ? (
@@ -381,6 +290,7 @@ export function MobileLibrary() {
           </nav>
         )}
       </main>
+      <MobileFooter />
     </div>
   );
 }

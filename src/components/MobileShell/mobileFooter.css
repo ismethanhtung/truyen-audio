@@ -1,0 +1,219 @@
+/* ==========================================================================
+   Thong Thả Mobile Footer (.qmf-* strictly isolated for mobile <= 768px)
+   Borderless, backgroundless, warm centered brand voice.
+   Zero impact on desktop Footer (.qd-global-footer).
+   ========================================================================== */
+
+.qmf-footer {
+  --qmf-ink: #26262a;
+  --qmf-body: #595c64;
+  --qmf-muted: #93969f;
+  --qmf-red: #e5353e;
+  --qmf-pipe: rgba(0, 0, 0, 0.14);
+
+  background: transparent;
+  border: 0;
+  padding: 26px 16px calc(30px + env(safe-area-inset-bottom));
+  text-align: center;
+  font: 13px/1.5 "Be Vietnam Pro", "PingFang SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--qmf-body);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  box-sizing: border-box;
+}
+
+.qmi-page:has(.qmf-footer) {
+  padding-bottom: 0;
+}
+
+.qmf-footer *,
+.qmf-footer *::before,
+.qmf-footer *::after {
+  box-sizing: border-box;
+}
+
+.qmf-footer a {
+  color: inherit;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.qmf-footer p {
+  margin: 0;
+  padding: 0;
+}
+
+/* 1. Brand Signature */
+.qmf-sign {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  margin-bottom: 2px;
+}
+
+.qmf-brand {
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--qmf-red) !important;
+  line-height: 1.15;
+}
+
+.qmf-poetic {
+  font-size: 12px;
+  color: var(--qmf-muted);
+  letter-spacing: 0.005em;
+}
+
+/* 2. Centered Flowing Info Links */
+.qmf-nav {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  max-width: 380px;
+  gap: 6px 14px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--qmf-body);
+}
+
+.qmf-nav a {
+  padding: 2px 0;
+  transition: color 0.15s ease;
+}
+
+.qmf-nav a:active {
+  color: var(--qmf-red);
+}
+
+/* 3. Borderless Line-Art Icon + Label Quick Row */
+.qmf-quick {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px 18px;
+  margin-top: 2px;
+}
+
+.qmf-quick-item {
+  border: 0;
+  background: transparent;
+  padding: 4px 2px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--qmf-ink) !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.qmf-quick-item:active {
+  opacity: 0.65;
+  transform: scale(0.95);
+}
+
+.qmf-quick-item.is-placeholder {
+  cursor: default;
+}
+
+.qmf-quick-item.is-placeholder:active {
+  opacity: 1;
+  transform: none;
+}
+
+/* 4. Light Centered Utility Row */
+.qmf-utils {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--qmf-muted);
+}
+
+.qmf-langs {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.qmf-lang-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.qmf-dot {
+  opacity: 0.45;
+  user-select: none;
+}
+
+.qmf-langs button {
+  border: 0;
+  background: transparent;
+  padding: 2px 1px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--qmf-muted);
+  cursor: pointer;
+}
+
+.qmf-langs button.is-active {
+  color: var(--qmf-ink);
+  font-weight: 700;
+}
+
+.qmf-pipe {
+  width: 1px;
+  height: 11px;
+  background: var(--qmf-pipe);
+  display: inline-block;
+}
+
+.qmf-util-btn {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--qmf-body) !important;
+  cursor: pointer;
+}
+
+.qmf-util-btn.is-accent {
+  color: var(--qmf-red) !important;
+  font-weight: 600;
+}
+
+.qmf-util-btn:active {
+  opacity: 0.7;
+}
+
+/* 5. Soft Closing Line */
+.qmf-copy {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--qmf-muted);
+  opacity: 0.85;
+  max-width: 380px;
+}
+
+/* Dark Mode Support */
+:root[data-site-theme="dark"] .qmf-footer {
+  --qmf-ink: #eceae4;
+  --qmf-body: #aba79e;
+  --qmf-muted: #76736c;
+  --qmf-red: #ff565f;
+  --qmf-pipe: rgba(255, 255, 255, 0.14);
+}

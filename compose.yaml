@@ -32,9 +32,9 @@ services:
   app:
     build: .
     image: truyen-audio-app:latest
-    mem_limit: 768m
+    mem_limit: 1400m
     environment:
-      GOMEMLIMIT: 560MiB
+      GOMEMLIMIT: 1100MiB
       DB_DRIVER: ${DB_DRIVER:-sqlite}
       SQLITE_PATH: ${SQLITE_PATH:-/app/data/thongtha.db}
       DB_HOST: db

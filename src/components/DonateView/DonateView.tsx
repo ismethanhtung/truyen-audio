@@ -1,8 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 import { InfoNav } from "../InfoNav";
 import { Topbar } from "../Topbar/Topbar";
 import { Footer } from "../Footer/Footer";
+import { MobileSubHeader } from "../MobileShell/MobileSubHeader";
+import { MobileInfoTabs } from "../MobileShell/MobileInfoTabs";
+import { MobileFooter } from "../MobileShell/MobileFooter";
+import { useIsMobileViewport } from "../../lib/useIsMobile";
 import { useI18n } from "../../lib/i18n";
+import "../MobileShell/mobileInner.css";
 import "../CopyrightView/copyright.css";
 import "./donate.css";
 
@@ -39,7 +44,7 @@ const QR_BITS = [
 ];
 
 function SampleQR() {
-  const cells: JSX.Element[] = [];
+  const cells: ReactElement[] = [];
   for (let r = 0; r < QR_BITS.length; r++) {
     const row = QR_BITS[r];
     for (let c = 0; c < row.length; c++) {
@@ -95,6 +100,7 @@ function SampleQR() {
 }
 
 export function DonateView() {
+  const isMobile = useIsMobileViewport(768);
   const { t } = useI18n();
   const [copied, setCopied] = useState("");
   const [hasRealQr, setHasRealQr] = useState(true);
@@ -111,6 +117,92 @@ export function DonateView() {
         window.setTimeout(() => setCopied(""), 2000);
       })
       .catch(() => {});
+  }
+
+  if (isMobile) {
+    return (
+      <div className="qmi-page">
+        <MobileSubHeader title={t("info.donate")} showSearch />
+        <MobileInfoTabs currentPath="/donate" />
+        <main id="main">
+          <section className="qmi-card qmi-card-pad qmi-cr-hero">
+            <span className="qmi-cr-kicker">{t("donate.kicker")}</span>
+            <h2>{t("donate.h1")}</h2>
+            <p>{t("donate.lead")}</p>
+            <blockquote className="qmi-dn-quote">
+              <p>{t("donate.quote")}</p>
+              <footer>{t("donate.quoteBy")}</footer>
+            </blockquote>
+          </section>
+
+          <section className="qmi-card qmi-card-pad">
+            <div className="qmi-bd-sec-head">
+              <h3>{t("donate.teaTitle")}</h3>
+            </div>
+            <p className="qmi-cr-intro">{t("donate.teaBody")}</p>
+
+            <div className="qmi-dn-qr">
+              <div className="qmi-dn-qr-frame">
+                {hasRealQr ? (
+                  <img
+                    src="/donate-qr.png"
+                    alt={t("info.donate")}
+                    onError={() => setHasRealQr(false)}
+                  />
+                ) : (
+                  <SampleQR />
+                )}
+              </div>
+              <span className="qmi-dn-caption">{t("donate.qrCaption")}</span>
+            </div>
+
+            <div className="qmi-dn-bank">
+              <div className="qmi-dn-bank-head">
+                <strong>{t("donate.bankTitle")}</strong>
+                <span>{t("donate.bankSub")}</span>
+              </div>
+              {BANK_INFO.map((row) => (
+                <div key={row.label} className="qmi-dn-row">
+                  <div className="qmi-dn-val">
+                    <span>{row.label}</span>
+                    <strong>{row.value}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    className="qmi-bd-mini-btn"
+                    onClick={() => copyText(row.label, row.value)}
+                  >
+                    {copied === row.label ? t("donate.copied") : t("donate.copy")}
+                  </button>
+                </div>
+              ))}
+            </div>
+          </section>
+
+          <section className="qmi-card qmi-card-pad qmi-cr-hero">
+            <div className="qmi-bd-sec-head">
+              <h3>{t("donate.useTitle")}</h3>
+            </div>
+            <ol className="qmi-cr-steps">
+              <li>{t("donate.use1")}</li>
+              <li>{t("donate.use2")}</li>
+              <li>{t("donate.use3")}</li>
+            </ol>
+          </section>
+
+          <section className="qmi-card qmi-card-pad qmi-cr-hero">
+            <div className="qmi-bd-sec-head">
+              <h3>{t("donate.closingTitle")}</h3>
+            </div>
+            <p>{t("donate.closingBody")}</p>
+            <a href="/thu-vien" className="qmi-btn-primary qmi-cr-cta">
+              {t("donate.backLibrary")}
+            </a>
+          </section>
+        </main>
+        <MobileFooter />
+      </div>
+    );
   }
 
   return (

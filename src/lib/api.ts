@@ -73,6 +73,7 @@ export type Book = {
   title: string;
   author: string;
   originalTitle?: string;
+  hanvietTitle?: string;
   genre?: string;
   status?: string;
   description?: string;

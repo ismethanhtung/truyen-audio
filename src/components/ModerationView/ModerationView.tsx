@@ -2,7 +2,12 @@ import { useEffect, useState } from "react";
 import { InfoNav } from "../InfoNav";
 import { Topbar } from "../Topbar/Topbar";
 import { Footer } from "../Footer/Footer";
+import { MobileSubHeader } from "../MobileShell/MobileSubHeader";
+import { MobileInfoTabs } from "../MobileShell/MobileInfoTabs";
+import { MobileFooter } from "../MobileShell/MobileFooter";
+import { useIsMobileViewport } from "../../lib/useIsMobile";
 import { fetchModerationLog, format, type ModerationResponse } from "../../lib/api";
+import "../MobileShell/mobileInner.css";
 import "../CopyrightView/copyright.css";
 import "./ModerationView.css";
 
@@ -13,11 +18,16 @@ const REASON_META: Record<string, { label: string; cls: string }> = {
   rights: { label: "Bản quyền / Takedown", cls: "rights" },
 };
 
-function formatDate(ts?: number) {
-  if (!ts) return "—";
+function formatDate(ts?: number | string) {
+  if (ts == null || ts === "") return "—";
   try {
-    const ms = ts > 1e12 ? ts : ts * 1000;
-    return new Date(ms).toLocaleDateString("vi-VN", {
+    const num = Number(ts);
+    const d =
+      Number.isFinite(num) && num > 0
+        ? new Date(num > 1e12 ? num : num * 1000)
+        : new Date(String(ts));
+    if (Number.isNaN(d.getTime())) return "—";
+    return d.toLocaleDateString("vi-VN", {
       day: "2-digit",
       month: "2-digit",
       year: "numeric",
@@ -28,6 +38,7 @@ function formatDate(ts?: number) {
 }
 
 export function ModerationView() {
+  const isMobile = useIsMobileViewport(768);
   const [reason, setReason] = useState<string>("all");
   const [query, setQuery] = useState<string>("");
   const [page, setPage] = useState<number>(1);
@@ -72,6 +83,153 @@ export function ModerationView() {
     setReason(next);
     setPage(1);
   };
+
+  if (isMobile) {
+    return (
+      <div className="qmi-page">
+        <MobileSubHeader title="Nhật ký kiểm duyệt" showSearch />
+        <MobileInfoTabs currentPath="/kiem-duyet" />
+        <main id="main">
+          <section className="qmi-card qmi-card-pad qmi-cr-hero">
+            <span className="qmi-cr-kicker">THONG THẢ · 07</span>
+            <h2>Nhật ký kiểm duyệt</h2>
+            <p>
+              Danh sách các tác phẩm đã bị chặn bởi bộ lọc an toàn 3 tầng (chủ
+              quyền Việt Nam, 18+, thể loại cấm và yêu cầu bản quyền). Chỉ ghi
+              tên làm bằng chứng minh bạch — không lưu nội dung và không có link
+              đọc.
+            </p>
+          </section>
+
+          <section
+            className="qmi-mod-stats"
+            aria-label="Thống kê chặn theo nhóm"
+          >
+            {[
+              { id: "all", label: "Tất cả đã chặn", val: totalBlocked, tone: "" },
+              { id: "sovereignty", label: "Chủ quyền VN", val: sovCount, tone: "is-red" },
+              { id: "adult", label: "Nội dung 18+", val: adultCount, tone: "is-amber" },
+              { id: "category", label: "Thể loại cấm", val: catCount, tone: "is-amber" },
+              { id: "rights", label: "Bản quyền VN", val: rightsCount, tone: "is-indigo" },
+            ].map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className={
+                  `qmi-mod-stat ${s.tone}` + (reason === s.id ? " is-active" : "")
+                }
+                onClick={() => pickReason(s.id)}
+              >
+                <span>{s.label}</span>
+                <strong>{format(s.val)}</strong>
+              </button>
+            ))}
+          </section>
+
+          <section
+            className="qmi-card qmi-card-pad"
+            aria-label="Danh sách tác phẩm đã bị chặn"
+          >
+            <div className="qmi-bd-toc-search">
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  setPage(1);
+                }}
+                placeholder="Tìm tên truyện (Việt / Hán) hoặc tác giả…"
+                aria-label="Tìm trong nhật ký kiểm duyệt"
+              />
+            </div>
+            <p className="qmi-mod-summary">
+              <strong>{format(Number(data?.loggedTotal || 0))}</strong> bản ghi
+              chi tiết · <strong>{format(totalBlocked)}</strong> tổng lượt chặn
+            </p>
+
+            {error && (
+              <div className="qmi-cr-alert is-error" role="alert">
+                {error}
+              </div>
+            )}
+
+            {loading && !data ? (
+              <div className="qmi-empty">Đang tải nhật ký kiểm duyệt…</div>
+            ) : !data?.items?.length ? (
+              <div className="qmi-empty">
+                Chưa có bản ghi nào khớp bộ lọc này.
+              </div>
+            ) : (
+              <div className="qmi-mod-list">
+                {data.items.map((item) => {
+                  const meta = REASON_META[item.reason] || {
+                    label: item.reason,
+                    cls: "category",
+                  };
+                  return (
+                    <article
+                      key={`${item.reason}-${item.id}`}
+                      className="qmi-mod-item"
+                    >
+                      <div className="qmi-mod-item-top">
+                        <strong className="qmi-mod-title">
+                          {item.title || item.original_title}
+                        </strong>
+                        <span className={`qmi-mod-badge ${meta.cls}`}>
+                          {meta.label}
+                        </span>
+                      </div>
+                      {item.original_title &&
+                        item.title !== item.original_title && (
+                          <p className="qmi-mod-orig">{item.original_title}</p>
+                        )}
+                      <p className="qmi-mod-meta">
+                        {item.author || "—"} · {item.matched_rule || "—"} ·{" "}
+                        {item.provider || "—"} · {formatDate(item.created_at)}
+                      </p>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="qmi-mod-pager">
+              <span>
+                Trang {data?.page || 1}/{data?.pages || 1} (
+                {format(Number(data?.total || 0))} mục)
+              </span>
+              <div className="qmi-bd-toc-btns">
+                <button
+                  type="button"
+                  className="qmi-bd-mini-btn"
+                  disabled={(data?.page || 1) <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  ‹ Trước
+                </button>
+                <button
+                  type="button"
+                  className="qmi-bd-mini-btn"
+                  disabled={!data || data.page >= data.pages}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Sau ›
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <p className="qmi-cr-hint" style={{ marginTop: 14, padding: "0 12px" }}>
+            Phát hiện tác phẩm vi phạm chưa có trong danh sách?{" "}
+            <a href="/lien-he" className="qmi-cr-link">
+              Gửi yêu cầu gỡ bỏ tại đây →
+            </a>
+          </p>
+        </main>
+        <MobileFooter />
+      </div>
+    );
+  }
 
   return (
     <div className="cr-page">

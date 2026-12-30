@@ -19,10 +19,14 @@ import { Footer } from "../Footer/Footer";
 import { Topbar } from "../Topbar/Topbar";
 import { SiteIcon } from "../SiteIcon";
 import { BookCover } from "../BookCover/BookCover";
+import { MobileBookView } from "./MobileBookView";
+import { useIsMobileViewport } from "../../lib/useIsMobile";
 import { useI18n } from "../../lib/i18n";
 import {
+  readTranslateOptIn,
   translateChapterLocally,
   warmupClientDict,
+  writeTranslateOptIn,
 } from "../../lib/clientTranslator";
 import type { PageProps } from "../../App";
 import "./book.css";
@@ -54,6 +58,7 @@ function sourceShortCode(
 }
 
 export function BookView(_props: PageProps) {
+  const isMobile = useIsMobileViewport(768);
   const { t, tGenre, tStatus } = useI18n();
   const [id, setId] = useState(""),
     [sourceId, setSourceId] = useState<number>(0),
@@ -68,7 +73,9 @@ export function BookView(_props: PageProps) {
       src: "",
       text: "",
     }),
-    [showRawSynopsis, setShowRawSynopsis] = useState(false),
+    [showRawSynopsis, setShowRawSynopsis] = useState(
+      () => !readTranslateOptIn(),
+    ),
     [synBusy, setSynBusy] = useState(false);
 
   useEffect(() => {
@@ -159,11 +166,19 @@ export function BookView(_props: PageProps) {
     else if (demo) location.replace("/test/ben-ke/");
   }, [b]);
 
-  // Auto-translate ephemeral RAM synopsis locally in browser Web Worker by default
+  // Translate ephemeral RAM synopsis locally once user has opted in (remembered in localStorage)
   const rawSynopsis = b?.ephemeralDescription || "";
   useEffect(() => {
-    setShowRawSynopsis(false);
+    setShowRawSynopsis(!readTranslateOptIn());
   }, [rawSynopsis, numericId]);
+
+  const toggleSynopsisTranslate = () => {
+    setShowRawSynopsis((prev) => {
+      const nextShowRaw = !prev;
+      writeTranslateOptIn(!nextShowRaw);
+      return nextShowRaw;
+    });
+  };
 
   useEffect(() => {
     if (!rawSynopsis || showRawSynopsis) {
@@ -228,6 +243,46 @@ export function BookView(_props: PageProps) {
         (pos.paragraph ? (activeSid ? "&p=" : "?p=") + pos.paragraph : "")
       : href(chapters[0]?.id || 1)
     : "#muc-luc";
+
+  if (isMobile) {
+    return (
+      <MobileBookView
+        id={id}
+        isNumeric={isNumeric}
+        book={b}
+        error={error}
+        sources={sources}
+        activeSid={activeSid}
+        selectSource={selectSource}
+        sourceShortCode={sourceShortCode}
+        healthBadge={healthBadge}
+        pos={pos}
+        isSaved={isSaved}
+        shelfBusy={shelfBusy}
+        shelfMsg={shelfMsg}
+        toggleShelf={() => void toggleShelf()}
+        firstReadHref={firstReadHref}
+        chapters={chapters}
+        matches={matches}
+        groups={groups}
+        hasLast={Boolean(last)}
+        displayNum={displayNum}
+        chapterHref={href}
+        query={query}
+        onSearch={search}
+        reverse={reverse}
+        onToggleReverse={() => sort((v) => !v)}
+        onRefreshToc={() => setRefreshTick((n) => n + 1)}
+        rawSynopsis={rawSynopsis}
+        activeViSynopsis={activeViSynopsis}
+        showRawSynopsis={showRawSynopsis}
+        synBusy={synBusy}
+        onToggleRawSynopsis={toggleSynopsisTranslate}
+        authorName={authorName}
+        sameAuthorBooks={sameAuthorBooks}
+      />
+    );
+  }
 
   return (
     <div className="qdb-page">
@@ -610,9 +665,14 @@ export function BookView(_props: PageProps) {
                     {rawSynopsis && (
                       <button
                         type="button"
-                        className="qdb-fbtn"
+                        className={
+                          "qdb-fbtn" +
+                          (!synBusy && (showRawSynopsis || !activeViSynopsis)
+                            ? " is-primary"
+                            : "")
+                        }
                         disabled={synBusy}
-                        onClick={() => setShowRawSynopsis((prev) => !prev)}
+                        onClick={toggleSynopsisTranslate}
                       >
                         <svg
                           viewBox="0 0 24 24"

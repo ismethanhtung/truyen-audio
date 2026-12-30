@@ -2,8 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-EC2_HOST="${EC2_HOST:-ec2-user@52.77.72.207}"
-EC2_KEY="${EC2_KEY:-/Users/thanhtung/Downloads/key-pair/tung-ec2.pem}"
+EC2_HOST="${EC2_HOST:-ec2-user@47.131.178.152}"
+EC2_KEY="${EC2_KEY:-/Users/thanhtung/Downloads/key-pair/thongtha-sg-new.pem}"
 EC2_ARCH="${EC2_ARCH:-arm64}"
 EC2_DIR="${EC2_DIR:-~/truyen-audio}"
 

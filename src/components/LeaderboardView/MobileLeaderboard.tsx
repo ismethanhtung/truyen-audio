@@ -8,6 +8,7 @@ import {
 } from "../../lib/api";
 import { BookCover } from "../BookCover/BookCover";
 import { MobileSubHeader } from "../MobileShell/MobileSubHeader";
+import { MobileFooter } from "../MobileShell/MobileFooter";
 import "../MobileShell/mobileInner.css";
 
 type BoardId = "pick" | "reads" | "chapters" | "sources";
@@ -120,6 +121,7 @@ export function MobileLeaderboard() {
       "",
       window.location.pathname + (qs.size ? "?" + qs : ""),
     );
+    window.dispatchEvent(new Event("thongtha-url-change"));
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
@@ -278,6 +280,7 @@ export function MobileLeaderboard() {
           </section>
         )}
       </main>
+      <MobileFooter />
     </div>
   );
 }

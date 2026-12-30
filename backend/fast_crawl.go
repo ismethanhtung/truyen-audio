@@ -165,8 +165,8 @@ func purgeAllNovels(ctx context.Context, db *sql.DB, confirm string) (object, er
 			"DELETE FROM compliance_metrics",
 			"INSERT INTO novels_fts(novels_fts) VALUES('delete-all')",
 			`CREATE TRIGGER IF NOT EXISTS novels_ad AFTER DELETE ON novels BEGIN
-				INSERT INTO novels_fts(novels_fts, rowid, title_norm, author_norm, original_title, original_author)
-				VALUES ('delete', old.id, old.title_norm, old.author_norm, old.original_title, old.original_author);
+				INSERT INTO novels_fts(novels_fts, rowid, title_norm, hanviet_norm, author_norm, search_extra, original_title, original_author)
+				VALUES ('delete', old.id, old.title_norm, old.hanviet_norm, old.author_norm, old.search_extra, old.original_title, old.original_author);
 			END`,
 			"PRAGMA foreign_keys = ON",
 		}

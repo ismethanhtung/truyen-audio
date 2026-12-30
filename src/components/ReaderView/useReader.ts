@@ -11,9 +11,11 @@ import {
 } from "../../lib/api";
 import {
   clearOverrideCache,
+  readTranslateOptIn,
   subscribeDictStage,
   translateChapterLocally,
   warmupClientDict,
+  writeTranslateOptIn,
   type DictStage,
   type DictStatus,
 } from "../../lib/clientTranslator";
@@ -60,7 +62,7 @@ export function useReader() {
   const [story, setStory] = useState(0),
     [seq, select] = useState(0),
     [sourceId, setSourceId] = useState(0),
-    [autoTranslate, setAutoTranslate] = useState(true),
+    [autoTranslate, setAutoTranslate] = useState(() => readTranslateOptIn()),
     [translating, setTranslating] = useState(false),
     [translated, setTranslated] = useState<{
       key: string;
@@ -217,7 +219,11 @@ export function useReader() {
 
   function toggleClientTranslate() {
     if (!rawBody) return;
-    setAutoTranslate((prev) => !prev);
+    setAutoTranslate((prev) => {
+      const next = !prev;
+      writeTranslateOptIn(next);
+      return next;
+    });
   }
 
   // Automatically translate the active chapter locally on device when autoTranslate is enabled

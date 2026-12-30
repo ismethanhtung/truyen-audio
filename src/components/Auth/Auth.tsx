@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 import { AccountCard } from "./AccountCard";
 import { Topbar } from "../Topbar/Topbar";
+import { MobileSubHeader } from "../MobileShell/MobileSubHeader";
+import { useIsMobileViewport } from "../../lib/useIsMobile";
 import { api, getSession, sessionToken, type Session } from "../../lib/api";
 import { useI18n } from "../../lib/i18n";
 import type { PageProps } from "../../App";
+import "../MobileShell/mobileInner.css";
 import "./account.css";
 
 function safeNext() {
@@ -14,6 +17,7 @@ function safeNext() {
 
 export function Auth({ active }: PageProps) {
   const { t } = useI18n();
+  const isMobile = useIsMobileViewport(768);
   const [session, setSession] = useState<Session>();
   const [error, setError] = useState("");
   const [registration, setRegistration] = useState(active === "register");
@@ -61,6 +65,43 @@ export function Auth({ active }: PageProps) {
     if (window.location.pathname + window.location.search !== dest) {
       history.replaceState(null, "", dest);
     }
+  }
+
+  const mobileTitle = registration
+    ? t("nav.register")
+    : active === "account"
+      ? t("nav.myAccount")
+      : t("nav.login");
+
+  if (isMobile) {
+    return (
+      <div className="qmi-page qmi-auth-page">
+        <MobileSubHeader title={mobileTitle} showSearch={false} />
+        <main className="account-layout is-mobile">
+          <section className="account-card is-mobile" aria-labelledby="page-title">
+            <div className="account-brand">
+              <img src="/icons/thong-tha-flag.svg" alt="" />
+              <div>
+                <strong>
+                  {registration ? t("auth.registerTitle") : t("auth.loginTitle")}
+                </strong>
+                <span>{t("auth.subtitle")}</span>
+              </div>
+            </div>
+            <AccountCard
+              registration={registration}
+              onSwitchMode={switchMode}
+              next={next}
+              session={session}
+              token={token}
+              error={error}
+              api={api}
+            />
+            <noscript>Hãy bật JavaScript để đăng nhập.</noscript>
+          </section>
+        </main>
+      </div>
+    );
   }
 
   return (

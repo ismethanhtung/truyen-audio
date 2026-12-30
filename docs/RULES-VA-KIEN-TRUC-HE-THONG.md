@@ -12,7 +12,7 @@ Hệ thống **Thong Thả** được thiết kế để đạt điểm cân b�
 
 1. **Zero-Storage Nội dung:** Không bao giờ lưu trữ nội dung chương, bản dịch chương, tệp ảnh bìa nhị phân, văn án sao chép hay tệp âm thanh (Audio) trên MySQL/SQLite, Cloudflare R2, Redis hay CDN. *(Chỉ lưu chuỗi `cover_url` ngoài dưới dạng metadata tham chiếu trong DB, không tải/lưu tệp ảnh trên máy chủ và `/api/books/*/cover` trả `410 Gone`; giao diện có thể hiển thị tạm trực tiếp từ `cover_url` kèm khung bìa chữ dự phòng khi thiếu/lỗi tải.)*
 2. **Fetch-on-Click Tuyệt đối:** **Chỉ khi người dùng chủ động nhấn vào 1 chương cụ thể**, máy chủ mới tải đơn lẻ đúng chương đó vào RAM, quét an toàn và trả về nguyên văn tiếng Trung rồi giải phóng RAM ngay.
-3. **Client-Side Local Translation:** Máy chủ không dịch nội dung chương và luôn trả nguyên văn tiếng Trung (`engine: "raw"`). Web Worker (`src/lib/vietphrase.worker.ts`) chạy 100% trên trình duyệt người dùng tự động dịch cục bộ văn án tạm và chương đang mở (kèm nút chuyển về nguyên văn gốc bất cứ lúc nào), không lưu bản dịch trên máy chủ hay `localStorage`.
+3. **Client-Side Opt-In Translation (nhớ tùy chọn trên trình duyệt):** Máy chủ không dịch nội dung chương và luôn trả nguyên văn tiếng Trung (`engine: "raw"`). Lần đầu truy cập mặc định hiển thị nguyên văn; khi người dùng chủ động nhấn nút Dịch 1 lần, Web Worker (`src/lib/vietphrase.worker.ts`) dịch 100% trên trình duyệt và ghi nhớ cờ bật dịch trong `localStorage` cho các lần mở sau (kèm nút chuyển về nguyên văn bất cứ lúc nào), không lưu bản dịch trên máy chủ hay DB.
 4. **Lọc Cứng Chủ quyền & 18+ ở cả 2 đầu:** Chặn ngay từ khâu lập chỉ mục dữ kiện và chặn tiếp trên RAM khi truyền chương (`HTTP 451`).
 5. **Trung thực Tuyệt đối:** Mọi thông tin công bố trên trang `/ban-quyen` phải khớp **100%** với mã nguồn đang chạy.
 
@@ -81,10 +81,10 @@ Mọi request tới `GET /api/books/{id}/{seq}` bắt buộc đi qua chuỗi 6 c
 
 ---
 
-### Luồng E — Dịch Cục Bộ Trên Trình Duyệt (Client-Side Web Worker)
+### Luồng E — Dịch Cục Bộ Trên Trình Duyệt (Client-Side Opt-In, Ghi Nhớ Cục Bộ)
 
 1. **Máy chủ chỉ trả nguyên văn:** API chương và văn án tạm luôn trả nguyên văn tiếng Trung (`engine: "raw"`).
-2. **Tự động dịch cục bộ trên thiết bị (kèm nút xem nguyên văn):** Khi văn án tạm (`/truyen/{id}`) hoặc chương đang mở (`/truyen/{id}/chuong/{seq}`) tải xong, Web Worker (`src/lib/vietphrase.worker.ts`) chạy trên CPU máy người dùng sẽ tự động chuyển ngữ ngay sang tiếng Việt (người dùng luôn có nút **`[Xem nguyên văn]`** để chuyển lại văn bản gốc bất cứ lúc nào):
+2. **Mặc định nguyên văn lần đầu — nhớ tùy chọn khi người dùng bật Dịch:** Lần đầu mở văn án (`/truyen/{id}`) hoặc chương (`/truyen/{id}/chuong/{seq}`), trình duyệt hiển thị nguyên văn tiếng Trung kèm nút **`[Dịch]`** nổi bật. Khi người dùng chủ động nhấn nút Dịch 1 lần, Web Worker (`src/lib/vietphrase.worker.ts`) trên CPU máy người dùng dịch sang tiếng Việt và lưu cờ tùy chọn vào `localStorage` (`thongtha-client-translate-optin`) để các chương/văn án mở sau tự dịch sẵn (luôn có nút **`[Nguyên văn]`** để tắt bất cứ lúc nào):
    - Nạp bộ từ điển `dict/HanViet.txt`, `dict/Blacklist.txt`, `dict/bundle.tsv` (tải 1 lần duy nhất từ `/api/dict/*` dạng nén gzip sẵn và lưu cache bộ từ điển trong `IndexedDB` của trình duyệt) + Name riêng của truyện (`/api/dict/overrides`).
    - Chuyển ngữ toàn bộ chương sang tiếng Việt ngay trên RAM của tab trình duyệt.
 3. **Không lưu trữ bản dịch & Không gửi về Server:**
