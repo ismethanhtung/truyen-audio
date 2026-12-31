@@ -972,7 +972,11 @@ func ensureSourceTOC(ctx context.Context, db *sql.DB, src novelSourceRow, forceR
 
 	fetchCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
+	endSpan := startObsSpan(ctx, "upstream.fetch_toc", "upstream", src.Provider)
+	t0 := time.Now()
 	entries, err := prov.FetchTOC(fetchCtx, src.ExternalID, src.SourceURL)
+	obs.recordProviderCall(src.Provider, "toc", time.Since(t0), err, false)
+	endSpan("", err)
 	if err != nil {
 		// If we already had cached chapters, keep serving them gracefully!
 		if existing > 0 {
@@ -1139,7 +1143,11 @@ func startBookMetadata(ctx context.Context, prov NovelProvider, src novelSourceR
 		defer close(result)
 		fetchCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 		defer cancel()
+		endSpan := startObsSpan(ctx, "upstream.fetch_meta", "upstream", src.Provider)
+		t0 := time.Now()
 		meta, err := prov.FetchMetadata(fetchCtx, src.ExternalID, src.SourceURL)
+		obs.recordProviderCall(src.Provider, "meta", time.Since(t0), err, false)
+		endSpan("", err)
 		if err == nil {
 			result <- meta
 		}
@@ -1236,9 +1244,12 @@ func loadTranslatedSourceTOC(ctx context.Context, db *sql.DB, sourceID, tocFetch
 		tocTitleCacheMu.RLock()
 		if hit, ok := tocTitleCacheMap[sourceID]; ok && hit.fetchedAt == tocFetchedAt && hit.dictVer == dVer {
 			tocTitleCacheMu.RUnlock()
+			obs.caches.TOCHits.Add(1)
+			startObsSpan(ctx, "cache.toc_titles", "cache", fmt.Sprintf("%d chapters", len(hit.rows)))("hit", nil)
 			return hit.rows, nil
 		}
 		tocTitleCacheMu.RUnlock()
+		obs.caches.TOCMisses.Add(1)
 	}
 
 	chRows, cerr := rows(ctx, db, `
@@ -1568,7 +1579,11 @@ func pullChapterFromSource(ctx context.Context, db *sql.DB, src novelSourceRow, 
 
 	// Pull single chapter strictly into RAM — zero DB storage, zero R2 cache!
 	fetchCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
+	endFetch := startObsSpan(ctx, "upstream.fetch_chapter", "upstream", fmt.Sprintf("%s ch.%d", src.Provider, seq))
+	tFetch := time.Now()
 	body, ferr := prov.FetchChapter(fetchCtx, src.ExternalID, src.SourceURL, chExtID)
+	obs.recordProviderCall(src.Provider, "chapter", time.Since(tFetch), ferr, false)
+	endFetch("", ferr)
 	cancel()
 	if ferr != nil {
 		return nil, origTitle, ferr
@@ -1579,11 +1594,14 @@ func pullChapterFromSource(ctx context.Context, db *sql.DB, src novelSourceRow, 
 	}
 
 	// Layer 1 + Tier 3: RAM Content Safety Firewall (sovereignty + explicit 18+ filter + auto-quarantine)
+	endSafe := startObsSpan(ctx, "safety.firewall", "safety", fmt.Sprintf("%d chars", utf8.RuneCountInString(rawBody)))
 	if blocked, reason := checkContentSafety(origTitle + "\n" + rawBody); blocked {
+		endSafe("error", errContentBlocked)
 		recordComplianceBlock(ctx, db, reason, 1)
 		go recordChapterSafetyHit(context.Background(), db, src.NovelID, seq, origTitle, "", reason)
 		return nil, origTitle, errContentBlocked
 	}
+	endSafe("ok", nil)
 
 	// Layer 6: Always return original raw Chinese text; translation runs opt-in on user's device.
 	res := object{
@@ -1709,6 +1727,8 @@ func GetNovelChapter(ctx context.Context, db *sql.DB, novelID int64, seq int, pr
 			continue
 		}
 		if altRes, _, altErr := pullChapterFromSource(ctx, db, alt, seq, storyDictID, false, false); altErr == nil {
+			obs.recordProviderCall(alt.Provider, "chapter", 0, nil, true)
+			startObsSpan(ctx, "upstream.failover", "upstream", activeSrc.Provider+" -> "+alt.Provider)("failover", nil)
 			if obj, ok := altRes.(object); ok {
 				obj["failoverFrom"] = activeSrc.Provider
 			}
@@ -2152,6 +2172,8 @@ func ListFeaturedBooks(ctx context.Context, db *sql.DB) ([]map[string]any, error
 		stale := time.Since(featuredCacheAt) >= 5*time.Minute
 		featuredCacheMu.RUnlock()
 		if stale {
+			obs.caches.BooksStale.Add(1)
+			startObsSpan(ctx, "cache.books", "cache", "featured 60")("stale", nil)
 			featuredCacheMu.Lock()
 			if !featuredCacheRefreshing {
 				featuredCacheRefreshing = true
@@ -2167,12 +2189,18 @@ func ListFeaturedBooks(ctx context.Context, db *sql.DB) ([]map[string]any, error
 				}()
 			}
 			featuredCacheMu.Unlock()
+		} else {
+			obs.caches.BooksHits.Add(1)
+			startObsSpan(ctx, "cache.books", "cache", "featured 60")("hit", nil)
 		}
 		return cached, nil
 	}
 	featuredCacheMu.RUnlock()
-
-	return queryFeaturedBooks(ctx, db)
+	obs.caches.BooksMisses.Add(1)
+	endSpan := startObsSpan(ctx, "db.query_featured", "db", "featured 60")
+	res, err := queryFeaturedBooks(ctx, db)
+	endSpan("miss", err)
+	return res, err
 }
 
 func queryFeaturedBooks(ctx context.Context, db *sql.DB) ([]map[string]any, error) {
@@ -2417,6 +2445,8 @@ func GetLibraryStats(ctx context.Context, db *sql.DB) (object, error) {
 		stale := time.Since(statsCacheAt) >= 10*time.Minute
 		statsCacheMu.RUnlock()
 		if stale {
+			obs.caches.StatsStale.Add(1)
+			startObsSpan(ctx, "cache.stats", "cache", "library stats")("stale", nil)
 			statsCacheMu.Lock()
 			if !statsCacheRefreshing {
 				statsCacheRefreshing = true
@@ -2432,12 +2462,18 @@ func GetLibraryStats(ctx context.Context, db *sql.DB) (object, error) {
 				}()
 			}
 			statsCacheMu.Unlock()
+		} else {
+			obs.caches.StatsHits.Add(1)
+			startObsSpan(ctx, "cache.stats", "cache", "library stats")("hit", nil)
 		}
 		return cached, nil
 	}
 	statsCacheMu.RUnlock()
-
-	return queryLibraryStats(ctx, db)
+	obs.caches.StatsMisses.Add(1)
+	endSpan := startObsSpan(ctx, "db.query_stats", "db", "library stats")
+	res, err := queryLibraryStats(ctx, db)
+	endSpan("miss", err)
+	return res, err
 }
 
 func queryLibraryStats(ctx context.Context, db *sql.DB) (object, error) {

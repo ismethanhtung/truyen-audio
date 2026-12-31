@@ -3,6 +3,7 @@ import { ImportPanel } from "./ImportPanel";
 import { CatalogPanel } from "./CatalogPanel";
 import { UsersPanel } from "./UsersPanel";
 import { OverviewPanel } from "./OverviewPanel";
+import { ObservabilityPanel } from "./ObservabilityPanel";
 import { SourcesPanel } from "./SourcesPanel";
 import { CompliancePanel } from "./CompliancePanel";
 import { TakedownsPanel } from "./TakedownsPanel";
@@ -15,6 +16,7 @@ import { post, request, type Job, errorMessage } from "./client";
 import "./studio.css";
 
 const VALID_TABS = new Set([
+  "observability",
   "overview",
   "users",
   "sources",
@@ -29,7 +31,7 @@ const VALID_TABS = new Set([
 ]);
 
 export function Studio() {
-  const [tab, setTab] = useState("catalog2");
+  const [tab, setTab] = useState("observability");
   const [job, setJob] = useState<Job>();
   const [books, setBooks] = useState<Book[]>([]);
   const [editing, edit] = useState<Book>();
@@ -48,7 +50,7 @@ export function Studio() {
     history.replaceState(
       null,
       "",
-      id === "catalog2" ? location.pathname : location.pathname + "#" + id,
+      id === "observability" ? location.pathname : location.pathname + "#" + id,
     );
     if (id === "library") void refresh();
   }
@@ -110,6 +112,7 @@ export function Studio() {
           <output id="message" role="status">
             {message}
           </output>
+          {tab === "observability" && <ObservabilityPanel onNavigate={view} />}
           {tab === "overview" && <OverviewPanel onNavigate={view} />}
           {tab === "users" && <UsersPanel />}
           {tab === "sources" && <SourcesPanel onNavigate={view} />}

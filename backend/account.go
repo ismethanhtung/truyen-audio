@@ -97,13 +97,16 @@ func allowed(r *http.Request, key string, max int, d time.Duration) bool {
 	if a.n == 0 || nowT.After(a.until) {
 		a = attempt{n: 1, until: nowT.Add(d)}
 		limits[bucket] = a
+		obs.recordRateLimitDecision(key, ip, true)
 		return true
 	}
 	if a.n >= max {
+		obs.recordRateLimitDecision(key, ip, false)
 		return false
 	}
 	a.n++
 	limits[bucket] = a
+	obs.recordRateLimitDecision(key, ip, true)
 	return true
 }
 

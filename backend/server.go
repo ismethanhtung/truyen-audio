@@ -120,6 +120,10 @@ var bookPath = regexp.MustCompile("^/api/books/([0-9]+)$")
 var pagePath = regexp.MustCompile("^/api/pages/([a-z0-9]+)$")
 
 func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	obs.wrapHTTP(w, r, s.serveHTTPInner)
+}
+
+func (s Server) serveHTTPInner(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Thongtha-Backend", "go")
 	path := r.URL.Path
 	if strings.Contains(path, "..") || strings.ContainsAny(path, "\\\x00") || r.URL.RawPath != "" {
@@ -197,6 +201,9 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		w.Header().Set("CDN-Cache-Control", "no-store")
 		s.account(w, r)
+		return
+	case "/api/t":
+		handleTelemetryBeacon(w, r)
 		return
 	case "/api/takedown":
 		handleTakedown(w, r, s.DB)

@@ -215,6 +215,7 @@ func run() error {
 	}
 	defer listener.Close()
 	if app.DB != nil {
+		initObservability(ctx, app.DB)
 		prewarmPublicCatalogCaches(app.DB)
 		resumeCrawls(app.DB)
 		startAutoDeltaSyncScheduler(ctx, app.DB)
@@ -228,6 +229,9 @@ func run() error {
 	select {
 	case err = <-failed:
 	case <-ctx.Done():
+		if app.DB != nil {
+			flushObservabilityToDB(app.DB)
+		}
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		err = srv.Shutdown(shutdown)

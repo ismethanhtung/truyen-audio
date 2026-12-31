@@ -373,10 +373,17 @@ func getFTSQueryCandidates(ctx context.Context, db *sql.DB, rawQuery string) (*f
 	if ftsCacheDB == db {
 		if ent, ok := ftsCacheMap[cacheKey]; ok && time.Since(ent.at) < 60*time.Second {
 			ftsCacheMu.RUnlock()
+			obs.caches.FTSHits.Add(1)
+			startObsSpan(ctx, "cache.fts_candidates", "cache", fmt.Sprintf("%d rowids", len(ent.allIDs)))("hit", nil)
 			return ent, nil
 		}
 	}
 	ftsCacheMu.RUnlock()
+	obs.caches.FTSMisses.Add(1)
+	endFTSSpan := startObsSpan(ctx, "search.fts5_stream", "search", cut(rawQuery, 40))
+	defer func() {
+		endFTSSpan("ok", nil)
+	}()
 
 	qNormY := preferYSyllables(qNorm)
 	exactPins := make(map[uint32]struct{}, 16)
@@ -527,12 +534,14 @@ func executeSQLiteFullSearch(
 	if !ensureSearchMetaLoaded(ctx, db) {
 		return nil, false, nil
 	}
+	searchT0 := time.Now()
 
 	cand, err := getFTSQueryCandidates(ctx, db, q)
 	if err != nil {
 		return nil, false, err
 	}
 	if len(cand.allIDs) == 0 {
+		obs.recordSearchQuery(q, 0, time.Since(searchT0))
 		return object{"total": 0, "page": 1, "pages": 1, "genres": genres, "items": []map[string]any{}}, true, nil
 	}
 
@@ -546,9 +555,11 @@ func executeSQLiteFullSearch(
 	rightsMemCache.RUnlock()
 
 	// Resolve normalized filter predicates for ultra-fast tight loop
+	endRamSpan := startObsSpan(ctx, "search.ram_filter_sort", "search", fmt.Sprintf("%d candidates", len(cand.allIDs)))
 	globalSearchMeta.mu.RLock()
 	if globalSearchMeta.db != db || !globalSearchMeta.loaded {
 		globalSearchMeta.mu.RUnlock()
+		endRamSpan("miss", nil)
 		return nil, false, nil
 	}
 	var wantGenreID uint8
@@ -556,6 +567,7 @@ func executeSQLiteFullSearch(
 		wantGenreID = globalSearchMeta.genreToID[genreFilter]
 		if wantGenreID == 0 {
 			globalSearchMeta.mu.RUnlock()
+			endRamSpan("ok", nil)
 			return object{"total": 0, "page": 1, "pages": 1, "genres": genres, "items": []map[string]any{}}, true, nil
 		}
 	}
@@ -710,6 +722,8 @@ func executeSQLiteFullSearch(
 	offset := (page - 1) * limit
 
 	if total == 0 || offset >= total {
+		endRamSpan("ok", nil)
+		obs.recordSearchQuery(q, total, time.Since(searchT0))
 		return object{"total": total, "page": page, "pages": pages, "genres": genres, "items": []map[string]any{}}, true, nil
 	}
 
@@ -729,6 +743,7 @@ func executeSQLiteFullSearch(
 		}
 		return a.id > b.id
 	})
+	endRamSpan("ok", nil)
 
 	// For default relevance pages 1..3, refine the top window (up to 180 IDs) using exact SQLite
 	// string relevance (catching exact `author_norm` & `INSTR(hanviet_norm, q)` matches!) in ~0.8ms.
@@ -780,6 +795,7 @@ func executeSQLiteFullSearch(
 	qArgs = append(qArgs, sqlOrderArgs...)
 	qArgs = append(qArgs, sqlLimit, sqlOffset)
 
+	endPK := startObsSpan(ctx, "db.pk_hydrate", "db", fmt.Sprintf("%d rows", len(fetchIDs)))
 	items, err := rows(ctx, db, `
 		SELECT n.id, n.title, n.author, n.original_title AS originalTitle,
 		       n.genre, n.status, '' AS description,
@@ -804,9 +820,11 @@ func executeSQLiteFullSearch(
 		ORDER BY `+sqlOrder+`
 		LIMIT ? OFFSET ?`,
 		qArgs...)
+	endPK("", err)
 	if err != nil {
 		return nil, false, err
 	}
+	obs.recordSearchQuery(q, total, time.Since(searchT0))
 
 	filtered := make([]map[string]any, 0, len(items))
 	missingCoverIDs := make([]any, 0)

@@ -10,6 +10,7 @@ const icons = {
   play: "M6 4L20 12L6 20Z",
   stop: "M5 5H19V19H5Z",
   user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8",
+  activity: "M3 12h4l3-8 4 16 3-8h4",
 };
 export function Icon({ name }: { name: keyof typeof icons }) {
   return (

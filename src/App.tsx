@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { recordNavVisit, syncCurrentNavUrl } from "./lib/mobileNav";
+import { initTelemetry, trackPageview } from "./lib/telemetry";
 
 const LandingPage = lazy(() =>
   import("./components/LandingPage/LandingPage").then((m) => ({
@@ -77,11 +78,16 @@ export function App() {
 
   useEffect(() => {
     recordNavVisit();
+    initTelemetry();
     const onPop = () => {
       setPath(window.location.pathname);
       recordNavVisit();
+      trackPageview(window.location.pathname);
     };
-    const onUrlChange = () => syncCurrentNavUrl();
+    const onUrlChange = () => {
+      syncCurrentNavUrl();
+      trackPageview(window.location.pathname);
+    };
     window.addEventListener("popstate", onPop);
     window.addEventListener("thongtha-url-change", onUrlChange);
     return () => {

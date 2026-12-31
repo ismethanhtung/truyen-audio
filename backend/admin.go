@@ -48,6 +48,10 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 			s.serveSPA(w, r)
 			return
 		}
+		if action == "metrics" {
+			servePrometheusMetrics(w, db)
+			return
+		}
 		if m := adminCover.FindStringSubmatch(r.URL.Path); m != nil {
 			if cover(ctx, db, w, m[1]) != nil {
 				http.NotFound(w, r)
@@ -240,6 +244,17 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 	case "translation/undo":
 		res, e := undoTranslation(ctx, db, in.ID, in.Filter)
 		result, err = res, e
+	case "observability/summary":
+		res, e := adminObservabilitySummary(ctx, db, in.Filter)
+		result, err = res, e
+	case "observability/traces":
+		result = adminObservabilityTraces(in.Filter, in.Query)
+	case "observability/logs":
+		var since uint64
+		if in.ID > 0 {
+			since = uint64(in.ID)
+		}
+		result = adminObservabilityLogs(in.Filter, in.Section, in.Query, since)
 	case "users":
 		var uTerms []string
 		var uArgs []any
@@ -283,11 +298,23 @@ func (s Server) admin(w http.ResponseWriter, r *http.Request) {
 			return "(SELECT COALESCE(SUM(data_length + index_length),0) FROM information_schema.tables WHERE table_schema=DATABASE()) AS db_bytes"
 		}())
 		if e == nil && isSQLite() {
-			if fi, serr := os.Stat(env("SQLITE_PATH", "/app/data/thongtha.db")); serr == nil {
+			dbPath := env("SQLITE_PATH", "/app/data/thongtha.db")
+			if fi, serr := os.Stat(dbPath); serr == nil {
 				row["db_bytes"] = fi.Size()
+			}
+			if fi, serr := os.Stat(dbPath + "-wal"); serr == nil {
+				row["wal_bytes"] = fi.Size()
 			}
 		}
 		if e == nil {
+			row["db_driver"] = func() string {
+				if isSQLite() {
+					return "SQLite WAL + FTS5"
+				}
+				return "MySQL"
+			}()
+			row["zero_storage"] = true
+			row["allow_stream"] = allowServerStream()
 			var st syscall.Statfs_t
 			if syscall.Statfs(".", &st) == nil {
 				row["disk_total"] = int64(st.Blocks) * int64(st.Bsize)

@@ -14,7 +14,8 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: "QUẢN LÝ CHUNG",
     items: [
-      { id: "overview", label: "Tổng quan hệ thống", icon: "disk", keywords: "tong quan he thong thong ke" },
+      { id: "observability", label: "Thống kê & Observability", icon: "activity", keywords: "thong ke observability online user truy cap metrics traces logs hieu nang cpu ram" },
+      { id: "overview", label: "Tổng quan hệ thống", icon: "disk", keywords: "tong quan he thong o dia sqlite" },
       { id: "takedowns", label: "Báo cáo & Yêu cầu gỡ", icon: "copy", keywords: "bao cao yeu cau go truyen khieu nai takedown vi pham" },
       { id: "feedback", label: "Góp ý độc giả", icon: "copy", keywords: "gop y feedback phan hoi doc gia" },
       { id: "compliance", label: "An toàn & Bản quyền", icon: "copy", keywords: "an toan ban quyen tu khoa chu quyen 18 blacklist quet" },

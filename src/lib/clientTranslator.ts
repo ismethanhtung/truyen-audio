@@ -1,4 +1,5 @@
 import { base, json } from "./api";
+import { trackClientTranslation } from "./telemetry";
 
 export type DictStage =
   | "idle"
@@ -125,6 +126,7 @@ export async function translateChapterLocally(params: {
   storyId?: number;
   waitFull?: boolean;
 }): Promise<LocalTranslationResult> {
+  trackClientTranslation();
   const ov = await fetchOverrides(params.storyId || 0);
   const w = getWorker();
   const id = reqSeq++;

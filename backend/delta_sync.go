@@ -937,7 +937,9 @@ func startDeltaSyncTargets(db *sql.DB, targetPool []string, trigger string) (obj
 					return
 				}
 				pCtx, pCancel := context.WithTimeout(ctx, 3*time.Minute)
+				pStart := time.Now()
 				st, err := deltaSyncProvider(pCtx, db, id)
+				obs.recordProviderCall(id, "delta", time.Since(pStart), err, false)
 				pCancel()
 				done := atomic.AddInt64(&doneCount, 1)
 				if err == nil {

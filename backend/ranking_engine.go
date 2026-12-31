@@ -777,6 +777,8 @@ func GetHomeShelves(ctx context.Context, db *sql.DB) (object, error) {
 		stale := time.Since(homeCacheAt) >= 5*time.Minute
 		homeCacheMu.RUnlock()
 		if stale {
+			obs.caches.HomeStale.Add(1)
+			startObsSpan(ctx, "cache.home", "cache", "home shelves")("stale", nil)
 			homeCacheMu.Lock()
 			if !homeCacheRefreshing {
 				homeCacheRefreshing = true
@@ -792,11 +794,18 @@ func GetHomeShelves(ctx context.Context, db *sql.DB) (object, error) {
 				}()
 			}
 			homeCacheMu.Unlock()
+		} else {
+			obs.caches.HomeHits.Add(1)
+			startObsSpan(ctx, "cache.home", "cache", "home shelves")("hit", nil)
 		}
 		return cached, nil
 	}
 	homeCacheMu.RUnlock()
-	return queryHomeShelves(ctx, db)
+	obs.caches.HomeMisses.Add(1)
+	endSpan := startObsSpan(ctx, "db.query_home", "db", "home shelves")
+	res, err := queryHomeShelves(ctx, db)
+	endSpan("miss", err)
+	return res, err
 }
 
 func queryHomeShelves(ctx context.Context, db *sql.DB) (object, error) {

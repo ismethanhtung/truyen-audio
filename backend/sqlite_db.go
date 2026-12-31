@@ -344,6 +344,8 @@ func ensureSQLiteSchema(ctx context.Context, db *sql.DB) error {
 		`CREATE TABLE IF NOT EXISTS chapters (id TEXT PRIMARY KEY, story_id INTEGER NOT NULL, seq INTEGER NOT NULL, title TEXT, body TEXT, source TEXT, kind TEXT, published INTEGER NOT NULL DEFAULT 1, quality TEXT NOT NULL DEFAULT 'ok', source_hash TEXT, source_number TEXT, chars INTEGER, active_audio INTEGER)`,
 		`CREATE TABLE IF NOT EXISTS source_catalog (source_id TEXT PRIMARY KEY, source_provider TEXT NOT NULL DEFAULT '', source_number INTEGER NOT NULL DEFAULT 0, section TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', original_title TEXT NOT NULL DEFAULT '', author TEXT NOT NULL DEFAULT '', original_author TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', source_status TEXT NOT NULL DEFAULT '', cover_url TEXT NOT NULL DEFAULT '', cover_state TEXT NOT NULL DEFAULT '', synopsis_state TEXT NOT NULL DEFAULT '', story_id INTEGER NULL, file_size TEXT NOT NULL DEFAULT '', source_url TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0)`,
 		`CREATE TABLE IF NOT EXISTS assets (hash TEXT PRIMARY KEY, size INTEGER NOT NULL, packed BLOB)`,
+		`CREATE TABLE IF NOT EXISTS import_runs (run_id INTEGER PRIMARY KEY, snapshot TEXT)`,
+		`CREATE TABLE IF NOT EXISTS import_items (run_id INTEGER NOT NULL, source_id TEXT NOT NULL, url TEXT, title TEXT, story_id INTEGER, outcome TEXT, chapters INTEGER, received INTEGER, note TEXT, updated INTEGER, PRIMARY KEY (run_id, source_id))`,
 	}
 	for _, s := range stmts {
 		if _, err := db.ExecContext(ctx, s); err != nil {

@@ -24,6 +24,10 @@ type Overview = {
   assets: number;
   assets_bytes: number;
   db_bytes: number;
+  wal_bytes?: number;
+  db_driver?: string;
+  zero_storage?: boolean;
+  allow_stream?: boolean;
   disk_total: number;
   disk_free: number;
   disk_used: number;
@@ -107,15 +111,20 @@ export function OverviewPanel({
       <div className="ht-page-head">
         <div>
           <span className="ht-kicker">QUẢN LÝ CHUNG · HỆ THỐNG</span>
-          <h1>Tổng quan EC2 & Cloudflare R2</h1>
+          <h1>Tổng quan EC2 &amp; SQLite Zero-Storage</h1>
           <p>
-            Theo dõi dung lượng MySQL, trạng thái lưu trữ R2, tài nguyên EC2 và
+            Theo dõi dung lượng cơ sở dữ liệu ({data?.db_driver || "SQLite WAL + FTS5"}), tài nguyên EC2 và
             tiến độ đồng bộ nền.
           </p>
         </div>
-        <button type="button" onClick={load}>
-          Làm mới
-        </button>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button type="button" className="primary" onClick={() => onNavigate("observability")}>
+            Mở Observability (Live) →
+          </button>
+          <button type="button" onClick={load}>
+            Làm mới
+          </button>
+        </div>
       </div>
 
       {error && <div className="ht-alert is-error" style={{ marginBottom: 14 }}>{error}</div>}
@@ -140,9 +149,11 @@ export function OverviewPanel({
           <small>Tài khoản đã đăng ký</small>
         </div>
         <div className="ht-kpi">
-          <span>Dung lượng MySQL</span>
+          <span>Dung lượng DB ({data?.db_driver?.includes("SQLite") ? "SQLite" : "MySQL"})</span>
           <strong>{fmtMB(data?.db_bytes)}</strong>
-          <small>Assets: {fmtMB(data?.assets_bytes)} ({format(data?.assets || 0)} tệp)</small>
+          <small>
+            {data?.wal_bytes ? `WAL: ${fmtMB(data.wal_bytes)} · ` : ""}Zero-Storage: 0 chương lưu đĩa
+          </small>
         </div>
       </div>
 
