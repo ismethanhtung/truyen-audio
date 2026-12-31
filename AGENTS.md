@@ -2,9 +2,10 @@
 
 Tài liệu đặc tả chuẩn (Single Source of Truth) nằm tại:
 - **[docs/RULES-VA-KIEN-TRUC-HE-THONG.md](./docs/RULES-VA-KIEN-TRUC-HE-THONG.md)** — Quy tắc luồng hoạt động chi tiết (Cào metadata → Trang chủ → Trang truyện → Mở chương → Dịch cục bộ → Đọc tệp local → Takedown).
+- **[docs/TOI-UU-HIEU-NANG-VA-QUY-TAC-TOC-DO.md](./docs/TOI-UU-HIEU-NANG-VA-QUY-TAC-TOC-DO.md)** — Quy tắc kỹ thuật & bảng chống hồi quy hiệu năng (SQLite Query Plan 1,28M truyện, FTS5 Search `< 20ms`, Mở truyện 2 pha `?fast=1`, Cache RAM/Edge, Rate Limit & Lịch đồng bộ).
 - **[docs/kien-truc-phap-ly-va-ban-quyen.md](./docs/kien-truc-phap-ly-va-ban-quyen.md)** — Cơ sở đối chiếu pháp luật Việt Nam (cập nhật 2026) & kiểm toán 7 lớp.
 
-Mọi AI Agent (Antigravity, Codex, Claude Code, Cursor...) và lập trình viên **BẮT BUỘC** đọc `docs/RULES-VA-KIEN-TRUC-HE-THONG.md` trước khi sửa code và tuân thủ tuyệt đối 7 nguyên tắc cứng sau:
+Mọi AI Agent (Antigravity, Codex, Claude Code, Cursor...) và lập trình viên **BẮT BUỘC** đọc `docs/RULES-VA-KIEN-TRUC-HE-THONG.md` và `docs/TOI-UU-HIEU-NANG-VA-QUY-TAC-TOC-DO.md` trước khi sửa code và tuân thủ tuyệt đối 7 nguyên tắc cứng sau:
 
 1. **Zero-Storage:** Không lưu nội dung chương, bản dịch, tệp ảnh bìa nhị phân, văn án sao chép hay Audio trên MySQL/SQLite, Cloudflare R2, CDN hay Logs. *(Được phép lưu `cover_url` dạng chuỗi liên kết ngoài trong DB để dự phòng, nhưng không tải/lưu tệp ảnh và chưa sử dụng hiển thị trên giao diện công khai.)*
 2. **Chỉ lấy chương khi người dùng nhấn vào đúng chương đó (Fetch-on-Click):** Không prefetch chương tiếp theo; chỉ tải đơn lẻ 1 chương vào RAM kèm `Cache-Control: private, no-store, no-cache, must-revalidate` và `CDN-Cache-Control: no-store`.

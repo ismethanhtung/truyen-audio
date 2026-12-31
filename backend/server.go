@@ -273,6 +273,10 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		result = serveDictOverrides(ctx, s.DB, sid)
 	case path == "/api/dict/lookup":
 		w.Header().Set("Cache-Control", "no-store")
+		if !allowed(r, "dict-lookup", 120, time.Minute) {
+			failure(w, http.StatusTooManyRequests, "Bạn tra từ quá nhanh, vui lòng thử lại sau ít giây.")
+			return
+		}
 		q := strings.TrimSpace(r.URL.Query().Get("q"))
 		var sid int
 		fmt.Sscanf(r.URL.Query().Get("story"), "%d", &sid)
@@ -281,6 +285,10 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// Layer 5 & 6: Strict zero-cache headers + raw Chinese text only (translation runs client-side).
 		w.Header().Set("Cache-Control", "private, no-store, no-cache, must-revalidate")
 		w.Header().Set("CDN-Cache-Control", "no-store")
+		if !allowed(r, "chapter-read", 60, time.Minute) {
+			failure(w, http.StatusTooManyRequests, "Bạn mở chương quá nhanh, vui lòng chậm lại một chút để bảo vệ nguồn đọc.")
+			return
+		}
 		m := chapterPath.FindStringSubmatch(path)
 		nid, _ := strconv.ParseInt(m[1], 10, 64)
 		sq, _ := strconv.Atoi(m[2])
@@ -304,6 +312,10 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store, no-cache, must-revalidate")
 		w.Header().Set("CDN-Cache-Control", "no-store")
 		forceRefresh := r.URL.Query().Get("refresh") == "1"
+		if forceRefresh && !allowed(r, "toc-refresh", 10, time.Minute) {
+			failure(w, http.StatusTooManyRequests, "Bạn làm mới mục lục quá nhanh, vui lòng thử lại sau ít phút.")
+			return
+		}
 		fastSnapshot := r.URL.Query().Get("fast") == "1" && !forceRefresh
 		metaOnly := r.URL.Query().Get("meta") == "1" && !forceRefresh && !fastSnapshot
 		nid, _ := strconv.ParseInt(bookPath.FindStringSubmatch(path)[1], 10, 64)
@@ -313,6 +325,11 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			result, err = book(ctx, s.DB, path, vi, false)
 		}
 	case path == "/api/library", sourcePath.MatchString(path):
+		if strings.TrimSpace(r.URL.Query().Get("q")) != "" && !allowed(r, "search", 90, time.Minute) {
+			w.Header().Set("Cache-Control", "no-store")
+			failure(w, http.StatusTooManyRequests, "Bạn tìm kiếm quá nhanh, vui lòng đợi vài giây rồi thử lại.")
+			return
+		}
 		setEdgeCache(w, 30, 120, 300)
 		if path == "/api/library" {
 			result, err = ListUnifiedLibrary(ctx, s.DB, r.URL.Query())

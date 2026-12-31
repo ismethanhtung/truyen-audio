@@ -123,8 +123,9 @@ export default {
     if (!pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
 
     // Match backend/server.go's proxy boundary. Never forward browser cookies or Host.
+    // Forward CF-Connecting-IP so Go's per-IP rate limiter identifies real users behind Cloudflare.
     const headers = new Headers();
-    for (const name of ["Content-Type", "Range", "Authorization", "If-None-Match"]) {
+    for (const name of ["Content-Type", "Range", "Authorization", "If-None-Match", "CF-Connecting-IP"]) {
       const value = request.headers.get(name);
       if (value) headers.set(name, value);
     }

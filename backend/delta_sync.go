@@ -982,11 +982,11 @@ func getDeltaSyncStatus(ctx context.Context, db *sql.DB) object {
 }
 
 // startAutoDeltaSyncScheduler runs 2-tier Smart Delta Sync in the background:
-//   - Fast tier (12 live-updating sources) every AUTO_DELTA_SYNC_MINUTES (default 20 minutes; 0 disables).
-//   - Full tier (all 15 active sources including ttshu8, quanben5, hjwzw) every 3rd cycle (60 min at default 20m).
+//   - Fast tier (12 live-updating sources) every AUTO_DELTA_SYNC_MINUTES (default 15 minutes; 0 disables).
+//   - Full tier (all 15 active sources including ttshu8, quanben5, hjwzw) every 4th cycle (60 min at default 15m).
 //   - Backward compatible with legacy AUTO_DELTA_SYNC_HOURS if AUTO_DELTA_SYNC_MINUTES is unset.
 func startAutoDeltaSyncScheduler(ctx context.Context, db *sql.DB) {
-	minutes := 20
+	minutes := 15
 	if raw := strings.TrimSpace(os.Getenv("AUTO_DELTA_SYNC_MINUTES")); raw != "" {
 		if v, err := strconv.Atoi(raw); err == nil {
 			minutes = v
@@ -1012,8 +1012,8 @@ func startAutoDeltaSyncScheduler(ctx context.Context, db *sql.DB) {
 		tick := 0
 		for ctx.Err() == nil {
 			tick++
-			if tick%3 == 0 {
-				_, _ = startDeltaSyncTargets(db, deltaAllTargets, fmt.Sprintf("tự động đủ 15 nguồn · %dp/lần", minutes*3))
+			if tick%4 == 0 {
+				_, _ = startDeltaSyncTargets(db, deltaAllTargets, fmt.Sprintf("tự động đủ 15 nguồn · %dp/lần", minutes*4))
 			} else {
 				_, _ = startDeltaSyncTargets(db, deltaFastTargets, fmt.Sprintf("tự động nhanh 12 nguồn · %dp/lần", minutes))
 			}

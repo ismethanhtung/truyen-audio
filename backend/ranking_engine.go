@@ -730,8 +730,8 @@ func recomputeTargetedNovelScores(ctx context.Context, db *sql.DB, ids map[int64
 	log.Printf("[RankingEngine] Incremental refresh updated %d ranked/active novels", len(updates))
 }
 
-// startRankingScheduler runs once shortly after boot (non-blocking) and then every 6 hours
-// to keep public leaderboard seeds and 3-axis scores fresh.
+// startRankingScheduler runs once shortly after boot (non-blocking) and then every 2 hours
+// (~3s per pass) to keep public leaderboard seeds and 3-axis scores fresh.
 func startRankingScheduler(ctx context.Context, db *sql.DB) {
 	if db == nil || !isSQLite() {
 		return
@@ -744,7 +744,7 @@ func startRankingScheduler(ctx context.Context, db *sql.DB) {
 		}
 		runRankSeedAndScorePass(ctx, db, false)
 
-		ticker := time.NewTicker(6 * time.Hour)
+		ticker := time.NewTicker(2 * time.Hour)
 		defer ticker.Stop()
 		for {
 			select {

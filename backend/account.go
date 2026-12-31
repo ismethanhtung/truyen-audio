@@ -49,28 +49,61 @@ type attempt struct {
 	until time.Time
 }
 
-var limits = map[string]attempt{}
-var gate sync.Mutex
+var (
+	limits         = map[string]attempt{}
+	limitsLastPrune time.Time
+	gate           sync.Mutex
+)
 
-func allowed(r *http.Request, key string, max int, d time.Duration) bool {
-	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
-	key += ip
-	gate.Lock()
-	defer gate.Unlock()
-	for k, v := range limits {
-		if time.Now().After(v.until) {
-			delete(limits, k)
+// clientIP extracts the real visitor IP behind Caddy / Vercel / Cloudflare proxies
+// so per-IP rate limits never collapse all visitors into Caddy's Docker bridge IP!
+func clientIP(r *http.Request) string {
+	for _, h := range []string{"CF-Connecting-IP", "X-Real-IP"} {
+		if v := strings.TrimSpace(r.Header.Get(h)); v != "" {
+			return v
 		}
 	}
-	a := limits[key]
-	if a.n == 0 {
-		a.until = time.Now().Add(d)
+	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		if first, _, ok := strings.Cut(xff, ","); ok {
+			if ip := strings.TrimSpace(first); ip != "" {
+				return ip
+			}
+		} else {
+			return xff
+		}
+	}
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return strings.TrimSpace(r.RemoteAddr)
+	}
+	return ip
+}
+
+func allowed(r *http.Request, key string, max int, d time.Duration) bool {
+	ip := clientIP(r)
+	bucket := key + "|" + ip
+	nowT := time.Now()
+	gate.Lock()
+	defer gate.Unlock()
+	if nowT.Sub(limitsLastPrune) > 30*time.Second || len(limits) > 4096 {
+		for k, v := range limits {
+			if nowT.After(v.until) {
+				delete(limits, k)
+			}
+		}
+		limitsLastPrune = nowT
+	}
+	a := limits[bucket]
+	if a.n == 0 || nowT.After(a.until) {
+		a = attempt{n: 1, until: nowT.Add(d)}
+		limits[bucket] = a
+		return true
 	}
 	if a.n >= max {
 		return false
 	}
 	a.n++
-	limits[key] = a
+	limits[bucket] = a
 	return true
 }
 
