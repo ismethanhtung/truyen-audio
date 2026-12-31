@@ -308,10 +308,14 @@ func prewarmPublicCatalogCaches(db *sql.DB) {
 		defer publicCachePrewarmRunning.Store(false)
 		_, _ = dictionary()
 		_ = getSearchSynonymMap()
-		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+		idxCtx, idxCancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		ensureRankingScoreIndexes(idxCtx, db)
+		refreshHanVietNormIdxFlag(idxCtx, db)
+		ensureSearchMetaLoaded(idxCtx, db)
+		idxCancel()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		ensureRankingScoreIndexes(ctx, db)
-		ensureSearchMetaLoaded(ctx, db)
 		_, _ = queryLibraryStats(ctx, db)
 		_, _ = queryFeaturedBooks(ctx, db)
 		_, _ = queryHomeShelves(ctx, db)
@@ -344,6 +348,7 @@ func ensureRankingScoreIndexes(ctx context.Context, db *sql.DB) {
 			log.Printf("warn: ranking index (%s): %v", cut(ddl, 60), err)
 		}
 	}
+	refreshHanVietNormIdxFlag(ctx, db)
 }
 
 // recomputeAllNovelScores scans all novels in low-RAM 20,000-row ID chunks, computes

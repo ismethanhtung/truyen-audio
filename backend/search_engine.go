@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -210,8 +211,21 @@ func (s *searchMetaStore) invalidate() {
 	s.mu.Unlock()
 }
 
-// ensureSearchMetaLoaded loads all novels' compact 20-byte search metadata into RAM in 1 sequential scan
-// (~2.5s for 1.28M rows on EC2, <1ms in unit tests).
+var hasHanVietNormIdx atomic.Bool
+
+func refreshHanVietNormIdxFlag(ctx context.Context, db *sql.DB) {
+	if db == nil || !isSQLite() {
+		return
+	}
+	var cnt int
+	if db.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='idx_novel_hanviet_norm'").Scan(&cnt) == nil && cnt > 0 {
+		hasHanVietNormIdx.Store(true)
+	}
+}
+
+// ensureSearchMetaLoaded loads ALL novels' compact 20-byte search metadata into RAM in 1 sequential scan.
+// Uses an independent background context (never cancelled by a short HTTP request timeout!) and verifies
+// rs.Err() == nil before marking loaded=true so partial loads can NEVER occur!
 func ensureSearchMetaLoaded(ctx context.Context, db *sql.DB) bool {
 	if db == nil || !isSQLite() {
 		return false
@@ -240,6 +254,9 @@ func ensureSearchMetaLoaded(ctx context.Context, db *sql.DB) bool {
 	globalSearchMeta.loading = true
 	globalSearchMeta.mu.Unlock()
 
+	loadCtx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
 	t0 := time.Now()
 	newBlocks := make(map[uint32]*[searchMetaBlockSize]novelSearchMeta, 512)
 	newGenres := make(map[string]uint8, 24)
@@ -261,7 +278,7 @@ func ensureSearchMetaLoaded(ctx context.Context, db *sql.DB) bool {
 		return id
 	}
 
-	rs, err := db.QueryContext(ctx, `
+	rs, err := db.QueryContext(loadCtx, `
 		SELECT id, COALESCE(genre,'Khác'), COALESCE(status,'Đang ra'),
 		       best_chapter_count, source_count,
 		       quality_score, trend_score, classic_score,
@@ -295,7 +312,17 @@ func ensureSearchMetaLoaded(ctx context.Context, db *sql.DB) bool {
 		blk[u&searchMetaBlockMask] = buildNovelSearchMeta(genre, status, ch, sc, qs, ts, cs, origLen, aud, tPref, getGID(genre))
 		count++
 	}
+	scanErr := rs.Err()
 	rs.Close()
+	if scanErr != nil {
+		log.Printf("[SearchMeta] scan aborted (%v) after %d rows; will retry", scanErr, count)
+		globalSearchMeta.mu.Lock()
+		globalSearchMeta.loading = false
+		globalSearchMeta.mu.Unlock()
+		return false
+	}
+
+	refreshHanVietNormIdxFlag(loadCtx, db)
 
 	globalSearchMeta.mu.Lock()
 	globalSearchMeta.db = db
@@ -307,7 +334,7 @@ func ensureSearchMetaLoaded(ctx context.Context, db *sql.DB) bool {
 	globalSearchMeta.mu.Unlock()
 
 	if count >= 10000 {
-		log.Printf("[SearchMeta] Loaded %d novels into %d paged RAM blocks (~%.1f MB) in %s",
+		log.Printf("[SearchMeta] Loaded ALL %d novels into %d paged RAM blocks (~%.1f MB) in %s",
 			count, len(newBlocks), float64(len(newBlocks)*searchMetaBlockSize*20)/(1024*1024), time.Since(t0).Round(time.Millisecond))
 	}
 	return true
@@ -404,10 +431,14 @@ func getFTSQueryCandidates(ctx context.Context, db *sql.DB, rawQuery string) (*f
 		}
 	}
 	pinColumn("title_norm", qNorm)
-	pinColumn("hanviet_norm", qNorm)
+	if hasHanVietNormIdx.Load() {
+		pinColumn("hanviet_norm", qNorm)
+	}
 	if qNormY != qNorm {
 		pinColumn("title_norm", qNormY)
-		pinColumn("hanviet_norm", qNormY)
+		if hasHanVietNormIdx.Load() {
+			pinColumn("hanviet_norm", qNormY)
+		}
 	}
 
 	// 2. Full FTS5 Inverted-Index Streaming across ALL 6 columns (NO 450 cap! ~11-30ms for 18k-50k rows!)
