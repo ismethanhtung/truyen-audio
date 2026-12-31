@@ -251,6 +251,8 @@ func invalidateCatalogCaches() {
 	adminCounts = nil
 	adminCountsAt = time.Time{}
 	adminCountsMu.Unlock()
+
+	invalidateHomeCache()
 }
 
 func getCachedGenres(ctx context.Context, db *sql.DB) []string {
@@ -1605,6 +1607,14 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	case "ongoing", "đang ra":
 		terms = append(terms, "n.status=?")
 		args = append(args, "Đang ra")
+	default:
+		// "new" (Tân thư nổi bật) automatically focuses on active newer series (30..450 chapters)
+		// Backed by composite indexes idx_novel_status_ch & idx_novel_status_trend.
+		if sortBy == "new" && minChapters == 0 && maxChapters == 0 {
+			terms = append(terms, "n.status='Đang ra' AND n.best_chapter_count BETWEEN 30 AND 450")
+		} else if sortBy == "classic" {
+			terms = append(terms, "n.status='Hoàn thành' AND n.best_chapter_count >= 150")
+		}
 	}
 	switch formatFilter {
 	case "audio":
@@ -1700,12 +1710,35 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	offset := (page - 1) * limit
 
 	orderBy := "n.hot_score DESC, n.id DESC"
+	if isSQLite() {
+		orderBy = "n.quality_score DESC, n.id DESC"
+	}
 	var orderArgs []any
 	switch sortBy {
+	case "trending":
+		if isSQLite() {
+			orderBy = "n.trend_score DESC, n.id DESC"
+		}
+	case "new":
+		if isSQLite() {
+			orderBy = "n.trend_score DESC, n.id DESC"
+		}
+	case "classic":
+		if isSQLite() {
+			orderBy = "n.classic_score DESC, n.id DESC"
+		}
 	case "chapters":
-		orderBy = "n.best_chapter_count DESC, n.id DESC"
+		if isSQLite() {
+			orderBy = "n.best_chapter_count DESC, n.quality_score DESC, n.id DESC"
+		} else {
+			orderBy = "n.best_chapter_count DESC, n.id DESC"
+		}
 	case "views":
-		orderBy = "n.source_views DESC, n.hot_score DESC, n.id DESC"
+		if isSQLite() {
+			orderBy = "n.source_views DESC, n.quality_score DESC, n.id DESC"
+		} else {
+			orderBy = "n.source_views DESC, n.hot_score DESC, n.id DESC"
+		}
 	case "az":
 		orderBy = "n.title ASC, n.id DESC"
 	default:
@@ -1719,6 +1752,15 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	queryArgs = append(queryArgs, orderArgs...)
 	queryArgs = append(queryArgs, limit, offset)
 
+	extraCols := ""
+	if isSQLite() {
+		extraCols = `,
+		       n.quality_score AS qualityScore,
+		       n.trend_score AS trendScore,
+		       n.classic_score AS classicScore,
+		       COALESCE(n.rank_badges,'') AS rankBadges`
+	}
+
 	items, err := rows(ctx, db, `
 		SELECT n.id, n.title, n.author, n.original_title AS originalTitle,
 		       n.genre, n.status, '' AS description,
@@ -1730,7 +1772,7 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 		       n.source_likes AS sourceLikes,
 		       n.source_popularity AS sourcePopularity,
 		       n.rating AS rating,
-		       n.hot_score AS hotScore,
+		       n.hot_score AS hotScore`+extraCols+`,
 		       0 AS audioCount,
 		       n.read_count AS `+"`reads`"+`,
 		       n.source_count AS sourceCount
@@ -1845,20 +1887,30 @@ func queryFeaturedBooks(ctx context.Context, db *sql.DB) ([]map[string]any, erro
 
 	// 1. Pin 剑来 first via direct UNIQUE index lookup (0.1ms)
 	pinned, _ := rows(ctx, db, cols+"WHERE n.original_title='剑来' LIMIT 1")
-	// 2. Prioritize multi-source mainstream novels (source_count >= 2, best_chapter_count >= 50)
-	// so single-source PO18/smut mirrors NEVER dominate the homepage!
-	multiHot, _ := rows(ctx, db, cols+"WHERE n.source_count >= 2 AND n.best_chapter_count >= 50 ORDER BY n.source_count DESC, n.hot_score DESC, n.id DESC LIMIT 120")
-	// 3. Fallback pool if DB has fewer than 60 multi-source books (e.g. test DB)
+	// 2. Prioritize curated quality_score masterpieces (or multi-source fallback before first scoring pass)
+	var multiHot []map[string]any
+	if isSQLite() {
+		var hasQual int
+		_ = db.QueryRowContext(ctx, "SELECT 1 FROM novels WHERE quality_score > 0 LIMIT 1").Scan(&hasQual)
+		if hasQual == 1 {
+			multiHot, _ = rows(ctx, db, cols+"WHERE n.genre != 'Quân sự, lịch sử' AND n.best_chapter_count >= 50 ORDER BY n.quality_score DESC, n.id DESC LIMIT 140")
+		}
+	}
+	if len(multiHot) == 0 {
+		multiHot, _ = rows(ctx, db, cols+"WHERE n.genre != 'Quân sự, lịch sử' AND n.source_count >= 2 AND n.best_chapter_count >= 50 ORDER BY n.source_count DESC, n.hot_score DESC, n.id DESC LIMIT 120")
+	}
+	// 3. Fallback pool if DB has fewer than 60 books (e.g. unit test DB)
 	var topHot []map[string]any
 	if len(multiHot) < 60 {
 		var err error
-		topHot, err = rows(ctx, db, cols+"ORDER BY n.hot_score DESC, n.id DESC LIMIT 160")
+		topHot, err = rows(ctx, db, cols+"WHERE n.genre != 'Quân sự, lịch sử' ORDER BY n.hot_score DESC, n.id DESC LIMIT 160")
 		if err != nil {
 			return nil, err
 		}
 	}
 
 	seen := make(map[int64]bool, 64)
+	authSeen := make(map[string]int, 64)
 	out := make([]map[string]any, 0, 60)
 	appendRow := func(r map[string]any) {
 		if len(out) >= 60 {
@@ -1877,6 +1929,13 @@ func queryFeaturedBooks(ctx context.Context, db *sql.DB) ([]map[string]any, erro
 		}
 		if !isHomepageClean(origT, titleT) {
 			return
+		}
+		auth := strings.TrimSpace(fmt.Sprint(r["author"]))
+		if auth != "" && auth != "Đang cập nhật" && authSeen[auth] >= 2 {
+			return
+		}
+		if auth != "" {
+			authSeen[auth]++
 		}
 		seen[id] = true
 		out = append(out, r)
@@ -1947,13 +2006,17 @@ func RelatedNovels(ctx context.Context, db *sql.DB, novelID int64) ([]map[string
 		       0 AS audioCount,
 		       n.source_count AS sourceCount
 		FROM novels n `
+	relOrder := "n.hot_score DESC, n.id DESC"
+	if isSQLite() {
+		relOrder = "n.quality_score DESC, n.id DESC"
+	}
 	if g != "" {
-		list, err := rows(ctx, db, relCols+`WHERE n.genre = ? AND n.id != ? ORDER BY n.hot_score DESC, n.id DESC LIMIT 6`, g, novelID)
+		list, err := rows(ctx, db, relCols+`WHERE n.genre = ? AND n.id != ? AND n.best_chapter_count > 0 ORDER BY `+relOrder+` LIMIT 6`, g, novelID)
 		if err == nil && len(list) >= 4 {
 			return list, nil
 		}
 	}
-	return rows(ctx, db, relCols+`WHERE n.id != ? ORDER BY n.hot_score DESC, n.id DESC LIMIT 6`, novelID)
+	return rows(ctx, db, relCols+`WHERE n.id != ? AND n.best_chapter_count > 0 ORDER BY `+relOrder+` LIMIT 6`, novelID)
 }
 
 // SyncCatalogEntryToNovels mirrors a newly crawled catalogEntry into novels + novel_sources.

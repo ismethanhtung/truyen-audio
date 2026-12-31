@@ -877,6 +877,9 @@ export function Catalog({ search = false }: { search?: boolean }) {
       >
         {[
           ["pick", "Đề cử ↓"],
+          ["trending", "Thịnh hành"],
+          ["new", "Tân thư"],
+          ["classic", "Kinh điển Full"],
           ["chapters", "Nhiều chương"],
           ["az", "Tên A–Z"],
         ].map(([v, label]) => (
@@ -995,8 +998,10 @@ export function Catalog({ search = false }: { search?: boolean }) {
               />
               {filterGroup("sort", t("catalog.sort"), [
                 ["pick", t("catalog.sortPick")],
+                ["trending", "Thịnh hành"],
+                ["new", "Tân thư"],
+                ["classic", "Kinh điển Full"],
                 ["chapters", t("catalog.sortChapters")],
-                ["views", t("catalog.sortReads")],
                 ["az", t("catalog.sortTitle")],
               ])}
             </div>

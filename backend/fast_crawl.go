@@ -131,7 +131,20 @@ func extractRating(s string) float64 {
 }
 
 func computeHotScore(views, likes, popularity int64, sourceCount, chapterCount, reads int) int64 {
-	return views + likes*20 + popularity/10 + int64(sourceCount)*5000 + int64(chapterCount)*10 + int64(reads)*50
+	q, _, _ := computeNovelScores(novelScoreInput{
+		OriginalTitle:     "作品",
+		Title:             "Tác phẩm",
+		Author:            "Tác giả",
+		ChapterCount:      chapterCount,
+		SourceCount:       sourceCount,
+		DistinctProviders: max(1, sourceCount),
+		WeightedProviders: float64(max(1, sourceCount)),
+		SourceViews:       views,
+		SourceLikes:       likes,
+		SourcePopularity:  popularity,
+		ReadCount:         reads,
+	})
+	return q
 }
 
 // purgeAllNovels stops all crawlers and truncates all story/source tables instantly (handles 500k+ rows in < 100ms).
@@ -158,6 +171,7 @@ func purgeAllNovels(ctx context.Context, db *sql.DB, confirm string) (object, er
 			"DROP TRIGGER IF EXISTS novels_ad",
 			"DELETE FROM source_chapters",
 			"DELETE FROM novel_sources",
+			"DELETE FROM external_ranks",
 			"DELETE FROM novels",
 			"DELETE FROM source_catalog",
 			"DELETE FROM sync_jobs", "DROP TABLE IF EXISTS tt_manifest", "DELETE FROM crawl_seen", "DELETE FROM crawl_progress",

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   type Book,
+  type HomeShelves,
   type Position,
   type SystemPolicy,
   format,
@@ -20,6 +21,7 @@ import "../MobileShell/mobileInner.css";
 import "./mobileHome.css";
 
 type MobileHomeProps = {
+  home?: HomeShelves;
   books: Book[];
   booksError?: string;
   policy: SystemPolicy | null;
@@ -519,6 +521,7 @@ function MiddleTileIcon({
 }
 
 export function MobileHome({
+  home,
   books,
   booksError,
   policy,
@@ -559,7 +562,10 @@ export function MobileHome({
     return () => document.removeEventListener("mousedown", onDown);
   }, [userMenuOpen]);
 
-  const heroBooks = useMemo(() => books.slice(0, 5), [books]);
+  const heroBooks = useMemo(
+    () => (home?.hero && home.hero.length > 0 ? home.hero : books.slice(0, 5)),
+    [home, books],
+  );
 
   useEffect(() => {
     if (heroBooks.length < 2) return;
@@ -571,25 +577,36 @@ export function MobileHome({
   }, [heroBooks.length]);
 
   const byReads = useMemo(
-    () => [...books].sort((a, b) => (b.reads || 0) - (a.reads || 0)),
-    [books],
+    () =>
+      home?.trending && home.trending.length > 0
+        ? home.trending
+        : [...books].sort((a, b) => (b.reads || 0) - (a.reads || 0)),
+    [home, books],
   );
   const byChapters = useMemo(
-    () => [...books].sort((a, b) => (b.total || 0) - (a.total || 0)),
-    [books],
+    () =>
+      home?.byChapters && home.byChapters.length > 0
+        ? home.byChapters
+        : [...books].sort((a, b) => (b.total || 0) - (a.total || 0)),
+    [home, books],
   );
   const bySources = useMemo(
     () =>
-      [...books].sort(
-        (a, b) =>
-          (b.sourceCount || 0) - (a.sourceCount || 0) ||
-          (b.total || 0) - (a.total || 0),
-      ),
-    [books],
+      home?.classic && home.classic.length > 0
+        ? home.classic
+        : [...books].sort(
+            (a, b) =>
+              (b.sourceCount || 0) - (a.sourceCount || 0) ||
+              (b.total || 0) - (a.total || 0),
+          ),
+    [home, books],
   );
   const byNewest = useMemo(
-    () => [...books].sort((a, b) => Number(b.id) - Number(a.id)),
-    [books],
+    () =>
+      home?.newHot && home.newHot.length > 0
+        ? home.newHot
+        : [...books].sort((a, b) => Number(b.id) - Number(a.id)),
+    [home, books],
   );
 
   const savedCount = positions.filter((p) => p.saved).length;
@@ -599,24 +616,26 @@ export function MobileHome({
     : undefined;
 
   const mustReadSlice = useMemo(() => {
-    if (books.length === 0) return [];
+    const pool =
+      home?.featured && home.featured.length > 0 ? home.featured : books;
+    if (pool.length === 0) return [];
     const perPage = 4;
     const maxPages = Math.max(
       1,
-      Math.ceil(Math.min(books.length, 24) / perPage),
+      Math.ceil(Math.min(pool.length, 36) / perPage),
     );
     const start = (mustReadPage % maxPages) * perPage;
-    const batch = books.slice(start, start + perPage);
-    return batch.length === perPage ? batch : books.slice(0, perPage);
-  }, [books, mustReadPage]);
+    const batch = pool.slice(start, start + perPage);
+    return batch.length === perPage ? batch : pool.slice(0, perPage);
+  }, [home, books, mustReadPage]);
 
   const guessSlice = useMemo(() => {
-    const pool = bySources.length > 6 ? bySources.slice(3) : books;
+    const pool = bySources.length > 6 ? bySources : books;
     if (pool.length === 0) return [];
     const perPage = 3;
     const maxPages = Math.max(
       1,
-      Math.ceil(Math.min(pool.length, 21) / perPage),
+      Math.ceil(Math.min(pool.length, 24) / perPage),
     );
     const start = (guessPage % maxPages) * perPage;
     const batch = pool.slice(start, start + perPage);
@@ -632,19 +651,25 @@ export function MobileHome({
 
   const activeCategory = CATEGORY_TABS[catIdx] || CATEGORY_TABS[0];
   const categoryShelf = useMemo(() => {
+    const fromHome = home?.byGenre?.[activeCategory.match];
+    if (fromHome && fromHome.length >= 4) return fromHome.slice(0, 10);
     const matched = books.filter((b) => genre(b) === activeCategory.match);
     return (matched.length >= 4 ? matched : books).slice(0, 10);
-  }, [books, activeCategory]);
+  }, [home, books, activeCategory]);
 
   const bottomShelf = useMemo(() => {
     const target = "Đồng nhân";
-    const matched = books.filter((b) => genre(b) === target);
+    const fromHome = home?.byGenre?.[target];
+    const matched =
+      fromHome && fromHome.length >= 4
+        ? fromHome
+        : books.filter((b) => genre(b) === target);
     return {
       title: "Đồng nhân · Dị giới",
       href: "/thu-vien?genre=" + encodeURIComponent(target),
       list: (matched.length >= 4 ? matched : byReads.slice(4)).slice(0, 10),
     };
-  }, [books, byReads]);
+  }, [home, books, byReads]);
 
   const activeHero = heroBooks[heroIdx] || books[0];
 
@@ -962,13 +987,13 @@ export function MobileHome({
           </a>
         </nav>
 
-        {/* 8. Featured Vertical List ("畅销精选" -> "Đọc nhiều nhất") */}
-        <section className="qdm-card qdm-section" aria-label="Đọc nhiều nhất">
+        {/* 8. Featured Vertical List ("畅销精选" -> "Đang thịnh hành") */}
+        <section className="qdm-card qdm-section" aria-label="Đang thịnh hành">
           <div className="qdm-sec-head">
             <div className="qdm-sec-title-group">
-              <h3>Đọc nhiều nhất</h3>
+              <h3>Đang thịnh hành</h3>
             </div>
-            <a href="/bang-xep-hang?board=reads" className="qdm-more-link">
+            <a href="/thu-vien?sort=trending" className="qdm-more-link">
               Xem thêm ›
             </a>
           </div>
@@ -1073,20 +1098,20 @@ export function MobileHome({
           </button>
         </section>
 
-        {/* 10. Horizontal Cover Shelf ("限时免费" visual style -> "Đa nguồn chọn lọc") */}
+        {/* 10. Horizontal Cover Shelf ("限时免费" visual style -> "Kinh điển hoàn thành") */}
         <section
           className="qdm-card qdm-section qdm-section-scroll"
-          aria-label="Đa nguồn chọn lọc"
+          aria-label="Kinh điển hoàn thành"
         >
           <div className="qdm-sec-head qdm-pad-x">
             <div className="qdm-sec-title-group">
-              <h3 className="is-italic-accent">Đa nguồn chọn lọc</h3>
+              <h3 className="is-italic-accent">Kinh điển hoàn thành</h3>
               <span className="qdm-count-badge">
-                <span>2+</span>
-                <em>nguồn</em>
+                <span>Full</span>
+                <em>tuyển</em>
               </span>
             </div>
-            <a href="/thu-vien?sort=pick" className="qdm-more-link">
+            <a href="/thu-vien?sort=classic" className="qdm-more-link">
               Xem thêm ›
             </a>
           </div>
@@ -1129,10 +1154,10 @@ export function MobileHome({
 
           <div className="qdm-rank-tabs" role="tablist">
             {[
-              { id: "reads" as const, label: "Lượt đọc" },
+              { id: "reads" as const, label: "Thịnh hành" },
+              { id: "newest" as const, label: "Tân thư" },
+              { id: "sources" as const, label: "Kinh điển" },
               { id: "chapters" as const, label: "Dài kỳ" },
-              { id: "sources" as const, label: "Đa nguồn" },
-              { id: "newest" as const, label: "Mới nhập" },
             ].map((tab) => (
               <button
                 key={tab.id}

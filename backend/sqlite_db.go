@@ -149,6 +149,13 @@ func ensureSQLiteSchema(ctx context.Context, db *sql.DB) error {
 			source_popularity INTEGER NOT NULL DEFAULT 0,
 			rating REAL NOT NULL DEFAULT 0.0,
 			hot_score INTEGER NOT NULL DEFAULT 0,
+			quality_score INTEGER NOT NULL DEFAULT 0,
+			trend_score INTEGER NOT NULL DEFAULT 0,
+			classic_score INTEGER NOT NULL DEFAULT 0,
+			rank_boost INTEGER NOT NULL DEFAULT 0,
+			rank_badges TEXT NOT NULL DEFAULT '',
+			last_chapter_at INTEGER NOT NULL DEFAULT 0,
+			chapter_velocity INTEGER NOT NULL DEFAULT 0,
 			source_count INTEGER NOT NULL DEFAULT 0,
 			read_count INTEGER NOT NULL DEFAULT 0,
 			audio_count INTEGER NOT NULL DEFAULT 0,
@@ -294,6 +301,17 @@ func ensureSQLiteSchema(ctx context.Context, db *sql.DB) error {
 			note TEXT NOT NULL DEFAULT '',
 			updated_at INTEGER NOT NULL DEFAULT 0
 		)`,
+		`CREATE TABLE IF NOT EXISTS external_ranks (
+			platform TEXT NOT NULL,
+			board TEXT NOT NULL,
+			rank_pos INTEGER NOT NULL,
+			original_title TEXT NOT NULL,
+			original_author TEXT NOT NULL DEFAULT '',
+			novel_id INTEGER NULL,
+			updated_at INTEGER NOT NULL DEFAULT 0,
+			PRIMARY KEY (platform, board, rank_pos)
+		)`,
+		`CREATE INDEX IF NOT EXISTS idx_ext_rank_novel ON external_ranks(novel_id)`,
 		// Lightweight empty stub tables for legacy query compatibility (Zero-Storage)
 		`CREATE TABLE IF NOT EXISTS stories (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, author TEXT, original_title TEXT, original_author TEXT, genre TEXT, description TEXT, language TEXT, status TEXT, tags TEXT, cover BLOB, cover_hash TEXT, read_count INTEGER NOT NULL DEFAULT 0, listens INTEGER NOT NULL DEFAULT 0, created_at INTEGER, updated_at INTEGER)`,
 		`CREATE TABLE IF NOT EXISTS chapters (id TEXT PRIMARY KEY, story_id INTEGER NOT NULL, seq INTEGER NOT NULL, title TEXT, body TEXT, source TEXT, kind TEXT, published INTEGER NOT NULL DEFAULT 1, quality TEXT NOT NULL DEFAULT 'ok', source_hash TEXT, source_number TEXT, chars INTEGER, active_audio INTEGER)`,
@@ -313,10 +331,24 @@ func ensureSQLiteSchema(ctx context.Context, db *sql.DB) error {
 		{"source_popularity", "ALTER TABLE novels ADD COLUMN source_popularity INTEGER NOT NULL DEFAULT 0"},
 		{"hanviet_norm", "ALTER TABLE novels ADD COLUMN hanviet_norm TEXT NOT NULL DEFAULT ''"},
 		{"search_extra", "ALTER TABLE novels ADD COLUMN search_extra TEXT NOT NULL DEFAULT ''"},
+		{"quality_score", "ALTER TABLE novels ADD COLUMN quality_score INTEGER NOT NULL DEFAULT 0"},
+		{"trend_score", "ALTER TABLE novels ADD COLUMN trend_score INTEGER NOT NULL DEFAULT 0"},
+		{"classic_score", "ALTER TABLE novels ADD COLUMN classic_score INTEGER NOT NULL DEFAULT 0"},
+		{"rank_boost", "ALTER TABLE novels ADD COLUMN rank_boost INTEGER NOT NULL DEFAULT 0"},
+		{"rank_badges", "ALTER TABLE novels ADD COLUMN rank_badges TEXT NOT NULL DEFAULT ''"},
+		{"last_chapter_at", "ALTER TABLE novels ADD COLUMN last_chapter_at INTEGER NOT NULL DEFAULT 0"},
+		{"chapter_velocity", "ALTER TABLE novels ADD COLUMN chapter_velocity INTEGER NOT NULL DEFAULT 0"},
 	} {
 		var hasCol int
 		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM pragma_table_info('novels') WHERE name=?", colDDL.col).Scan(&hasCol); err == nil && hasCol == 0 {
 			_, _ = db.ExecContext(ctx, colDDL.ddl)
+		}
+	}
+	var smallTotal int64
+	_ = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM novels").Scan(&smallTotal)
+	if smallTotal <= 5000 {
+		for _, ddl := range sqliteScoreIndexes {
+			_, _ = db.ExecContext(ctx, ddl)
 		}
 	}
 	ensureSQLiteSearchIndexUpgrade(ctx, db)
@@ -513,9 +545,10 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 		INSERT INTO novels(
 			original_title, original_author, title, author, title_norm, hanviet_norm, author_norm, search_extra,
 			genre, status, original_description, description, cover_url,
-			best_chapter_count, word_count, source_views, source_likes, source_popularity, rating, hot_score,
+			best_chapter_count, word_count, source_views, source_likes, source_popularity, rating,
+			hot_score, quality_score, trend_score, classic_score,
 			source_count, read_count, audio_count, created_at, updated_at
-		) VALUES (?,?,?,?,?,?,?,?,?,?,'','',?,?,?,?,?,?,?,?,0,0,0,?,?)
+		) VALUES (?,?,?,?,?,?,?,?,?,?,'','',?,?,?,?,?,?,?,?,?,?,?,0,0,0,?,?)
 		ON CONFLICT(original_title) DO UPDATE SET
 			author = CASE WHEN novels.author='' OR novels.author='Đang cập nhật' THEN excluded.author ELSE novels.author END,
 			author_norm = CASE WHEN novels.author='' OR novels.author='Đang cập nhật' THEN excluded.author_norm ELSE novels.author_norm END,
@@ -524,6 +557,8 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 			original_author = CASE WHEN novels.original_author='' THEN excluded.original_author ELSE novels.original_author END,
 			status = CASE WHEN excluded.status='Hoàn thành' THEN 'Hoàn thành' ELSE novels.status END,
 			cover_url = CASE WHEN novels.cover_url='' AND excluded.cover_url!='' THEN excluded.cover_url ELSE novels.cover_url END,
+			last_chapter_at = CASE WHEN excluded.best_chapter_count > novels.best_chapter_count AND novels.best_chapter_count > 0 THEN excluded.updated_at ELSE novels.last_chapter_at END,
+			chapter_velocity = CASE WHEN excluded.best_chapter_count > novels.best_chapter_count AND novels.best_chapter_count > 0 THEN MIN(novels.chapter_velocity + MIN(excluded.best_chapter_count - novels.best_chapter_count, 20), 200) ELSE novels.chapter_velocity END,
 			best_chapter_count = MAX(novels.best_chapter_count, excluded.best_chapter_count),
 			word_count = MAX(novels.word_count, excluded.word_count),
 			source_views = MAX(novels.source_views, excluded.source_views),
@@ -531,6 +566,9 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 			source_popularity = MAX(novels.source_popularity, excluded.source_popularity),
 			rating = MAX(novels.rating, excluded.rating),
 			hot_score = MAX(novels.hot_score, excluded.hot_score),
+			quality_score = MAX(novels.quality_score, excluded.quality_score),
+			trend_score = MAX(novels.trend_score, excluded.trend_score),
+			classic_score = MAX(novels.classic_score, excluded.classic_score),
 			updated_at = excluded.updated_at
 		RETURNING id`)
 	if err != nil {
@@ -600,7 +638,22 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 			if genreLabel == "" {
 				genreLabel = "Khác"
 			}
-			hot := computeHotScore(e.SourceViews, e.SourceLikes, e.SourcePopularity, 1, e.ChapterCount, 0)
+			qs, trs, cls := computeNovelScores(novelScoreInput{
+				OriginalTitle:     nt,
+				Title:             e.Title,
+				Author:            e.Author,
+				Status:            e.Status,
+				CoverURL:          coverURL,
+				ChapterCount:      e.ChapterCount,
+				SourceCount:       1,
+				DistinctProviders: 1,
+				WeightedProviders: providerAuthorityWeight(e.Provider),
+				SourceViews:       e.SourceViews,
+				SourceLikes:       e.SourceLikes,
+				SourcePopularity:  e.SourcePopularity,
+				Rating:            e.Rating,
+				NowUnix:           ts,
+			})
 			hvNorm, searchExtra := buildNovelSearchFields(nt, e.OriginalAuthor, e.Title, e.Author)
 			if err := stmtNovel.QueryRowContext(ctx,
 				nt,
@@ -620,7 +673,7 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 				e.SourceLikes,
 				e.SourcePopularity,
 				e.Rating,
-				hot,
+				qs, qs, trs, cls,
 				ts, ts,
 			).Scan(&nid); err != nil {
 				return 0, updatedSources, err
@@ -651,8 +704,66 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 		touchedIDs[nid] = struct{}{}
 	}
 
+	stmtScoreUpd, err := tx.PrepareContext(ctx, `
+		UPDATE novels
+		SET quality_score=?, trend_score=?, classic_score=?, hot_score=?
+		WHERE id=?`)
+	if err != nil {
+		return 0, updatedSources, err
+	}
+	defer stmtScoreUpd.Close()
+
 	for nid := range touchedIDs {
 		_, _ = stmtAgg.ExecContext(ctx, nid)
+		var origT, title, author, status, cov string
+		var bestCh, srcCnt, readCnt, vel, rBoost int
+		var views, likes, pop, lastChAt int64
+		var rating float64
+		if tx.QueryRowContext(ctx, `
+			SELECT original_title, title, author, status, COALESCE(cover_url,''),
+			       best_chapter_count, source_count, source_views, source_likes, source_popularity,
+			       rating, read_count, last_chapter_at, chapter_velocity, rank_boost
+			FROM novels WHERE id=?`, nid).Scan(
+			&origT, &title, &author, &status, &cov,
+			&bestCh, &srcCnt, &views, &likes, &pop,
+			&rating, &readCnt, &lastChAt, &vel, &rBoost,
+		) == nil {
+			distSeen := map[string]struct{}{}
+			wProv := 0.0
+			if pRows, pErr := tx.QueryContext(ctx, "SELECT DISTINCT provider FROM novel_sources WHERE novel_id=?", nid); pErr == nil {
+				for pRows.Next() {
+					var p string
+					if pRows.Scan(&p) == nil {
+						distSeen[p] = struct{}{}
+						wProv += providerAuthorityWeight(p)
+					}
+				}
+				pRows.Close()
+			}
+			qs, trs, cls := computeNovelScores(novelScoreInput{
+				OriginalTitle:     origT,
+				Title:             title,
+				Author:            author,
+				Status:            status,
+				CoverURL:          cov,
+				ChapterCount:      bestCh,
+				SourceCount:       srcCnt,
+				DistinctProviders: len(distSeen),
+				WeightedProviders: wProv,
+				SourceViews:       views,
+				SourceLikes:       likes,
+				SourcePopularity:  pop,
+				Rating:            rating,
+				ReadCount:         readCnt,
+				LastChapterAt:     lastChAt,
+				ChapterVelocity:   vel,
+				QualityRankBoost:  rBoost,
+				TrendRankBoost:    rBoost,
+				ClassicRankBoost:  rBoost,
+				NowUnix:           ts,
+			})
+			_, _ = stmtScoreUpd.ExecContext(ctx, qs, trs, cls, qs, nid)
+		}
 	}
 
 	if err := tx.Commit(); err != nil {

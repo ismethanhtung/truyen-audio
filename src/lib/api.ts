@@ -85,6 +85,10 @@ export type Book = {
   audioCount: number;
   reads: number;
   sourceCount?: number;
+  qualityScore?: number;
+  trendScore?: number;
+  classicScore?: number;
+  rankBadges?: string;
   sources?: NovelSource[];
   activeSourceId?: number;
   activeSource?: {
@@ -262,6 +266,7 @@ export function useData<T>(url: string) {
     if (!url) return;
     const controller = new AbortController();
     const isPublicCatalog =
+      url.endsWith("/api/home") ||
       url.endsWith("/api/books") ||
       url.endsWith("/api/stats") ||
       url.includes("/api/library");
@@ -367,6 +372,29 @@ export function deleteMyAccount() {
     body: "{}",
   });
 }
+export type HomeAuthor = {
+  name: string;
+  bookCount: number;
+  totalChapters: number;
+  topBook: Book;
+};
+
+export type HomeShelves = {
+  hero: Book[];
+  featured: Book[];
+  trending: Book[];
+  newHot: Book[];
+  classic: Book[];
+  byChapters: Book[];
+  byGenre: Record<string, Book[]>;
+  topAuthors: HomeAuthor[];
+  scored?: boolean;
+};
+
+export function useHomeShelves() {
+  return useData<HomeShelves>(demo ? "" : base + "/api/home");
+}
+
 export function useBooks() {
   return useData<Book[]>(demo ? "/stories.json" : base + "/api/books");
 }

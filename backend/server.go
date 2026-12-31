@@ -152,6 +152,9 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/api/stories":
 		setEdgeCache(w, 60, 300, 600)
 		result, err = stories(ctx, s.DB)
+	case path == "/api/home":
+		setEdgeCache(w, 60, 300, 600)
+		result, err = GetHomeShelves(ctx, s.DB)
 	case path == "/api/books":
 		setEdgeCache(w, 60, 300, 600)
 		result, err = ListFeaturedBooks(ctx, s.DB)

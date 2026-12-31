@@ -4,6 +4,7 @@ import { useI18n } from "../../lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import {
   type Book,
+  type HomeShelves,
   type SystemPolicy,
   base,
   demo,
@@ -16,6 +17,7 @@ import {
   formatChLong,
   genre,
   useBooks,
+  useHomeShelves,
   usePositions,
 } from "../../lib/api";
 import type { PageProps } from "../../App";
@@ -176,8 +178,13 @@ function useLastLibraryCount(scope: string, live: number | undefined) {
 export function LandingPage(_props: PageProps) {
   const isMobile = useIsMobileViewport();
   const { t, tGenre } = useI18n();
+  const { data: homeData } = useHomeShelves();
   const { data: loadedBooks, error: booksError } = useBooks();
-  const books = loadedBooks ?? [];
+  const home: HomeShelves | undefined = homeData;
+  const books =
+    home?.featured && home.featured.length > 0
+      ? home.featured
+      : (loadedBooks ?? []);
   const stats = useData<{
     total: number;
     multiSource: number;
@@ -211,8 +218,17 @@ export function LandingPage(_props: PageProps) {
       .catch(() => {});
   }, []);
 
-  const heroBooks = useMemo(() => books.slice(0, 5), [books]);
-  const edCarousel = useMemo(() => books.slice(0, 5), [books]);
+  const heroBooks = useMemo(
+    () => (home?.hero && home.hero.length > 0 ? home.hero : books.slice(0, 5)),
+    [home, books],
+  );
+  const edCarousel = useMemo(
+    () =>
+      home?.featured && home.featured.length > 0
+        ? home.featured.slice(0, 5)
+        : books.slice(0, 5),
+    [home, books],
+  );
 
   useEffect(() => {
     if (heroBooks.length < 2) return;
@@ -230,60 +246,71 @@ export function LandingPage(_props: PageProps) {
     : undefined;
 
   const byReads = useMemo(
-    () => [...books].sort((a, b) => (b.reads || 0) - (a.reads || 0)),
-    [books],
+    () =>
+      home?.trending && home.trending.length > 0
+        ? home.trending
+        : [...books].sort((a, b) => (b.reads || 0) - (a.reads || 0)),
+    [home, books],
   );
   const byChapters = useMemo(
-    () => [...books].sort((a, b) => (b.total || 0) - (a.total || 0)),
-    [books],
+    () =>
+      home?.byChapters && home.byChapters.length > 0
+        ? home.byChapters
+        : [...books].sort((a, b) => (b.total || 0) - (a.total || 0)),
+    [home, books],
   );
   const bySources = useMemo(
     () =>
-      [...books].sort(
-        (a, b) =>
-          (b.sourceCount || 0) - (a.sourceCount || 0) ||
-          (b.total || 0) - (a.total || 0),
-      ),
-    [books],
+      home?.classic && home.classic.length > 0
+        ? home.classic
+        : [...books].sort(
+            (a, b) =>
+              (b.sourceCount || 0) - (a.sourceCount || 0) ||
+              (b.total || 0) - (a.total || 0),
+          ),
+    [home, books],
   );
   const byNewest = useMemo(
-    () => [...books].sort((a, b) => Number(b.id) - Number(a.id)),
-    [books],
+    () =>
+      home?.newHot && home.newHot.length > 0
+        ? home.newHot
+        : [...books].sort((a, b) => Number(b.id) - Number(a.id)),
+    [home, books],
   );
 
   const rankColumns = [
     {
-      title: "Bảng Lượt Đọc",
-      href: "/bang-xep-hang?board=reads",
+      title: "Đang Thịnh Hành",
+      href: "/thu-vien?sort=trending",
       list: byReads.slice(0, 10),
-      metric: (b: Book) => `${format(b.reads || 0)} đọc`,
-      shortVal: (b: Book) => format(b.reads || 0),
+      metric: (b: Book) => `${formatCh(b.total)} chương`,
+      shortVal: (b: Book) => `${b.sourceCount || 1} ng.`,
     },
     {
-      title: "Bảng Nhiều Chương",
-      href: "/bang-xep-hang?board=chapters",
-      list: byChapters.slice(0, 10),
+      title: "Tân Thư Nổi Bật",
+      href: "/thu-vien?sort=new",
+      list: byNewest.slice(0, 10),
       metric: (b: Book) => `${formatCh(b.total)} chương`,
       shortVal: (b: Book) => formatCh(b.total),
     },
     {
-      title: "Bảng Đa Nguồn",
-      href: "/thu-vien?sort=pick",
+      title: "Kinh Điển Full",
+      href: "/thu-vien?sort=classic",
       list: bySources.slice(0, 10),
+      metric: (b: Book) => `${formatCh(b.total)} chương`,
+      shortVal: (b: Book) => "Full",
+    },
+    {
+      title: "Đề Cử Chọn Lọc",
+      href: "/thu-vien?sort=pick",
+      list: books.slice(0, 10),
       metric: (b: Book) => `${b.sourceCount || 1} nguồn`,
       shortVal: (b: Book) => `${b.sourceCount || 1} ng.`,
     },
     {
-      title: "Bảng Đề Cử",
-      href: "/bang-xep-hang?board=pick",
-      list: books.slice(0, 10),
-      metric: (b: Book) => `${formatCh(b.total)} chương`,
-      shortVal: (b: Book) => formatCh(b.total),
-    },
-    {
-      title: "Truyện Mới Nhập",
-      href: "/thu-vien",
-      list: byNewest.slice(0, 10),
+      title: "Trường Thiên Hay",
+      href: "/thu-vien?sort=chapters",
+      list: byChapters.slice(0, 10),
       metric: (b: Book) => `${formatCh(b.total)} chương`,
       shortVal: (b: Book) => formatCh(b.total),
     },
@@ -293,6 +320,15 @@ export function LandingPage(_props: PageProps) {
   const activeEd = edCarousel[edIdx] || books[0];
 
   const featuredAuthors = useMemo(() => {
+    if (home?.topAuthors && home.topAuthors.length > 0) {
+      return home.topAuthors.map((a) => ({
+        name: a.name,
+        topBook: a.topBook,
+        bookCount: a.bookCount,
+        totalChapters: a.totalChapters,
+        primaryGenre: genre(a.topBook).split(",")[0].trim() || "Tiểu thuyết",
+      }));
+    }
     const byAuthor = new Map<
       string,
       {
@@ -408,6 +444,7 @@ function AuthorPortrait({ name }: { name: string }) {
   if (isMobile) {
     return (
       <MobileHome
+        home={home}
         books={books}
         booksError={booksError}
         policy={policy}
@@ -935,7 +972,11 @@ function AuthorPortrait({ name }: { name: string }) {
 
           <div className="qd-genre-blocks">
             {GENRE_PAIR_BLOCKS.map((gb) => {
-              const matched = books.filter((b) => genre(b) === gb.match);
+              const fromHome = home?.byGenre?.[gb.match];
+              const matched =
+                fromHome && fromHome.length >= 3
+                  ? fromHome
+                  : books.filter((b) => genre(b) === gb.match);
               const list = (matched.length >= 3 ? matched : books).slice(0, 5);
               return (
                 <div key={gb.title} className="qd-genre-block">

@@ -67,7 +67,7 @@ test("public GET catalog endpoints opt into short edge cache while authenticated
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ items: [] }, {
     status: 200, headers: { "Cache-Control": "public, max-age=30" },
   }));
-  for (const path of ["/api/books", "/api/stats", "/api/library?page=2"]) {
+  for (const path of ["/api/home", "/api/books", "/api/stats", "/api/library?page=2"]) {
     await worker.fetch(new Request(site + path), assets);
     const opts = fetch.mock.calls.at(-1).arguments[1];
     assert.equal(opts.cache, undefined, `expected edge-cacheable fetch for ${path}`);

@@ -172,8 +172,10 @@ export function MobileFilterPanel({
             <div className="qmi-pill-wrap">
               {[
                 ["pick", "Đề cử"],
+                ["trending", "Thịnh hành"],
+                ["new", "Tân thư"],
+                ["classic", "Kinh điển Full"],
                 ["chapters", "Nhiều chương"],
-                ["views", "Lượt đọc"],
                 ["az", "Tên A–Z"],
               ].map(([v, label]) => (
                 <button

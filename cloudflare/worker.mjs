@@ -3,7 +3,7 @@ const origin = "https://truyen-api.thanhtung.xyz";
 // Strictly public, Zero-Storage catalog metadata endpoints safe for short edge caching.
 // NEVER include /api/books/:id (ephemeral RAM synopsis), /api/books/:id/:seq (chapter RAM stream),
 // /api/me/*, /api/shelf, /api/auth/*, /api/policy, or /api/takedown.
-const PUBLIC_CACHEABLE_PATHS = new Set(["/api/books", "/api/stats", "/api/library"]);
+const PUBLIC_CACHEABLE_PATHS = new Set(["/api/home", "/api/books", "/api/stats", "/api/library"]);
 
 function isPublicCacheableCatalogRequest(request, pathname) {
   return (
