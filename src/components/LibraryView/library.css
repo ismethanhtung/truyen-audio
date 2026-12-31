@@ -289,6 +289,40 @@
   padding: 20px 0;
   border-bottom: 1px solid #e6e6e6;
 }
+.lib-card-sk .lib-card-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+.lib-sk-box,
+.lib-sk-line {
+  background: linear-gradient(90deg, #f0eeea 25%, #e6e3dd 50%, #f0eeea 75%);
+  background-size: 200% 100%;
+  border-radius: 4px;
+}
+.lib-sk-line {
+  height: 14px;
+}
+.lib-sk-line.is-title {
+  height: 20px;
+  width: 72%;
+}
+.lib-sk-line.is-meta {
+  width: 54%;
+}
+.lib-sk-line.is-desc {
+  width: 82%;
+}
+.lib-sk-line.is-foot {
+  width: 38%;
+  margin-top: auto;
+}
+:root[data-site-theme="dark"] .lib-sk-box,
+:root[data-site-theme="dark"] .lib-sk-line {
+  background: linear-gradient(90deg, #242428 25%, #303036 50%, #242428 75%);
+  background-size: 200% 100%;
+}
 .lib-cover {
   display: grid;
   place-items: center;

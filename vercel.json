@@ -12,7 +12,7 @@
       "destination": "https://truyen-api.thanhtung.xyz/thanhtung/:path*"
     },
     {
-      "source": "/((?!assets/|fanqie/|account/|test/|favicon|kiem\\.png).*)",
+      "source": "/((?!assets/|banners/|covers/|avatars/|icons/|fonts/|fanqie/|account/|test/|favicon|robots\\.txt|kiem\\.png).*)",
       "destination": "/index.html"
     }
   ],

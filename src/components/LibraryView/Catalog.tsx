@@ -1060,14 +1060,27 @@ export function Catalog({ search = false }: { search?: boolean }) {
         <section className="lib-right">
           {sortBar}
           <div className="lib-grid" id="libGrid">
-            {error ||
-              (!data && !samples
-                ? "Đang tải…"
-                : !items.length
-                  ? "Không tìm thấy truyện phù hợp."
-                  : items.map((b, i) => (
-                      <Card kind="lib" key={b.id} index={i} book={b} />
-                    )))}
+            {error ? (
+              <div className="stv-state">{error}</div>
+            ) : !data && !samples ? (
+              Array.from({ length: 18 }).map((_, i) => (
+                <div key={i} className="lib-card lib-card-sk" aria-hidden="true">
+                  <div className="lib-cover lib-sk-box" />
+                  <div className="lib-card-copy">
+                    <div className="lib-sk-line is-title" />
+                    <div className="lib-sk-line is-meta" />
+                    <div className="lib-sk-line is-desc" />
+                    <div className="lib-sk-line is-foot" />
+                  </div>
+                </div>
+              ))
+            ) : !items.length ? (
+              <div className="stv-state">Không tìm thấy truyện phù hợp.</div>
+            ) : (
+              items.map((b, i) => (
+                <Card kind="lib" key={b.id} index={i} book={b} />
+              ))
+            )}
           </div>
           {pagination}
         </section>

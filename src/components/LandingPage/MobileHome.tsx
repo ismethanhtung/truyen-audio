@@ -766,13 +766,17 @@ export function MobileHome({
           }}
         >
           {activeHero ? (
-            <a
-              href={"/truyen/" + activeHero.id}
-              className="qdm-hero-card"
-              style={{
-                backgroundImage: `linear-gradient(96deg, rgba(16,18,24,0.88) 0%, rgba(16,18,24,0.62) 56%, rgba(16,18,24,0.28) 100%), url("${genreBackdrop(genre(activeHero), activeHero.id)}")`,
-              }}
-            >
+            <a href={"/truyen/" + activeHero.id} className="qdm-hero-card">
+              <img
+                src={genreBackdrop(genre(activeHero), activeHero.id)}
+                alt=""
+                aria-hidden="true"
+                className="qdm-hero-bg-img"
+                loading="eager"
+                fetchPriority="high"
+                decoding="async"
+              />
+              <span className="qdm-hero-scrim" aria-hidden="true" />
               <div className="qdm-hero-copy">
                 <h2>{activeHero.title}</h2>
                 <p>
@@ -785,6 +789,7 @@ export function MobileHome({
                   author={activeHero.author}
                   genre={activeHero.genre}
                   coverUrl={activeHero.cover}
+                  priority
                 />
               </div>
             </a>

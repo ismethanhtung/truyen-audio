@@ -1,5 +1,18 @@
 const origin = "https://truyen-api.thanhtung.xyz";
 
+// Strictly public, Zero-Storage catalog metadata endpoints safe for short edge caching.
+// NEVER include /api/books/:id (ephemeral RAM synopsis), /api/books/:id/:seq (chapter RAM stream),
+// /api/me/*, /api/shelf, /api/auth/*, /api/policy, or /api/takedown.
+const PUBLIC_CACHEABLE_PATHS = new Set(["/api/books", "/api/stats", "/api/library"]);
+
+function isPublicCacheableCatalogRequest(request, pathname) {
+  return (
+    request.method === "GET" &&
+    PUBLIC_CACHEABLE_PATHS.has(pathname) &&
+    !request.headers.get("Authorization")
+  );
+}
+
 function unavailable() {
   return Response.json(
     { error: "Không kết nối được dịch vụ. Hãy thử lại." },
@@ -19,14 +32,25 @@ export default {
       if (value) headers.set(name, value);
     }
 
+    const cacheable = isPublicCacheableCatalogRequest(request, pathname);
+    const fetchOpts = {
+      method: request.method,
+      headers,
+      body: request.body,
+      redirect: "manual",
+    };
+
+    if (cacheable) {
+      fetchOpts.cf = {
+        cacheEverything: true,
+        cacheTtlByStatus: { "200-299": 60, "400-599": 0 },
+      };
+    } else {
+      fetchOpts.cache = "no-store";
+    }
+
     try {
-      const upstream = await fetch(origin + pathname + search, {
-        method: request.method,
-        headers,
-        body: request.body,
-        redirect: "manual",
-        cache: "no-store",
-      });
+      const upstream = await fetch(origin + pathname + search, fetchOpts);
       if (upstream.ok && upstream.headers.get("content-type")?.includes("text/html")) {
         return unavailable();
       }

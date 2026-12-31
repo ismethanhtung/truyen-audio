@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /thanhtung/
+Disallow: /tai-khoan
+Disallow: /dang-nhap
+Disallow: /dang-ky
+Disallow: /truyen/*/chuong/

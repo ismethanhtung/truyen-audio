@@ -350,6 +350,8 @@
 }
 
 .qdm-hero-card {
+  position: relative;
+  overflow: hidden;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 62px;
   align-items: center;
@@ -358,9 +360,37 @@
   padding: 12px 14px 18px;
   border-radius: 10px;
   background-color: #20242c;
-  background-position: center;
-  background-size: cover;
   color: #ffffff !important;
+}
+
+.qdm-hero-bg-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.qdm-hero-scrim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(
+    96deg,
+    rgba(16, 18, 24, 0.88) 0%,
+    rgba(16, 18, 24, 0.62) 56%,
+    rgba(16, 18, 24, 0.28) 100%
+  );
+  pointer-events: none;
+}
+
+.qdm-hero-copy,
+.qdm-hero-cover {
+  position: relative;
+  z-index: 2;
 }
 
 .qdm-hero-copy {

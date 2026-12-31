@@ -114,6 +114,7 @@ export type BookCoverProps = {
   genre?: string;
   coverUrl?: string;
   className?: string;
+  priority?: boolean;
 };
 
 type GenreStyle = {
@@ -156,7 +157,14 @@ function pickGenreStyle(genre?: string): GenreStyle {
 const PLACEHOLDER_COVER_RE =
   /(?:default[-_]?book[-_]?cover|nocover|no[-_]?pic|no[-_]?img|nophoto|blank\.gif)/i;
 
-export function BookCover({ title, author, genre, coverUrl, className }: BookCoverProps) {
+export function BookCover({
+  title,
+  author,
+  genre,
+  coverUrl,
+  className,
+  priority = false,
+}: BookCoverProps) {
   const cleanCoverUrl = (coverUrl || "").trim();
   const imgRef = useRef<HTMLImageElement>(null);
   const [photoState, setPhotoState] = useState<{
@@ -190,8 +198,9 @@ export function BookCover({ title, author, genre, coverUrl, className }: BookCov
     author && author !== "Đang cập nhật" ? author.trim() : "";
   const cleanGenre = genre && genre !== "Khác" ? genre.trim() : "";
   const illustrated = Boolean(gs.folder && gs.count);
+  const showIllustratedBg = illustrated && !hasRealCover;
   let variant = 0;
-  if (illustrated) {
+  if (showIllustratedBg) {
     for (const char of cleanTitle + cleanAuthor) {
       variant = (variant * 31 + char.charCodeAt(0)) >>> 0;
     }
@@ -202,16 +211,16 @@ export function BookCover({ title, author, genre, coverUrl, className }: BookCov
 
   return (
     <div
-      className={`tt-cover ${illustrated ? "tt-cover-illustrated" : ""} ${gs.className} ${className || ""}`}
+      className={`tt-cover ${showIllustratedBg ? "tt-cover-illustrated" : ""} ${gs.className} ${className || ""}`}
       style={{
-        background: illustrated
+        background: showIllustratedBg
           ? `url("/covers/${gs.folder}/${(variant % (gs.count || 1)) + 1}.jpg") center / cover`
           : `linear-gradient(180deg, ${p.bgTop} 0%, ${p.bgBot} 100%)`,
         color: p.ink,
       }}
       aria-label={cleanTitle}
     >
-      {!illustrated && <svg
+      {!showIllustratedBg && !hasRealCover && <svg
         viewBox="0 0 300 400"
         preserveAspectRatio="xMidYMax slice"
         className="tt-cover-bg"
@@ -251,7 +260,8 @@ export function BookCover({ title, author, genre, coverUrl, className }: BookCov
           src={cleanCoverUrl}
           alt={cleanTitle}
           className={`tt-cover-photo ${imgState === "loaded" ? "is-ready" : ""}`}
-          loading="lazy"
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : undefined}
           decoding="async"
           referrerPolicy="no-referrer"
           onLoad={(e) => {

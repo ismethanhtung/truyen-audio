@@ -48,15 +48,38 @@ test("POST preserves session authorization and body but never forwards cookies",
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
 });
 
-test("upstream restrictions and no-store headers are retained", async (t) => {
+test("upstream restrictions and no-store headers are retained for chapters, book details, and policy", async (t) => {
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ blocked: true }, {
     status: 451, headers: { "CDN-Cache-Control": "no-store", "Cache-Control": "private, no-store" },
   }));
-  const response = await worker.fetch(new Request(site + "/api/books/42/1"), assets);
-  assert.equal(fetch.mock.calls[0].arguments[1].cache, "no-store");
-  assert.equal(response.status, 451);
-  assert.equal(response.headers.get("CDN-Cache-Control"), "no-store");
-  assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  for (const path of ["/api/books/42/1", "/api/books/42", "/api/policy"]) {
+    const response = await worker.fetch(new Request(site + path), assets);
+    const opts = fetch.mock.calls.at(-1).arguments[1];
+    assert.equal(opts.cache, "no-store", `expected no-store for ${path}`);
+    assert.equal(opts.cf, undefined, `expected no cf edge cache for ${path}`);
+    assert.equal(response.status, 451);
+    assert.equal(response.headers.get("CDN-Cache-Control"), "no-store");
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+  }
+});
+
+test("public GET catalog endpoints opt into short edge cache while authenticated requests stay no-store", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ items: [] }, {
+    status: 200, headers: { "Cache-Control": "public, max-age=30" },
+  }));
+  for (const path of ["/api/books", "/api/stats", "/api/library?page=2"]) {
+    await worker.fetch(new Request(site + path), assets);
+    const opts = fetch.mock.calls.at(-1).arguments[1];
+    assert.equal(opts.cache, undefined, `expected edge-cacheable fetch for ${path}`);
+    assert.deepEqual(opts.cf, {
+      cacheEverything: true,
+      cacheTtlByStatus: { "200-299": 60, "400-599": 0 },
+    });
+  }
+  await worker.fetch(new Request(site + "/api/books", { headers: { Authorization: "Bearer tok" } }), assets);
+  const authOpts = fetch.mock.calls.at(-1).arguments[1];
+  assert.equal(authOpts.cache, "no-store");
+  assert.equal(authOpts.cf, undefined);
 });
 
 test("HTML and connection failures return a JSON error instead of index.html", async (t) => {
