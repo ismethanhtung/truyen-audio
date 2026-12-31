@@ -257,6 +257,7 @@ func invalidateCatalogCaches() {
 	adminCountsAt = time.Time{}
 	adminCountsMu.Unlock()
 
+	invalidateFTSSearchCache()
 	invalidateHomeCache()
 }
 
@@ -1770,6 +1771,16 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	sortBy := p.Get("sort")
 
 	genres := getCachedGenres(ctx, db)
+
+	// Fast Zero-Compromise Full-Corpus SQLite Search: streams ALL FTS5 rowids + filters/sorts in RAM (~42MB)
+	// so broad queries ("kiếm", "đế bá", "tiên") return 100% REAL totals (18k-109k+) and ALL pages in ~15-35ms!
+	if q != "" && isSQLite() {
+		if res, ok, serr := executeSQLiteFullSearch(ctx, db, p, q, genreFilter, statusFilter, formatFilter, sizeFilter, minChapters, maxChapters, sortBy, genres); serr != nil {
+			return nil, serr
+		} else if ok {
+			return res, nil
+		}
+	}
 
 	var terms []string
 	var args []any

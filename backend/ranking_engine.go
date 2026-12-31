@@ -308,9 +308,10 @@ func prewarmPublicCatalogCaches(db *sql.DB) {
 		defer publicCachePrewarmRunning.Store(false)
 		_, _ = dictionary()
 		_ = getSearchSynonymMap()
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 		defer cancel()
 		ensureRankingScoreIndexes(ctx, db)
+		ensureSearchMetaLoaded(ctx, db)
 		_, _ = queryLibraryStats(ctx, db)
 		_, _ = queryFeaturedBooks(ctx, db)
 		_, _ = queryHomeShelves(ctx, db)
@@ -327,6 +328,7 @@ var sqliteScoreIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_novel_status_classic ON novels(status, classic_score DESC, id DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_novel_status_ch ON novels(status, best_chapter_count, genre)`,
 	`CREATE INDEX IF NOT EXISTS idx_novel_title_asc ON novels(title ASC, id DESC)`,
+	`CREATE INDEX IF NOT EXISTS idx_novel_hanviet_norm ON novels(hanviet_norm)`,
 }
 
 // ensureRankingScoreIndexes builds the 5 lean B-Tree score indexes if not already present.
@@ -544,6 +546,7 @@ func recomputeAllNovelScores(ctx context.Context, db *sql.DB, extRanks map[int64
 			if sErr == nil {
 				for _, s := range scored {
 					_, _ = stmt.ExecContext(ctx, s.quality, s.trend, s.classic, s.quality, s.rankBoost, s.rankBadges, s.id)
+					globalSearchMeta.updateScores(db, s.id, s.quality, s.trend, s.classic)
 				}
 				stmt.Close()
 			}
@@ -720,6 +723,7 @@ func recomputeTargetedNovelScores(ctx context.Context, db *sql.DB, ids map[int64
 		if sErr == nil {
 			for _, u := range updates {
 				_, _ = stmt.ExecContext(ctx, u.q, u.t, u.c, u.q, u.rb, u.rankBadges, u.id)
+				globalSearchMeta.updateScores(db, u.id, u.q, u.t, u.c)
 			}
 			stmt.Close()
 		}

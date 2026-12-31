@@ -337,3 +337,73 @@ func TestRankingEngineAntiSpamDistinctProvidersAndThreeAxes(t *testing.T) {
 		t.Fatalf("unexpected ?fast=1 book snapshot: err=%v doc=%v", err, fastDoc)
 	}
 }
+
+func TestFullCorpusSearchNo500Cap(t *testing.T) {
+	prev := isSQLite()
+	defer usingSQLite.Store(prev)
+
+	dbPath := filepath.Join(t.TempDir(), "full_search_test.db")
+	db, err := openSQLiteDB(dbPath)
+	if err != nil {
+		t.Fatalf("openSQLiteDB: %v", err)
+	}
+	defer db.Close()
+
+	ctx := context.Background()
+	entries := make([]catalogEntry, 0, 800)
+	for i := 1; i <= 800; i++ {
+		sec := "xuanhuan"
+		st := "Đang ra"
+		if i > 650 {
+			sec = "dushi"
+			st = "Hoàn thành"
+		}
+		entries = append(entries, catalogEntry{
+			SourceID:       fmt.Sprintf("ptwxz_k_%d", i),
+			Provider:       "ptwxz",
+			Section:        sec,
+			OriginalTitle:  fmt.Sprintf("剑道测试%d", i),
+			Title:          fmt.Sprintf("Kiếm Đạo Thử Nghiệm %d", i),
+			OriginalAuthor: "测试作者",
+			Author:         "Tác Giả Test",
+			Status:         st,
+			SourceURL:      fmt.Sprintf("https://www.ptwxz.com/bookinfo/1/%d.html", i),
+			ChapterCount:   100 + i,
+		})
+	}
+	if _, _, err := fastBatchUpsertEntries(ctx, db, entries); err != nil {
+		t.Fatalf("fastBatchUpsertEntries: %v", err)
+	}
+
+	// 1. Broad query "kiếm" MUST return ALL 800 novels (NOT capped at 450/500!)
+	resAll, err := ListUnifiedLibrary(ctx, db, url.Values{"q": {"kiếm"}, "limit": {"48"}})
+	if err != nil {
+		t.Fatalf("search kiếm: %v", err)
+	}
+	if got := resAll["total"].(int); got != 800 {
+		t.Fatalf("expected full corpus total=800 (no 500 cap!), got %d", got)
+	}
+
+	// 2. Filtering "kiếm" + genre=Đô thị + status=Hoàn thành MUST find all 150 matching rows (IDs 651..800!)
+	resFilt, err := ListUnifiedLibrary(ctx, db, url.Values{
+		"q":      {"kiếm"},
+		"genre":  {"Đô thị"},
+		"status": {"completed"},
+		"limit":  {"48"},
+	})
+	if err != nil {
+		t.Fatalf("filtered search: %v", err)
+	}
+	if got := resFilt["total"].(int); got != 150 {
+		t.Fatalf("expected filtered total=150 (IDs 651..800), got %d", got)
+	}
+
+	// 3. Deep pagination (page 17 of 17) MUST return the final 32 books cleanly
+	resDeep, err := ListUnifiedLibrary(ctx, db, url.Values{"q": {"kiếm"}, "limit": {"48"}, "page": {"17"}})
+	if err != nil {
+		t.Fatalf("deep page search: %v", err)
+	}
+	if items := resDeep["items"].([]map[string]any); len(items) != 32 {
+		t.Fatalf("expected 32 items on page 17 of 800, got %d", len(items))
+	}
+}

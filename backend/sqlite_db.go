@@ -740,20 +740,32 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 	}
 	defer stmtScoreUpd.Close()
 
+	type metaSyncRow struct {
+		id         int64
+		genre      string
+		status     string
+		chapters   int
+		srcCount   int
+		qs, ts, cs int64
+		origLen    int
+		titleNorm  string
+	}
+	metaSyncs := make([]metaSyncRow, 0, len(touchedIDs))
+
 	for nid := range touchedIDs {
 		_, _ = stmtAgg.ExecContext(ctx, nid)
-		var origT, title, author, status, cov string
+		var origT, title, author, genreVal, status, cov, tNorm string
 		var bestCh, srcCnt, readCnt, vel, rBoost int
 		var views, likes, pop, lastChAt int64
 		var rating float64
 		if tx.QueryRowContext(ctx, `
-			SELECT original_title, title, author, status, COALESCE(cover_url,''),
+			SELECT original_title, title, author, COALESCE(genre,'Khác'), status, COALESCE(cover_url,''),
 			       best_chapter_count, source_count, source_views, source_likes, source_popularity,
-			       rating, read_count, last_chapter_at, chapter_velocity, rank_boost
+			       rating, read_count, last_chapter_at, chapter_velocity, rank_boost, SUBSTR(title_norm, 1, 2)
 			FROM novels WHERE id=?`, nid).Scan(
-			&origT, &title, &author, &status, &cov,
+			&origT, &title, &author, &genreVal, &status, &cov,
 			&bestCh, &srcCnt, &views, &likes, &pop,
-			&rating, &readCnt, &lastChAt, &vel, &rBoost,
+			&rating, &readCnt, &lastChAt, &vel, &rBoost, &tNorm,
 		) == nil {
 			distSeen := map[string]struct{}{}
 			wProv := 0.0
@@ -790,11 +802,21 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 				NowUnix:           ts,
 			})
 			_, _ = stmtScoreUpd.ExecContext(ctx, qs, trs, cls, qs, nid)
+			metaSyncs = append(metaSyncs, metaSyncRow{
+				id: nid, genre: genreVal, status: status, chapters: bestCh, srcCount: srcCnt,
+				qs: qs, ts: trs, cs: cls, origLen: len([]rune(origT)), titleNorm: tNorm,
+			})
 		}
 	}
 
 	if err := tx.Commit(); err != nil {
 		return 0, updatedSources, err
+	}
+	for _, ms := range metaSyncs {
+		globalSearchMeta.upsertRow(db, ms.id, ms.genre, ms.status, ms.chapters, ms.srcCount, ms.qs, ms.ts, ms.cs, ms.origLen, 0, ms.titleNorm)
+	}
+	if len(metaSyncs) > 0 {
+		invalidateFTSSearchCache()
 	}
 	if junshiBlocked {
 		invalidateRightsCache()
