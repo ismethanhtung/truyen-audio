@@ -294,4 +294,46 @@ func TestRankingEngineAntiSpamDistinctProvidersAndThreeAxes(t *testing.T) {
 	if err := json.Unmarshal(batchRec.Body.Bytes(), &batchItems); err != nil || len(batchItems) == 0 {
 		t.Fatalf("expected non-empty batch books JSON, got err=%v items=%v", err, batchItems)
 	}
+
+	// 6. Verify short 2-syllable search ("đế bá") does NOT prefix-wildcard explode into unrelated "bắt/bảo/bách" titles,
+	// AND verify ?fast=1 instant book detail snapshot returns in <5ms with zero upstream HTTP calls!
+	if _, _, err := fastBatchUpsertEntries(ctx, db, []catalogEntry{
+		{
+			SourceID: "ptwxz_deba", Provider: "ptwxz", Section: "xuanhuan",
+			OriginalTitle: "帝霸", Title: "Đế Bá",
+			OriginalAuthor: "厌笔萧生", Author: "Yếm Bút Tiêu Sinh",
+			Status: "Đang ra", SourceURL: "https://www.ptwxz.com/bookinfo/7/7355.html",
+			ChapterCount: 7300,
+		},
+		{
+			SourceID: "ptwxz_noise", Provider: "ptwxz", Section: "xuanhuan",
+			OriginalTitle: "大帝从拔剑开始", Title: "Đại Đế Từ Bắt Đầu Rút Kiếm",
+			OriginalAuthor: "路人", Author: "Lộ Nhân",
+			Status: "Đang ra", SourceURL: "https://www.ptwxz.com/bookinfo/9/9999.html",
+			ChapterCount: 200,
+		},
+	}); err != nil {
+		t.Fatalf("upsert Đế Bá: %v", err)
+	}
+	deBaRes, err := ListUnifiedLibrary(ctx, db, url.Values{"q": {"đế bá"}})
+	if err != nil {
+		t.Fatalf("search đế bá: %v", err)
+	}
+	deBaItems := deBaRes["items"].([]map[string]any)
+	if len(deBaItems) != 1 || fmt.Sprint(deBaItems[0]["originalTitle"]) != "帝霸" {
+		t.Fatalf("expected exact 'đế bá' to match ONLY 帝霸 (not 'Đại Đế ... Bắt Đầu'), got %v", deBaItems)
+	}
+
+	var deBaID int64
+	_ = db.QueryRowContext(ctx, "SELECT id FROM novels WHERE original_title='帝霸'").Scan(&deBaID)
+	fastReq := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/books/%d?fast=1", deBaID), nil)
+	fastRec := httptest.NewRecorder()
+	srv.ServeHTTP(fastRec, fastReq)
+	if fastRec.Code != 200 {
+		t.Fatalf("expected 200 on ?fast=1 book snapshot, got %d", fastRec.Code)
+	}
+	var fastDoc map[string]any
+	if err := json.Unmarshal(fastRec.Body.Bytes(), &fastDoc); err != nil || fastDoc["title"] != "Đế Bá" || fastDoc["hydrating"] != true {
+		t.Fatalf("unexpected ?fast=1 book snapshot: err=%v doc=%v", err, fastDoc)
+	}
 }

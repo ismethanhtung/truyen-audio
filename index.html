@@ -49,13 +49,22 @@
             } else if (p === "/bang-xep-hang") {
               u = "/api/home";
             }
+            var book = p.match(/^\/truyen\/(\d+)\/?$/);
+            if (book && !document.documentElement.dataset.api) {
+              var source = Number(new URLSearchParams(location.search).get("source"));
+              var bqs = new URLSearchParams();
+              bqs.set("fast", "1");
+              if (source > 0) bqs.set("source", String(source));
+              u = "/api/books/" + book[1] + "?" + bqs.toString();
+            }
             if (u) {
               window.__THONGTHA_BOOT__ = {
                 url: u,
-                promise: fetch(u).then(function (r) {
+                promise: fetch(u, book ? { cache: "no-store" } : {}).then(function (r) {
                   return r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status));
                 }),
               };
+              window.__THONGTHA_BOOT__.promise.catch(function () {});
             }
           }
         } catch (e) {}

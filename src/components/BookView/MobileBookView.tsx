@@ -36,6 +36,8 @@ type MobileBookViewProps = {
   matches: Chapter[];
   groups: Chapter[][];
   hasLast: boolean;
+  tocHydrating?: boolean;
+  synHydrating?: boolean;
   displayNum: (c: Chapter) => number;
   chapterHref: (seq: number) => string;
   query: string;
@@ -72,6 +74,8 @@ export function MobileBookView({
   matches,
   groups,
   hasLast,
+  tocHydrating,
+  synHydrating,
   displayNum,
   chapterHref,
   query,
@@ -103,7 +107,9 @@ export function MobileBookView({
   const synopsisText =
     activeViSynopsis ||
     rawSynopsis ||
-    "Trang này không lưu trữ văn án hay ảnh bìa trên máy chủ. Văn án chỉ được tải tạm qua RAM khi nguồn mở phản hồi và tự động dịch cục bộ trên trình duyệt của bạn.";
+    (synHydrating
+      ? "Đang tải giới thiệu tạm thời từ nguồn mở…"
+      : "Trang này không lưu trữ văn án hay ảnh bìa trên máy chủ. Văn án chỉ được tải tạm qua RAM khi nguồn mở phản hồi và tự động dịch cục bộ trên trình duyệt của bạn.");
   const isLongSynopsis = synopsisText.length > 180;
 
   return (
@@ -564,7 +570,9 @@ export function MobileBookView({
                       <p className="qmi-empty" style={{ padding: "20px 8px" }}>
                         {query
                           ? "Không tìm thấy chương phù hợp."
-                          : "Truyện này chưa có chương trên nguồn đang chọn."}
+                          : tocHydrating
+                            ? `Đang đồng bộ danh sách ${formatChLong(b.bestTotal || b.total)} từ nguồn mở… (Bạn có thể nhấn Đọc ngay ở trên).`
+                            : "Truyện này chưa có chương trên nguồn đang chọn."}
                       </p>
                     ) : (
                       groups.map((group, i) => (

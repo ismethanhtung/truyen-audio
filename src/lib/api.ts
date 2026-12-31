@@ -109,6 +109,7 @@ export type Book = {
   rightsHolder?: string;
   officialUrl?: string;
   streamAllowed?: boolean;
+  hydrating?: boolean;
 };
 export type Position = {
   story: number;
@@ -173,7 +174,11 @@ export async function json<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: "no-store", ...options });
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    throw Error(data?.error || "Không tải được dữ liệu. Hãy thử lại.");
+    const err = Error(
+      data?.error || "Không tải được dữ liệu. Hãy thử lại.",
+    ) as Error & { status?: number };
+    err.status = response.status;
+    throw err;
   }
   return response.json();
 }
@@ -341,7 +346,7 @@ export function useData<T>(url: string) {
           });
         }
       } else {
-        req = json<T>(url, {
+        req = (attempt === 0 ? consumeBootPromise<T>(url) : null) ?? json<T>(url, {
           signal: controller.signal,
           cache: isPublicCatalog ? "default" : "no-store",
         });
@@ -359,8 +364,10 @@ export function useData<T>(url: string) {
         })
         .catch((e) => {
           if (cancelled || controller.signal.aborted) return;
-          if (attempt < 2) {
-            timer = window.setTimeout(() => load(attempt + 1), 1000 * (attempt + 1));
+          const st = (e as { status?: number })?.status || 0;
+          const retryable = st === 0 || st === 502 || st === 503 || st === 504;
+          if (retryable && attempt < 1) {
+            timer = window.setTimeout(() => load(attempt + 1), 800);
           } else {
             // Only surface error if we don't already have stale cached data rendered
             set((prev) =>

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"strings"
 	"sync"
 	"unicode"
@@ -342,6 +344,13 @@ func formatFTSTokenWithYI(tok string) string {
 	return `"` + tok + `"*`
 }
 
+func formatFTSTokenExactWithYI(tok string) string {
+	if alt := viYIVariant(tok); alt != "" && alt != tok {
+		return `("` + tok + `" OR "` + alt + `")`
+	}
+	return `"` + tok + `"`
+}
+
 // Reverse Hán-Việt <-> VietPhrase phrase synonym index for zero-match rescue
 // (also makes "kiếm lai" -> "Kiếm Tới" and "xích tâm tuần thiên" -> "Lòng Son Tuần Tra"
 // work on millisecond 0 even before background FTS5 backfill finishes on 1.2M existing rows!).
@@ -441,11 +450,11 @@ func formatFTSPhraseExact(phrase string) string {
 		return ""
 	}
 	if len(toks) == 1 {
-		return formatFTSTokenWithYI(toks[0])
+		return formatFTSTokenExactWithYI(toks[0])
 	}
 	parts := make([]string, len(toks))
 	for i, t := range toks {
-		parts[i] = formatFTSTokenWithYI(t)
+		parts[i] = formatFTSTokenExactWithYI(t)
 	}
 	return "(" + strings.Join(parts, " AND ") + ")"
 }
@@ -497,7 +506,7 @@ func buildSynonymRescueFTS5Query(raw string) string {
 			alts = syns[uniY]
 		}
 		if len(alts) > 0 {
-			opts := []string{formatFTSTokenWithYI(uni)}
+			opts := []string{formatFTSTokenExactWithYI(uni)}
 			for _, a := range alts {
 				if f := formatFTSPhraseExact(a); f != "" {
 					opts = append(opts, f)
@@ -511,7 +520,7 @@ func buildSynonymRescueFTS5Query(raw string) string {
 			}
 		}
 
-		groups = append(groups, formatFTSTokenWithYI(uni))
+		groups = append(groups, formatFTSTokenExactWithYI(uni))
 		i++
 	}
 
@@ -535,25 +544,143 @@ func buildSearchRelevanceOrderSQL(rawQuery string) (string, []any) {
 	pref2 := prefixLike(qNormY + " ")
 
 	orderSQL := `CASE
-		WHEN n.original_title = ? OR n.title_norm IN (?, ?) OR n.hanviet_norm IN (?, ?) THEN 0
-		WHEN n.title_norm LIKE ? ESCAPE '!' OR n.title_norm LIKE ? ESCAPE '!' OR n.hanviet_norm LIKE ? ESCAPE '!' OR n.hanviet_norm LIKE ? ESCAPE '!' THEN 1
-		WHEN n.original_author = ? OR n.author_norm IN (?, ?) THEN 2
-		WHEN INSTR(n.title_norm, ?) > 0 OR INSTR(n.title_norm, ?) > 0 OR INSTR(n.hanviet_norm, ?) > 0 OR INSTR(n.hanviet_norm, ?) > 0 OR INSTR(n.original_title, ?) > 0 THEN 3
-		ELSE 4
+		WHEN (n.original_title = ? OR n.title_norm IN (?, ?) OR n.hanviet_norm IN (?, ?)) AND n.best_chapter_count > 0 THEN 0
+		WHEN n.original_title = ? OR n.title_norm IN (?, ?) OR n.hanviet_norm IN (?, ?) THEN 1
+		WHEN n.title_norm LIKE ? ESCAPE '!' OR n.title_norm LIKE ? ESCAPE '!' OR n.hanviet_norm LIKE ? ESCAPE '!' OR n.hanviet_norm LIKE ? ESCAPE '!' THEN 2
+		WHEN n.original_author = ? OR n.author_norm IN (?, ?) THEN 3
+		WHEN INSTR(n.title_norm, ?) > 0 OR INSTR(n.title_norm, ?) > 0 OR INSTR(n.hanviet_norm, ?) > 0 OR INSTR(n.hanviet_norm, ?) > 0 OR INSTR(n.original_title, ?) > 0 THEN 4
+		ELSE 5
 	END ASC,
 	CASE WHEN n.best_chapter_count > 0 THEN 0 ELSE 1 END ASC,
 	CASE WHEN n.source_count >= 3 THEN 0 ELSE 1 END ASC,
 	LENGTH(n.original_title) ASC,
+	n.quality_score DESC,
 	n.source_count DESC,
-	n.hot_score DESC,
 	n.id DESC`
 
 	orderArgs := []any{
+		qSimp, qNorm, qNormY, qNorm, qNormY,
 		qSimp, qNorm, qNormY, qNorm, qNormY,
 		pref1, pref2, pref1, pref2,
 		qSimp, qNorm, qNormY,
 		qNorm, qNormY, qNorm, qNormY, qSimp,
 	}
 	return orderSQL, orderArgs
+}
+
+// resolveSQLiteSearchIDs resolves a bounded candidate set of novel IDs (<= 680 rows)
+// in ~2-6ms using B-Tree exact/prefix title lookup + FTS5 BM25 inverted-index ranking.
+// This eliminates unbounded 300,000-row random heap reads on short/common Vietnamese syllables (like "đế bá", "kiếm", "ta")!
+func resolveSQLiteSearchIDs(ctx context.Context, db *sql.DB, rawQuery string) ([]int64, error) {
+	qSimp := TradToSimp(strings.TrimSpace(rawQuery))
+	qNorm := normalizeVI(qSimp)
+	if qNorm == "" && qSimp == "" {
+		return nil, nil
+	}
+	qNormY := preferYSyllables(qNorm)
+
+	seen := make(map[int64]struct{}, 700)
+	ids := make([]int64, 0, 700)
+	addID := func(id int64) {
+		if id <= 0 {
+			return
+		}
+		if _, dup := seen[id]; !dup {
+			seen[id] = struct{}{}
+			ids = append(ids, id)
+		}
+	}
+
+	// 1. O(1) B-Tree Exact & Title-Prefix Pin (uq_novel_orig_title + idx_novel_title_norm -> ~0.2ms!)
+	if qSimp != "" {
+		var exactOrigID int64
+		if db.QueryRowContext(ctx, "SELECT id FROM novels WHERE original_title = ? LIMIT 1", qSimp).Scan(&exactOrigID) == nil {
+			addID(exactOrigID)
+		}
+	}
+	pinByTitleNorm := func(tn string) {
+		if tn == "" {
+			return
+		}
+		if rs, err := db.QueryContext(ctx, "SELECT id FROM novels WHERE title_norm = ? LIMIT 25", tn); err == nil {
+			for rs.Next() {
+				var id int64
+				if rs.Scan(&id) == nil {
+					addID(id)
+				}
+			}
+			rs.Close()
+		}
+		// B-Tree range prefix: title_norm >= "de ba " AND title_norm < "de ba!" (' ' is 0x20, '!' is 0x21)
+		lo := tn + " "
+		hi := tn + "!"
+		if rs, err := db.QueryContext(ctx, "SELECT id FROM novels WHERE title_norm >= ? AND title_norm < ? LIMIT 40", lo, hi); err == nil {
+			for rs.Next() {
+				var id int64
+				if rs.Scan(&id) == nil {
+					addID(id)
+				}
+			}
+			rs.Close()
+		}
+	}
+	pinByTitleNorm(qNorm)
+	if qNormY != qNorm {
+		pinByTitleNorm(qNormY)
+	}
+
+	// 2. Pure FTS5 Posting-List Scan (NO `ORDER BY rank` so SQLite streams posting lists in <2ms
+	// instead of scoring 200k docsize rows, and Stage 2a targets primary title/hanviet/author columns
+	// BEFORE falling back to `search_extra` single-character VietPhrase meanings!).
+	runFTS := func(matchExpr string, limit int) int {
+		if matchExpr == "" || limit <= 0 {
+			return 0
+		}
+		rs, err := db.QueryContext(ctx, "SELECT rowid FROM novels_fts WHERE novels_fts MATCH ? LIMIT ?", matchExpr, limit)
+		if err != nil {
+			return 0
+		}
+		added := 0
+		for rs.Next() {
+			var id int64
+			if rs.Scan(&id) == nil && id > 0 {
+				addID(id)
+				added++
+			}
+		}
+		rs.Close()
+		return added
+	}
+
+	exactFTS := buildFTS5ExactQuery(rawQuery)
+	cnt := 0
+	if exactFTS != "" {
+		// Stage 2a: Primary columns ONLY (title_norm, hanviet_norm, author_norm, original_title, original_author) -> ~1-3ms!
+		cnt = runFTS("{title_norm hanviet_norm author_norm original_title original_author} : ("+exactFTS+")", 450)
+		// Stage 2b: Include 6th column `search_extra` (multi-meaning VietPhrase & author aliases) ONLY when primary columns < 24 hits!
+		if cnt < 24 {
+			cnt += runFTS(exactFTS, 350)
+		}
+	}
+
+	// 3. Only if exact token match found < 12 novels, expand last >=3-char token with prefix '*'
+	if cnt < 12 {
+		prefFTS := buildFTS5Query(rawQuery)
+		if prefFTS != "" && prefFTS != exactFTS {
+			cnt += runFTS("{title_norm hanviet_norm author_norm original_title original_author} : ("+prefFTS+")", 250)
+			if cnt < 12 {
+				cnt += runFTS(prefFTS, 200)
+			}
+		}
+	}
+
+	// 4. Zero-match Hán-Việt <-> VietPhrase synonym expansion rescue (e.g. legacy 4-col FTS or rare phrasing)
+	if len(ids) == 0 {
+		if rescueQ := buildSynonymRescueFTS5Query(rawQuery); rescueQ != "" && rescueQ != exactFTS {
+			runFTS(rescueQ, 350)
+		}
+	}
+
+	return ids, nil
 }
 

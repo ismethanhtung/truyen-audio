@@ -58,16 +58,36 @@ func normalizeVI(s string) string {
 }
 
 // buildFTS5Query converts user input like "kiem lai", "Quỉ Bí Chi Chủ", or "劍來"
-// into an FTS5 prefix MATCH expression with Traditional->Simplified folding and
-// Vietnamese y<->i syllable equivalence (`"kiem"* "lai"*`, `("qui"* OR "quy"*)`).
+// into an FTS5 MATCH expression with Traditional->Simplified folding and
+// Vietnamese y<->i syllable equivalence, ONLY adding prefix '*' to tokens >= 3 runes
+// (never to 1-2 char syllables like "de", "ba", "ta", which are complete words in Vietnamese
+// and would otherwise match 350,000+ unrelated prefix words like "bắt", "bảo", "bách"!).
 func buildFTS5Query(raw string) string {
 	tokens := cleanSearchTokens(raw)
 	if len(tokens) == 0 {
 		return ""
 	}
 	parts := make([]string, 0, len(tokens))
+	for i, tok := range tokens {
+		// Only allow prefix '*' on the final token when >= 3 runes (live typing), never on short <=2-char syllables!
+		allowPrefix := i == len(tokens)-1 && len([]rune(tok)) >= 3
+		if allowPrefix {
+			parts = append(parts, formatFTSTokenWithYI(tok))
+		} else {
+			parts = append(parts, formatFTSTokenExactWithYI(tok))
+		}
+	}
+	return strings.Join(parts, " AND ")
+}
+
+func buildFTS5ExactQuery(raw string) string {
+	tokens := cleanSearchTokens(raw)
+	if len(tokens) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(tokens))
 	for _, tok := range tokens {
-		parts = append(parts, formatFTSTokenWithYI(tok))
+		parts = append(parts, formatFTSTokenExactWithYI(tok))
 	}
 	return strings.Join(parts, " AND ")
 }

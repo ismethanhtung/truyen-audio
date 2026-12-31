@@ -248,7 +248,10 @@ export function LandingPage(_props: PageProps) {
   }, []);
 
   const heroBooks = useMemo(
-    () => (home?.hero && home.hero.length > 0 ? home.hero : books.slice(0, 5)),
+    () =>
+      home?.hero && home.hero.length > 0
+        ? home.hero.slice(0, 5)
+        : books.slice(0, 5),
     [home, books],
   );
   const edCarousel = useMemo(
@@ -542,11 +545,10 @@ function AuthorPortrait({ name }: { name: string }) {
                   <div className="qd-slide-copy">
                     <h2>{activeHero.title}</h2>
                     <p>
-                      {`${activeHero.author} · ${genre(activeHero)} · ${formatChLong(activeHero.total)} · Không lưu trữ trên máy chủ, dịch cục bộ trên thiết bị.`}
+                      {[activeHero.author, genre(activeHero), formatChLong(activeHero.total)]
+                        .filter(Boolean)
+                        .join(" · ")}
                     </p>
-                    <div className="qd-slide-meta">
-                      {activeHero.author} · {formatChLong(activeHero.total)}
-                    </div>
                   </div>
                   <BookThumb book={activeHero} className="qd-slide-cover" priority />
                 </a>
@@ -568,6 +570,7 @@ function AuthorPortrait({ name }: { name: string }) {
                       key={hb.id}
                       type="button"
                       role="tab"
+                      title={hb.title}
                       aria-selected={idx === heroIdx}
                       className={idx === heroIdx ? "is-active" : ""}
                       onMouseEnter={() => setHeroIdx(idx)}

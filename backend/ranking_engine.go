@@ -306,6 +306,8 @@ func prewarmPublicCatalogCaches(db *sql.DB) {
 	}
 	go func() {
 		defer publicCachePrewarmRunning.Store(false)
+		_, _ = dictionary()
+		_ = getSearchSynonymMap()
 		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 		defer cancel()
 		ensureRankingScoreIndexes(ctx, db)

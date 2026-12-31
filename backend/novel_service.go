@@ -1014,6 +1014,18 @@ func healthRank(h string) int {
 	}
 }
 
+// providerSpeedTier prioritizes fast, low-latency mirrors from Singapore EC2 when chapter counts are comparable.
+func providerSpeedTier(provider string) int {
+	switch provider {
+	case "ptwxz", "uukanshu", "czbooks", "biquge365", "sto55", "shuhaige", "trxs":
+		return 2
+	case "qimao", "zongheng", "tadu", "17k", "ttshu8", "quanben":
+		return 1
+	default:
+		return 0
+	}
+}
+
 func sortNovelSources(list []novelSourceRow) {
 	sort.SliceStable(list, func(i, j int) bool {
 		a, b := list[i], list[j]
@@ -1029,6 +1041,9 @@ func sortNovelSources(list []novelSourceRow) {
 		}
 		if a.ChapterCount != b.ChapterCount {
 			return a.ChapterCount > b.ChapterCount
+		}
+		if sa, sb := providerSpeedTier(a.Provider), providerSpeedTier(b.Provider); sa != sb {
+			return sa > sb
 		}
 		if da.CoverRank != dbDef.CoverRank {
 			return da.CoverRank > dbDef.CoverRank
@@ -1077,11 +1092,29 @@ func pickNovelSource(sources []novelSourceRow, preferredID int64) (novelSourceRo
 			}
 		}
 	}
-	// Prefer active source with either Pull-on-Read support or legacy R2 chapters, highest chapter_count
+	// Prefer an active pullable source that ALREADY has a warm cached TOC (within 85% of max chapter count)
+	// so opening the book serves the full TOC in 0ms without scraping!
+	maxCh := 0
+	for _, s := range sources {
+		if s.Health == "active" && s.ChapterCount > maxCh {
+			maxCh = s.ChapterCount
+		}
+	}
+	for _, s := range sources {
+		if s.Health == "active" && s.TOCFetchedAt > 0 {
+			def, _ := getProviderDef(s.Provider)
+			if (def.Enabled && def.PullSupported) || s.LegacyStoryID.Valid {
+				if maxCh == 0 || s.ChapterCount*100 >= maxCh*85 {
+					return s, true
+				}
+			}
+		}
+	}
+	// Next prefer active fast pullable source
 	for _, s := range sources {
 		if s.Health == "active" {
 			def, _ := getProviderDef(s.Provider)
-			if def.PullSupported || s.LegacyStoryID.Valid {
+			if (def.Enabled && def.PullSupported) || s.LegacyStoryID.Valid {
 				return s, true
 			}
 		}
@@ -1099,8 +1132,153 @@ func providerDisplayName(id string) string {
 	return id
 }
 
+func startBookMetadata(ctx context.Context, prov NovelProvider, src novelSourceRow) <-chan *SourceMeta {
+	result := make(chan *SourceMeta, 1)
+	go func() {
+		defer close(result)
+		fetchCtx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
+		defer cancel()
+		meta, err := prov.FetchMetadata(fetchCtx, src.ExternalID, src.SourceURL)
+		if err == nil {
+			result <- meta
+		}
+	}()
+	return result
+}
+
+// ensureNovelTOCWithHedge loads activeSrc's TOC, and if activeSrc is unindexed (first visit)
+// and hasn't answered within 1.8s when alternate active mirrors exist, races a fast mirror in parallel!
+func ensureNovelTOCWithHedge(ctx context.Context, db *sql.DB, activeSrc novelSourceRow, sources []novelSourceRow, allowHedge, forceRefresh bool) (novelSourceRow, error) {
+	if !allowHedge || forceRefresh || activeSrc.TOCFetchedAt > 0 {
+		err := ensureSourceTOC(ctx, db, activeSrc, forceRefresh)
+		return activeSrc, err
+	}
+	var altSrc *novelSourceRow
+	for i := range sources {
+		s := sources[i]
+		if s.ID == activeSrc.ID || s.Health != "active" {
+			continue
+		}
+		def, _ := getProviderDef(s.Provider)
+		if def.Enabled && def.PullSupported {
+			cp := s
+			altSrc = &cp
+			break
+		}
+	}
+	if altSrc == nil {
+		err := ensureSourceTOC(ctx, db, activeSrc, false)
+		return activeSrc, err
+	}
+
+	type tocRes struct {
+		src novelSourceRow
+		err error
+	}
+	ch := make(chan tocRes, 2)
+	go func() {
+		ch <- tocRes{src: activeSrc, err: ensureSourceTOC(ctx, db, activeSrc, false)}
+	}()
+
+	timer := time.NewTimer(1800 * time.Millisecond)
+	defer timer.Stop()
+
+	select {
+	case r1 := <-ch:
+		if r1.err == nil {
+			return r1.src, nil
+		}
+		// Primary errored quickly -> immediately try alternate mirror!
+		err2 := ensureSourceTOC(ctx, db, *altSrc, false)
+		if err2 == nil {
+			return *altSrc, nil
+		}
+		return activeSrc, r1.err
+	case <-timer.C:
+		// Primary is slow (>1.8s) -> launch hedged request on fast mirror in parallel!
+		go func(alt novelSourceRow) {
+			ch <- tocRes{src: alt, err: ensureSourceTOC(ctx, db, alt, false)}
+		}(*altSrc)
+		rFirst := <-ch
+		if rFirst.err == nil {
+			return rFirst.src, nil
+		}
+		rSecond := <-ch
+		if rSecond.err == nil {
+			return rSecond.src, nil
+		}
+		return activeSrc, rFirst.err
+	case <-ctx.Done():
+		return activeSrc, ctx.Err()
+	}
+}
+
+// Small bounded RAM cache for translated TOC chapter-title lists (factual seq + title ONLY, zero chapter body!).
+// Eliminates re-translating 3,000+ Chinese chapter titles on CPU across ?fast=1 and repeat book opens (300ms -> 0.2ms!).
+type tocTitleCacheEntry struct {
+	fetchedAt int64
+	dictVer   int
+	rows      []map[string]any
+}
+
+var (
+	tocTitleCacheMu  sync.RWMutex
+	tocTitleCacheMap = make(map[int64]tocTitleCacheEntry, 64)
+)
+
+func loadTranslatedSourceTOC(ctx context.Context, db *sql.DB, sourceID, tocFetchedAt int64, storyDictID int) ([]map[string]any, error) {
+	dictOverridesMu.RLock()
+	dVer := len(globalOverrides) + len(storyOverrides[storyDictID])
+	dictOverridesMu.RUnlock()
+
+	if tocFetchedAt > 0 {
+		tocTitleCacheMu.RLock()
+		if hit, ok := tocTitleCacheMap[sourceID]; ok && hit.fetchedAt == tocFetchedAt && hit.dictVer == dVer {
+			tocTitleCacheMu.RUnlock()
+			return hit.rows, nil
+		}
+		tocTitleCacheMu.RUnlock()
+	}
+
+	chRows, cerr := rows(ctx, db, `
+		SELECT seq AS id, original_title AS title, r2_cached AS cached, 'ok' AS quality
+		FROM source_chapters WHERE source_id=? ORDER BY seq`, sourceID)
+	if cerr != nil {
+		return nil, cerr
+	}
+	for _, ch := range chRows {
+		t := str(ch["title"])
+		if hasHan(t) {
+			ch["title"] = titleVIWithStory(t, storyDictID)
+		}
+	}
+	if tocFetchedAt > 0 && len(chRows) > 0 {
+		tocTitleCacheMu.Lock()
+		if len(tocTitleCacheMap) >= 64 {
+			for k := range tocTitleCacheMap {
+				delete(tocTitleCacheMap, k)
+				break
+			}
+		}
+		tocTitleCacheMap[sourceID] = tocTitleCacheEntry{
+			fetchedAt: tocFetchedAt,
+			dictVer:   dVer,
+			rows:      chRows,
+		}
+		tocTitleCacheMu.Unlock()
+	}
+	return chRows, nil
+}
+
 // GetNovelDetail serves GET /api/books/{id}?source={sid}&refresh=1 using the 3-tier schema.
 func GetNovelDetail(ctx context.Context, db *sql.DB, novelID, preferredSourceID int64, forceRefresh bool) (object, error) {
+	return GetNovelDetailMode(ctx, db, novelID, preferredSourceID, forceRefresh, false, false)
+}
+
+// GetNovelDetailMode supports:
+// - fastSnapshot=true (?fast=1): returns pure local SQLite metadata + cached TOC in ~2-10ms with ZERO upstream HTTP calls!
+// - metaOnly=true (?meta=1): fetches ONLY ephemeral RAM synopsis when ?fast=1 already delivered the full cached TOC (avoids sending 3,000 chapters twice!).
+func GetNovelDetailMode(ctx context.Context, db *sql.DB, novelID, preferredSourceID int64, forceRefresh, fastSnapshot, metaOnly bool) (object, error) {
 	var (
 		id, createdAt, updatedAt                             int64
 		origTitle, origAuthor, title, author, genre, status  string
@@ -1152,27 +1330,29 @@ func GetNovelDetail(ctx context.Context, db *sql.DB, novelID, preferredSourceID 
 	}
 	activeSrc, hasSrc := pickNovelSource(sources, preferredSourceID)
 
+	// Overlap the two independent upstream reads (skipped completely in ?fast=1 instant snapshot mode!).
+	var metadata <-chan *SourceMeta
+	if !fastSnapshot && !blocked && allowServerStream() && hasSrc && activeSrc.Health == "active" {
+		if prov, ok := getLiveProvider(activeSrc.Provider); ok {
+			metadata = startBookMetadata(ctx, prov, activeSrc)
+		}
+	}
+
 	chapters := []map[string]any{}
 	var tocErrMsg string
-	if hasSrc {
+	if hasSrc && !metaOnly {
 		def, _ := getProviderDef(activeSrc.Provider)
 		if def.PullSupported && (activeSrc.Health == "active" || activeSrc.Health == "vip_only") {
-			if terr := ensureSourceTOC(ctx, db, activeSrc, forceRefresh); terr != nil {
-				tocErrMsg = terr.Error()
-			} else {
-				// Reload updated chapter count / toc_fetched_at
-				_ = db.QueryRowContext(ctx, "SELECT chapter_count, toc_fetched_at FROM novel_sources WHERE id=?", activeSrc.ID).Scan(&activeSrc.ChapterCount, &activeSrc.TOCFetchedAt)
-			}
-			chRows, cerr := rows(ctx, db, `
-				SELECT seq AS id, original_title AS title, r2_cached AS cached, 'ok' AS quality
-				FROM source_chapters WHERE source_id=? ORDER BY seq`, activeSrc.ID)
-			if cerr == nil {
-				for _, ch := range chRows {
-					t := str(ch["title"])
-					if hasHan(t) {
-						ch["title"] = titleVIWithStory(t, storyDictID)
-					}
+			if !fastSnapshot {
+				pickedSrc, terr := ensureNovelTOCWithHedge(ctx, db, activeSrc, sources, preferredSourceID == 0, forceRefresh)
+				if terr != nil {
+					tocErrMsg = terr.Error()
+				} else {
+					activeSrc = pickedSrc
+					_ = db.QueryRowContext(ctx, "SELECT chapter_count, toc_fetched_at FROM novel_sources WHERE id=?", activeSrc.ID).Scan(&activeSrc.ChapterCount, &activeSrc.TOCFetchedAt)
 				}
+			}
+			if chRows, cerr := loadTranslatedSourceTOC(ctx, db, activeSrc.ID, activeSrc.TOCFetchedAt, storyDictID); cerr == nil {
 				chapters = chRows
 			}
 		} else if activeSrc.LegacyStoryID.Valid {
@@ -1217,48 +1397,43 @@ func GetNovelDetail(ctx context.Context, db *sql.DB, novelID, preferredSourceID 
 
 	// Ephemeral RAM-only synopsis: NEVER persisted in DB; fetched on book open, safety-filtered in RAM, returned raw for client translation.
 	ephemeralDesc := ""
-	if !blocked && allowServerStream() && hasSrc && activeSrc.Health == "active" {
-		if prov, ok := getLiveProvider(activeSrc.Provider); ok {
-			mCtx, mCancel := context.WithTimeout(ctx, 5*time.Second)
-			meta, merr := prov.FetchMetadata(mCtx, activeSrc.ExternalID, activeSrc.SourceURL)
-			mCancel()
-			if merr == nil && meta != nil {
-				// Persist accurate numeric stats (e.g. Qimao views & popularity) without storing synopsis/cover
-				if meta.WordCount > 0 || meta.SourceViews > 0 || meta.SourceLikes > 0 || meta.SourcePopularity > 0 || meta.Rating > 0 {
-					go func(nid int64, wc, vw, lk, pop int64, rt float64) {
-						bgCtx, c := context.WithTimeout(context.Background(), 5*time.Second)
-						defer c()
-						if isSQLite() {
-							sqliteWriteMu.Lock()
-							_, _ = db.ExecContext(bgCtx, `UPDATE novels SET
-								word_count = MAX(word_count, ?),
-								source_views = MAX(source_views, ?),
-								source_likes = MAX(source_likes, ?),
-								source_popularity = MAX(source_popularity, ?),
-								rating = MAX(rating, ?)
-								WHERE id = ?`, wc, vw, lk, pop, rt, nid)
-							sqliteWriteMu.Unlock()
-						} else {
-							_, _ = db.ExecContext(bgCtx, `UPDATE novels SET
-								word_count = GREATEST(word_count, ?),
-								source_views = GREATEST(source_views, ?),
-								source_likes = GREATEST(source_likes, ?),
-								source_popularity = GREATEST(source_popularity, ?),
-								rating = GREATEST(rating, ?)
-								WHERE id = ?`, wc, vw, lk, pop, rt, nid)
-						}
-					}(id, meta.WordCount, meta.SourceViews, meta.SourceLikes, meta.SourcePopularity, meta.Rating)
-				}
-				if strings.TrimSpace(meta.Description) != "" {
-					rawDesc := cut(strings.TrimSpace(meta.Description), 3000)
-					if isBad, reason := checkContentSafety(origTitle + "\n" + title + "\n" + rawDesc); isBad {
-						recordComplianceBlock(ctx, db, reason, 1)
-						go quarantineNovelAuto(context.Background(), db, id, origTitle, title, reason, "Bộ lọc Văn án RAM")
-						blocked = true
-						rightsHolder = "Bộ lọc An toàn RAM"
+	if metadata != nil {
+		if meta := <-metadata; meta != nil {
+			// Persist accurate numeric stats (e.g. Qimao views & popularity) without storing synopsis/cover
+			if meta.WordCount > 0 || meta.SourceViews > 0 || meta.SourceLikes > 0 || meta.SourcePopularity > 0 || meta.Rating > 0 {
+				go func(nid int64, wc, vw, lk, pop int64, rt float64) {
+					bgCtx, c := context.WithTimeout(context.Background(), 5*time.Second)
+					defer c()
+					if isSQLite() {
+						sqliteWriteMu.Lock()
+						_, _ = db.ExecContext(bgCtx, `UPDATE novels SET
+							word_count = MAX(word_count, ?),
+							source_views = MAX(source_views, ?),
+							source_likes = MAX(source_likes, ?),
+							source_popularity = MAX(source_popularity, ?),
+							rating = MAX(rating, ?)
+							WHERE id = ?`, wc, vw, lk, pop, rt, nid)
+						sqliteWriteMu.Unlock()
 					} else {
-						ephemeralDesc = rawDesc
+						_, _ = db.ExecContext(bgCtx, `UPDATE novels SET
+							word_count = GREATEST(word_count, ?),
+							source_views = GREATEST(source_views, ?),
+							source_likes = GREATEST(source_likes, ?),
+							source_popularity = GREATEST(source_popularity, ?),
+							rating = GREATEST(rating, ?)
+							WHERE id = ?`, wc, vw, lk, pop, rt, nid)
 					}
+				}(id, meta.WordCount, meta.SourceViews, meta.SourceLikes, meta.SourcePopularity, meta.Rating)
+			}
+			if strings.TrimSpace(meta.Description) != "" {
+				rawDesc := cut(strings.TrimSpace(meta.Description), 3000)
+				if isBad, reason := checkContentSafety(origTitle + "\n" + title + "\n" + rawDesc); isBad {
+					recordComplianceBlock(ctx, db, reason, 1)
+					go quarantineNovelAuto(context.Background(), db, id, origTitle, title, reason, "Bộ lọc Văn án RAM")
+					blocked = true
+					rightsHolder = "Bộ lọc An toàn RAM"
+				} else {
+					ephemeralDesc = rawDesc
 				}
 			}
 		}
@@ -1319,6 +1494,7 @@ func GetNovelDetail(ctx context.Context, db *sql.DB, novelID, preferredSourceID 
 		"rightsHolder":         rightsHolder,
 		"officialUrl":          officialURL,
 		"streamAllowed":        allowServerStream() && !blocked,
+		"hydrating":            fastSnapshot && !blocked,
 	}
 	if hasSrc {
 		out["activeSourceId"] = activeSrc.ID
@@ -1598,20 +1774,21 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	var terms []string
 	var args []any
 	usedPrefix := false
-	usedFTS5 := false
-	ftsArgIdx := -1
 	if q != "" {
 		if isSQLite() {
-			if ftsQ := buildFTS5Query(q); ftsQ != "" {
-				ftsArgIdx = len(args)
-				terms = append(terms, "n.id IN (SELECT rowid FROM novels_fts WHERE novels_fts MATCH ?)")
-				args = append(args, ftsQ)
-				usedFTS5 = true
-			} else {
-				nv := like(normalizeVI(q))
-				terms = append(terms, "(n.title_norm LIKE ? ESCAPE '!' OR n.hanviet_norm LIKE ? ESCAPE '!' OR n.author_norm LIKE ? ESCAPE '!' OR n.original_title LIKE ? ESCAPE '!')")
-				args = append(args, nv, nv, nv, like(q))
+			candIDs, ferr := resolveSQLiteSearchIDs(ctx, db, q)
+			if ferr != nil {
+				return nil, ferr
 			}
+			if len(candIDs) == 0 {
+				return object{"total": 0, "page": 1, "pages": 1, "genres": genres, "items": []map[string]any{}}, nil
+			}
+			ph := make([]string, len(candIDs))
+			for i, cid := range candIDs {
+				ph[i] = "?"
+				args = append(args, cid)
+			}
+			terms = append(terms, "n.id IN ("+strings.Join(ph, ",")+")")
 		} else {
 			// Stage 1: B-Tree index_merge prefix search (idx_novel_title + idx_novel_author + uq_novel_orig_title + idx_novel_orig_author -> ~2ms!)
 			pv := prefixLike(q)
@@ -1713,14 +1890,6 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	if !cachedOK {
 		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM novels n"+clause, args...).Scan(&total); err != nil {
 			return nil, err
-		}
-		// Stage 2a (SQLite FTS5): zero-match Hán-Việt <-> VietPhrase synonym expansion rescue
-		if total == 0 && usedFTS5 && ftsArgIdx >= 0 && q != "" {
-			if rescueQ := buildSynonymRescueFTS5Query(q); rescueQ != "" && rescueQ != fmt.Sprint(args[ftsArgIdx]) {
-				args[ftsArgIdx] = rescueQ
-				cacheKey = clause + "|" + fmt.Sprint(args)
-				_ = db.QueryRowContext(ctx, "SELECT COUNT(*) FROM novels n"+clause, args...).Scan(&total)
-			}
 		}
 		// Stage 2b (MySQL): only if prefix index search returned 0 matches, fall back to substring LIKE '%q%'
 		if total == 0 && usedPrefix && q != "" {

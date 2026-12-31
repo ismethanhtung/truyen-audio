@@ -82,24 +82,61 @@ export function BookView(_props: PageProps) {
     setId(location.pathname.split("/")[2]);
     const s = Number(new URLSearchParams(location.search).get("source") || 0);
     if (s > 0) setSourceId(s);
-    warmupClientDict();
+    if (readTranslateOptIn()) warmupClientDict();
   }, []);
 
   const isNumeric = /^\d+$/.test(id);
-  const bookUrl = (() => {
+  // Phase 1: Instant local-DB snapshot (~3ms, zero upstream HTTP wait!) so book page renders immediately like SangTacViet
+  const fastBookUrl = (() => {
+    if (!id || demo || !isNumeric || refreshTick > 0) return "";
+    const qs = new URLSearchParams();
+    qs.set("fast", "1");
+    if (sourceId > 0) qs.set("source", String(sourceId));
+    return base + "/api/books/" + id + "?" + qs.toString();
+  })();
+
+  const { data: fastBook, error: fastError } = useData<Book>(fastBookUrl);
+  const fastHasToc = Boolean(fastBook?.chapters && fastBook.chapters.length > 0);
+
+  // Phase 2: If Phase 1 already delivered the cached TOC, pass ?meta=1 to fetch ONLY the 200-byte RAM synopsis
+  // (avoiding re-downloading 3,000 chapters); if unindexed or manually refreshing, fetch full TOC + synopsis!
+  const hydrateUrl = (() => {
     if (!id || demo) return "";
     if (!isNumeric) return base + "/api/library/" + id;
+    // Wait ~1 tick for fastBook when not refreshing so we know whether TOC is already cached!
+    if (refreshTick === 0 && !fastBook && !fastError) return "";
     const qs = new URLSearchParams();
     if (sourceId > 0) qs.set("source", String(sourceId));
     if (refreshTick > 0) {
       qs.set("refresh", "1");
       qs.set("t", String(refreshTick));
+    } else if (fastHasToc) {
+      qs.set("meta", "1");
     }
     const qStr = qs.toString();
     return base + "/api/books/" + id + (qStr ? "?" + qStr : "");
   })();
 
-  const { data: b, error } = useData<Book>(bookUrl);
+  const { data: fullBook, error: fullError } = useData<Book>(hydrateUrl);
+  const b: Book | undefined = fullBook
+    ? !fullBook.rightsBlocked &&
+      fastHasToc &&
+      (!fullBook.chapters || fullBook.chapters.length === 0)
+      ? {
+          ...fastBook,
+          ...fullBook,
+          chapters: fastBook!.chapters,
+          total: fastBook!.chapters!.length,
+        }
+      : fullBook
+    : fastBook;
+  const error = b ? undefined : (fullError || fastError);
+  const tocHydrating = Boolean(
+    isNumeric && !fullBook && !fullError && !(b?.chapters && b.chapters.length > 0),
+  );
+  const synHydrating = Boolean(
+    isNumeric && !fullBook && !fullError && !b?.ephemeralDescription,
+  );
   const authorName =
     b?.author && b.author !== "Đang cập nhật" ? b.author.trim() : "";
   const { data: authorSearch } = useData<{ items?: Book[] }>(
@@ -237,7 +274,13 @@ export function BookView(_props: PageProps) {
     { length: Math.ceil(matches.length / 500) },
     (_, i) => matches.slice(i * 500, i * 500 + 500),
   );
-  const firstReadHref = last
+  const canStartReading = Boolean(
+    last ||
+      ((b?.bestTotal || b?.total || 0) > 0 &&
+        !b?.rightsBlocked &&
+        b?.streamAllowed !== false),
+  );
+  const firstReadHref = canStartReading
     ? pos?.seq
       ? href(pos.seq) +
         (pos.paragraph ? (activeSid ? "&p=" : "?p=") + pos.paragraph : "")
@@ -265,7 +308,9 @@ export function BookView(_props: PageProps) {
         chapters={chapters}
         matches={matches}
         groups={groups}
-        hasLast={Boolean(last)}
+        hasLast={canStartReading}
+        tocHydrating={tocHydrating}
+        synHydrating={synHydrating}
         displayNum={displayNum}
         chapterHref={href}
         query={query}
@@ -709,7 +754,9 @@ export function BookView(_props: PageProps) {
                   >
                     {activeViSynopsis ||
                       rawSynopsis ||
-                      "Trang này không lưu trữ văn án hay ảnh bìa trên máy chủ. Văn án chỉ được tải tạm qua RAM khi nguồn mở phản hồi và dịch cục bộ trên trình duyệt của bạn."}
+                      (synHydrating
+                        ? "Đang tải giới thiệu tạm thời từ nguồn mở…"
+                        : "Trang này không lưu trữ văn án hay ảnh bìa trên máy chủ. Văn án chỉ được tải tạm qua RAM khi nguồn mở phản hồi và dịch cục bộ trên trình duyệt của bạn.")}
                   </p>
                   <p style={{ marginTop: 10, fontSize: 12.5, color: "#666" }}>
                     Chủ sở hữu bản quyền có thể gửi yêu cầu tạm ẩn tức thời tại{" "}
@@ -858,7 +905,9 @@ export function BookView(_props: PageProps) {
                     {!matches.length
                       ? query
                         ? "Không tìm thấy chương phù hợp."
-                        : "Truyện này chưa có chương trên nguồn đang chọn."
+                        : tocHydrating
+                          ? `Đang đồng bộ danh sách ${formatChLong(b.bestTotal || b.total)} từ nguồn mở… (Bạn có thể bấm Đọc ngay ở trên mà không cần chờ).`
+                          : "Truyện này chưa có chương trên nguồn đang chọn."
                       : groups.map((group, i) => (
                           <details
                             key={group[0].id}

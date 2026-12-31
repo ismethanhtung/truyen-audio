@@ -304,9 +304,11 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store, no-cache, must-revalidate")
 		w.Header().Set("CDN-Cache-Control", "no-store")
 		forceRefresh := r.URL.Query().Get("refresh") == "1"
+		fastSnapshot := r.URL.Query().Get("fast") == "1" && !forceRefresh
+		metaOnly := r.URL.Query().Get("meta") == "1" && !forceRefresh && !fastSnapshot
 		nid, _ := strconv.ParseInt(bookPath.FindStringSubmatch(path)[1], 10, 64)
 		prefSrc, _ := strconv.ParseInt(r.URL.Query().Get("source"), 10, 64)
-		result, err = GetNovelDetail(ctx, s.DB, nid, prefSrc, forceRefresh)
+		result, err = GetNovelDetailMode(ctx, s.DB, nid, prefSrc, forceRefresh, fastSnapshot, metaOnly)
 		if err == sql.ErrNoRows {
 			result, err = book(ctx, s.DB, path, vi, false)
 		}
