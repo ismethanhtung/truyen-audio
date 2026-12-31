@@ -215,6 +215,7 @@ func run() error {
 	}
 	defer listener.Close()
 	if app.DB != nil {
+		prewarmPublicCatalogCaches(app.DB)
 		resumeCrawls(app.DB)
 		startAutoDeltaSyncScheduler(ctx, app.DB)
 		startRankingScheduler(ctx, app.DB)

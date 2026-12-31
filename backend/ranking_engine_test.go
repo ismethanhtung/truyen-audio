@@ -1,8 +1,13 @@
 package main
 
 import (
+	"compress/gzip"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"testing"
@@ -247,5 +252,46 @@ func TestRankingEngineAntiSpamDistinctProvidersAndThreeAxes(t *testing.T) {
 	}
 	if newShelf, _ := home["newHot"].([]map[string]any); len(newShelf) == 0 || fmt.Sprint(newShelf[0]["original_title"]) != "问道从废丹房开始" {
 		t.Fatalf("expected home.newHot[0] to be 问道从废丹房开始, got %v", newShelf)
+	}
+	if stObj, _ := home["stats"].(object); stObj == nil {
+		t.Fatalf("expected home.stats to be embedded in /api/home response")
+	}
+
+	// 5. Batch PK lookup (/api/books?ids=...) + pooled Gzip HTTP compression + HEAD zero-body
+	srv := Server{DB: db}
+	req := httptest.NewRequest(http.MethodGet, "/api/home", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != 200 || rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected 200 gzip on /api/home, got code=%d enc=%q", rec.Code, rec.Header().Get("Content-Encoding"))
+	}
+	gr, gerr := gzip.NewReader(rec.Body)
+	if gerr != nil {
+		t.Fatalf("gzip.NewReader: %v", gerr)
+	}
+	rawJSON, _ := io.ReadAll(gr)
+	_ = gr.Close()
+	var parsedHome map[string]any
+	if err := json.Unmarshal(rawJSON, &parsedHome); err != nil || parsedHome["scored"] != true {
+		t.Fatalf("invalid gzipped /api/home JSON: err=%v", err)
+	}
+
+	headReq := httptest.NewRequest(http.MethodHead, "/api/home", nil)
+	headRec := httptest.NewRecorder()
+	srv.ServeHTTP(headRec, headReq)
+	if headRec.Code != 200 || headRec.Body.Len() != 0 {
+		t.Fatalf("expected 200 empty body on HEAD /api/home, got code=%d len=%d", headRec.Code, headRec.Body.Len())
+	}
+
+	batchReq := httptest.NewRequest(http.MethodGet, "/api/books?ids=1,4,5", nil)
+	batchRec := httptest.NewRecorder()
+	srv.ServeHTTP(batchRec, batchReq)
+	if batchRec.Code != 200 {
+		t.Fatalf("expected 200 on /api/books?ids=..., got %d", batchRec.Code)
+	}
+	var batchItems []map[string]any
+	if err := json.Unmarshal(batchRec.Body.Bytes(), &batchItems); err != nil || len(batchItems) == 0 {
+		t.Fatalf("expected non-empty batch books JSON, got err=%v items=%v", err, batchItems)
 	}
 }

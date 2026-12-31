@@ -258,45 +258,136 @@ export async function savePosition(item: Position, keepalive = false) {
   localStorage.setItem("guestShelf", JSON.stringify(next));
   return next;
 }
+declare global {
+  interface Window {
+    __THONGTHA_BOOT__?: { url: string; promise: Promise<unknown> };
+  }
+}
+
+const MEM_FRESH_MS = 60_000;
+const MEM_STALE_MS = 300_000;
+const memDataCache = new Map<string, { data: unknown; at: number }>();
+const inflightDataMap = new Map<string, Promise<unknown>>();
+
+function isPublicCatalogDataUrl(url: string): boolean {
+  if (!url) return false;
+  return (
+    url.endsWith("/api/home") ||
+    url.endsWith("/api/books") ||
+    url.endsWith("/api/stats") ||
+    url.includes("/api/library") ||
+    /\/api\/books\/\d+\/related$/.test(url)
+  );
+}
+
+function consumeBootPromise<T>(url: string): Promise<T> | null {
+  if (typeof window === "undefined" || !window.__THONGTHA_BOOT__) return null;
+  if (window.__THONGTHA_BOOT__.url === url) {
+    const p = window.__THONGTHA_BOOT__.promise as Promise<T>;
+    delete window.__THONGTHA_BOOT__;
+    return p;
+  }
+  return null;
+}
+
 export function useData<T>(url: string) {
-  const [value, set] = useState<{ url: string; data?: T; error?: string }>({
-    url: "",
+  const [value, set] = useState<{ url: string; data?: T; error?: string }>(() => {
+    if (url && isPublicCatalogDataUrl(url)) {
+      const hit = memDataCache.get(url);
+      if (hit && Date.now() - hit.at < MEM_STALE_MS) {
+        return { url, data: hit.data as T };
+      }
+    }
+    return { url: "" };
   });
+
   useEffect(() => {
     if (!url) return;
+    const isPublicCatalog = isPublicCatalogDataUrl(url);
+    if (isPublicCatalog) {
+      const hit = memDataCache.get(url);
+      if (hit) {
+        const age = Date.now() - hit.at;
+        if (age < MEM_STALE_MS) {
+          set((prev) =>
+            prev.url === url && prev.data === hit.data
+              ? prev
+              : { url, data: hit.data as T },
+          );
+          if (age < MEM_FRESH_MS) return;
+        }
+      }
+    }
+
+    let cancelled = false;
     const controller = new AbortController();
-    const isPublicCatalog =
-      url.endsWith("/api/home") ||
-      url.endsWith("/api/books") ||
-      url.endsWith("/api/stats") ||
-      url.includes("/api/library");
     let timer = 0;
 
     const load = (attempt: number) => {
-      json<T>(url, {
-        signal: controller.signal,
-        cache: isPublicCatalog ? "default" : "no-store",
-      })
+      let req: Promise<T>;
+      if (isPublicCatalog && attempt === 0) {
+        const existing = inflightDataMap.get(url) as Promise<T> | undefined;
+        if (existing) {
+          req = existing;
+        } else {
+          const booted = consumeBootPromise<T>(url);
+          req = (booted ?? json<T>(url, { cache: "default" })).then((d) => {
+            memDataCache.set(url, { data: d, at: Date.now() });
+            return d;
+          });
+          inflightDataMap.set(url, req);
+          req.finally(() => {
+            if (inflightDataMap.get(url) === req) inflightDataMap.delete(url);
+          });
+        }
+      } else {
+        req = json<T>(url, {
+          signal: controller.signal,
+          cache: isPublicCatalog ? "default" : "no-store",
+        });
+        if (isPublicCatalog) {
+          req = req.then((d) => {
+            memDataCache.set(url, { data: d, at: Date.now() });
+            return d;
+          });
+        }
+      }
+
+      req
         .then((data) => {
-          if (!controller.signal.aborted) set({ url, data });
+          if (!cancelled) set({ url, data });
         })
         .catch((e) => {
-          if (controller.signal.aborted) return;
+          if (cancelled || controller.signal.aborted) return;
           if (attempt < 2) {
             timer = window.setTimeout(() => load(attempt + 1), 1000 * (attempt + 1));
           } else {
-            set({ url, error: e.message });
+            // Only surface error if we don't already have stale cached data rendered
+            set((prev) =>
+              prev.url === url && prev.data !== undefined
+                ? prev
+                : { url, error: e?.message || "Không tải được dữ liệu." },
+            );
           }
         });
     };
 
     load(0);
     return () => {
+      cancelled = true;
       clearTimeout(timer);
       controller.abort();
     };
   }, [url]);
-  return value.url === url ? value : { url };
+
+  if (value.url === url) return value;
+  if (url && isPublicCatalogDataUrl(url)) {
+    const hit = memDataCache.get(url);
+    if (hit && Date.now() - hit.at < MEM_STALE_MS) {
+      return { url, data: hit.data as T };
+    }
+  }
+  return { url };
 }
 export const looksLikeNovelUrl = (s: string) =>
   /^(?:https?:\/\/)?(?:www\.|book\.|m\.|b\.)?[a-z0-9.-]+\.(?:com|cn|cc|net|org|tw|click|info|pro|vip)\/\S+/i.test(
@@ -379,6 +470,13 @@ export type HomeAuthor = {
   topBook: Book;
 };
 
+export type LibraryStatsSummary = {
+  total: number;
+  multiSource: number;
+  completed: number;
+  genres: Record<string, number>;
+};
+
 export type HomeShelves = {
   hero: Book[];
   featured: Book[];
@@ -388,6 +486,7 @@ export type HomeShelves = {
   byChapters: Book[];
   byGenre: Record<string, Book[]>;
   topAuthors: HomeAuthor[];
+  stats?: LibraryStatsSummary;
   scored?: boolean;
 };
 
@@ -397,6 +496,25 @@ export function useHomeShelves() {
 
 export function useBooks() {
   return useData<Book[]>(demo ? "/stories.json" : base + "/api/books");
+}
+
+export function useBooksByIds(ids: (number | string)[]) {
+  const cleanIds = [
+    ...new Set(
+      ids
+        .map((x) => Number(x))
+        .filter((n) => Number.isFinite(n) && n > 0),
+    ),
+  ]
+    .sort((a, b) => a - b)
+    .slice(0, 100);
+  const url =
+    cleanIds.length === 0
+      ? ""
+      : demo
+        ? "/stories.json"
+        : base + "/api/books?ids=" + cleanIds.join(",");
+  return useData<Book[]>(url);
 }
 export function usePositions() {
   const [items, set] = useState<Position[]>([]);

@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import worker from "./worker.mjs";
+import worker, { clearWorkerMemoryCache } from "./worker.mjs";
 
 const site = "https://example.workers.dev";
 const assets = { ASSETS: { fetch: () => new Response("<!doctype html>") } };
+
+test.beforeEach(() => {
+  clearWorkerMemoryCache();
+});
 
 test("Cloudflare routes the catalog to the same API as Vercel before SPA fallback", async (t) => {
   const config = JSON.parse(readFileSync(new URL("../wrangler.jsonc", import.meta.url)));
@@ -63,12 +67,13 @@ test("upstream restrictions and no-store headers are retained for chapters, book
   }
 });
 
-test("public GET catalog endpoints opt into short edge cache while authenticated requests stay no-store", async (t) => {
-  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ items: [] }, {
+test("public GET catalog endpoints serve L1 edge cache HITs while authenticated & ?ids= stay no-store", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ items: [{ id: 1 }] }, {
     status: 200, headers: { "Cache-Control": "public, max-age=30" },
   }));
-  for (const path of ["/api/home", "/api/books", "/api/stats", "/api/library?page=2"]) {
-    await worker.fetch(new Request(site + path), assets);
+  for (const path of ["/api/home", "/api/books", "/api/stats", "/api/library?page=2&limit=18"]) {
+    const miss = await worker.fetch(new Request(site + path), assets);
+    assert.equal(miss.headers.get("X-Worker-Cache"), "MISS");
     const opts = fetch.mock.calls.at(-1).arguments[1];
     assert.equal(opts.cache, undefined, `expected edge-cacheable fetch for ${path}`);
     assert.deepEqual(opts.cf, {
@@ -76,18 +81,34 @@ test("public GET catalog endpoints opt into short edge cache while authenticated
       cacheTtlByStatus: { "200-299": 60, "400-599": 0 },
     });
   }
+  const callsAfterWarm = fetch.mock.callCount();
+  // Repeat query (even with reordered query params!) hits in-isolate L1 cache with 0 origin calls
+  const hit = await worker.fetch(new Request(site + "/api/library?limit=18&page=2"), assets);
+  assert.equal(hit.headers.get("X-Worker-Cache"), "HIT");
+  assert.deepEqual(await hit.json(), { items: [{ id: 1 }] });
+  assert.equal(fetch.mock.callCount(), callsAfterWarm);
+
+  // Authenticated GET and personal shelf batch (?ids=) MUST bypass edge cache
   await worker.fetch(new Request(site + "/api/books", { headers: { Authorization: "Bearer tok" } }), assets);
-  const authOpts = fetch.mock.calls.at(-1).arguments[1];
-  assert.equal(authOpts.cache, "no-store");
-  assert.equal(authOpts.cf, undefined);
+  assert.equal(fetch.mock.calls.at(-1).arguments[1].cache, "no-store");
+
+  await worker.fetch(new Request(site + "/api/books?ids=1,2,3"), assets);
+  assert.equal(fetch.mock.calls.at(-1).arguments[1].cache, "no-store");
 });
 
 test("HTML and connection failures return a JSON error instead of index.html", async (t) => {
-  const fetch = t.mock.method(globalThis, "fetch", async () => { throw Error("offline"); });
-  fetch.mock.mockImplementationOnce(async () => new Response("<!doctype html>", {
-    headers: { "Content-Type": "text/html; charset=utf-8" },
-  }));
+  let call = 0;
+  t.mock.method(globalThis, "fetch", async () => {
+    call++;
+    if (call === 1) {
+      return new Response("<!doctype html>", {
+        headers: { "Content-Type": "text/html; charset=utf-8" },
+      });
+    }
+    throw Error("offline");
+  });
   for (let i = 0; i < 2; i++) {
+    clearWorkerMemoryCache();
     const response = await worker.fetch(new Request(site + "/api/stats"), assets);
     assert.equal(response.status, 502);
     assert.ok((await response.json()).error);

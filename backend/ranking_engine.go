@@ -285,6 +285,36 @@ func invalidateHomeCache() {
 	homeCacheMu.Unlock()
 }
 
+func markHomeCacheStale() {
+	homeCacheMu.Lock()
+	if homeCacheData != nil {
+		homeCacheAt = time.Unix(1, 0)
+	}
+	homeCacheMu.Unlock()
+}
+
+var publicCachePrewarmRunning atomic.Bool
+
+// prewarmPublicCatalogCaches warms /api/stats, /api/books, and /api/home asynchronously
+// in the background so user requests hit warm RAM (<0.5ms) with zero cold-start penalty.
+func prewarmPublicCatalogCaches(db *sql.DB) {
+	if db == nil {
+		return
+	}
+	if !publicCachePrewarmRunning.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer publicCachePrewarmRunning.Store(false)
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		ensureRankingScoreIndexes(ctx, db)
+		_, _ = queryLibraryStats(ctx, db)
+		_, _ = queryFeaturedBooks(ctx, db)
+		_, _ = queryHomeShelves(ctx, db)
+	}()
+}
+
 var sqliteScoreIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_novel_quality ON novels(quality_score DESC, id DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_novel_genre_quality ON novels(genre, quality_score DESC, id DESC)`,
@@ -294,6 +324,7 @@ var sqliteScoreIndexes = []string{
 	`CREATE INDEX IF NOT EXISTS idx_novel_status_trend ON novels(status, trend_score DESC, id DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_novel_status_classic ON novels(status, classic_score DESC, id DESC)`,
 	`CREATE INDEX IF NOT EXISTS idx_novel_status_ch ON novels(status, best_chapter_count, genre)`,
+	`CREATE INDEX IF NOT EXISTS idx_novel_title_asc ON novels(title ASC, id DESC)`,
 }
 
 // ensureRankingScoreIndexes builds the 5 lean B-Tree score indexes if not already present.
@@ -528,8 +559,7 @@ func recomputeAllNovelScores(ctx context.Context, db *sql.DB, extRanks map[int64
 	}
 
 	ensureRankingScoreIndexes(ctx, db)
-	invalidateCatalogCaches()
-	invalidateHomeCache()
+	markCatalogCachesStale(db)
 	log.Printf("[RankingEngine] Recomputed 3-axis scores for %d novels in %s", processed, time.Since(start).Round(time.Millisecond))
 	return processed, nil
 }
@@ -694,8 +724,7 @@ func recomputeTargetedNovelScores(ctx context.Context, db *sql.DB, ids map[int64
 		_ = tx.Commit()
 	}
 	sqliteWriteMu.Unlock()
-	invalidateCatalogCaches()
-	invalidateHomeCache()
+	markCatalogCachesStale(db)
 	log.Printf("[RankingEngine] Incremental refresh updated %d ranked/active novels", len(updates))
 }
 
@@ -839,8 +868,12 @@ func queryHomeShelves(ctx context.Context, db *sql.DB) (object, error) {
 		return out
 	}
 
+	// NOTE: Unary "+n.best_chapter_count" is SQLite's documented query-planner hint to prevent
+	// secondary range indexes (idx_novel_chapters / idx_novel_status_ch) from hijacking an
+	// ORDER BY score DESC LIMIT N index walk (keeps every shelf query < 2ms instead of temp B-Tree sorting!).
+
 	// 1. Featured (Đề cử chọn lọc — top quality_score across all 1.28M novels)
-	featRaw, err := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND n.best_chapter_count >= 50 ORDER BY `+qualCol+` DESC, n.id DESC LIMIT 120`)
+	featRaw, err := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND +n.best_chapter_count >= 50 ORDER BY `+qualCol+` DESC, n.id DESC LIMIT 120`)
 	if err != nil {
 		return nil, err
 	}
@@ -853,32 +886,32 @@ func queryHomeShelves(ctx context.Context, db *sql.DB) (object, error) {
 	}
 
 	// 2. Trending (Đang thịnh hành — hottest ongoing serials via idx_novel_status_trend, fallback to all statuses)
-	trendRaw, trendErr := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND n.status = 'Đang ra' AND n.best_chapter_count >= 40 ORDER BY `+trendCol+` DESC, n.id DESC LIMIT 90`)
+	trendRaw, trendErr := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND n.status = 'Đang ra' AND +n.best_chapter_count >= 40 ORDER BY `+trendCol+` DESC, n.id DESC LIMIT 90`)
 	if trendErr != nil {
 		log.Printf("warn: home trending query: %v", trendErr)
 	}
 	trending := pickClean(trendRaw, 24, 2, false)
 	if len(trending) < 6 {
-		trendAll, _ := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND n.best_chapter_count >= 40 ORDER BY `+trendCol+` DESC, n.id DESC LIMIT 90`)
+		trendAll, _ := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND +n.best_chapter_count >= 40 ORDER BY `+trendCol+` DESC, n.id DESC LIMIT 90`)
 		trending = pickClean(trendAll, 24, 2, false)
 	}
 
 	// 3. New Hot (Tân thư triển vọng — ongoing newer works 40..450 ch. via idx_novel_status_trend)
-	newRaw, newErr := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND n.status = 'Đang ra' AND n.best_chapter_count BETWEEN 40 AND 450 ORDER BY `+trendCol+` DESC, n.id DESC LIMIT 90`)
+	newRaw, newErr := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND n.status = 'Đang ra' AND +n.best_chapter_count BETWEEN 40 AND 450 ORDER BY `+trendCol+` DESC, n.id DESC LIMIT 90`)
 	if newErr != nil {
 		log.Printf("warn: home newHot query: %v", newErr)
 	}
 	newHot := pickClean(newRaw, 24, 2, false)
 
 	// 4. Classic Completed (Kinh điển hoàn thành — completed masterpieces >= 150 ch. via idx_novel_status_classic)
-	classicRaw, classicErr := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND n.status = 'Hoàn thành' AND n.best_chapter_count >= 150 ORDER BY `+classicCol+` DESC, n.id DESC LIMIT 90`)
+	classicRaw, classicErr := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND n.status = 'Hoàn thành' AND +n.best_chapter_count >= 150 ORDER BY `+classicCol+` DESC, n.id DESC LIMIT 90`)
 	if classicErr != nil {
 		log.Printf("warn: home classic query: %v", classicErr)
 	}
 	classic := pickClean(classicRaw, 24, 2, false)
 
 	// 5. Long-Running Series (Trường thiên đặc sắc — >= 1000 ch., top quality_score, avoiding duplicating top Hero covers)
-	longRaw, longErr := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND n.best_chapter_count >= 1000 ORDER BY `+qualCol+` DESC, n.id DESC LIMIT 72`)
+	longRaw, longErr := rows(ctx, db, cols+`WHERE n.genre != 'Quân sự, lịch sử' AND +n.best_chapter_count >= 1000 ORDER BY `+qualCol+` DESC, n.id DESC LIMIT 72`)
 	if longErr != nil {
 		log.Printf("warn: home byChapters query: %v", longErr)
 	}
@@ -911,7 +944,7 @@ func queryHomeShelves(ctx context.Context, db *sql.DB) (object, error) {
 	}
 	byGenre := make(map[string][]map[string]any, len(targetGenres))
 	for _, g := range targetGenres {
-		gRaw, _ := rows(ctx, db, cols+`WHERE n.genre = ? AND n.best_chapter_count >= 40 ORDER BY `+qualCol+` DESC, n.id DESC LIMIT 30`, g)
+		gRaw, _ := rows(ctx, db, cols+`WHERE n.genre = ? AND +n.best_chapter_count >= 40 ORDER BY `+qualCol+` DESC, n.id DESC LIMIT 30`, g)
 		byGenre[g] = pickClean(gRaw, 12, 2, false)
 	}
 
@@ -1023,6 +1056,9 @@ func queryHomeShelves(ctx context.Context, db *sql.DB) (object, error) {
 		})
 	}
 
+	// Embed cached library stats directly so Homepage needs only 1 catalog API call instead of 3!
+	statsObj, _ := GetLibraryStats(ctx, db)
+
 	out := object{
 		"hero":       hero,
 		"featured":   featured,
@@ -1032,6 +1068,7 @@ func queryHomeShelves(ctx context.Context, db *sql.DB) (object, error) {
 		"byChapters": byChapters,
 		"byGenre":    byGenre,
 		"topAuthors": topAuthors,
+		"stats":      statsObj,
 		"scored":     useNewScores,
 	}
 

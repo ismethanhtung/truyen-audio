@@ -1,24 +1,48 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   type Book,
-  format,
+  base,
+  demo,
   formatCh,
   genre,
-  useBooks,
+  useData,
+  useHomeShelves,
 } from "../../lib/api";
 import { BookCover } from "../BookCover/BookCover";
 import { MobileSubHeader } from "../MobileShell/MobileSubHeader";
 import { MobileFooter } from "../MobileShell/MobileFooter";
 import "../MobileShell/mobileInner.css";
 
-type BoardId = "pick" | "reads" | "chapters" | "sources";
+type BoardId = "pick" | "featured" | "trending" | "new" | "classic" | "chapters";
 
-const BOARD_TABS: { id: BoardId; label: string; title: string; tone: string }[] = [
-  { id: "pick", label: "Tổng hợp", title: "Bảng Tổng Hợp", tone: "" },
-  { id: "reads", label: "Lượt đọc", title: "Bảng Lượt Đọc", tone: "" },
-  { id: "chapters", label: "Nhiều chương", title: "Bảng Nhiều Chương", tone: "is-rose" },
-  { id: "sources", label: "Đa nguồn", title: "Bảng Đa Nguồn", tone: "is-sky" },
+const BOARD_TABS: { id: BoardId; label: string; title: string; tone: string; sort: string }[] = [
+  { id: "pick", label: "Tổng hợp", title: "Bảng Tổng Hợp", tone: "", sort: "pick" },
+  { id: "featured", label: "Đề cử", title: "Bảng Đề Cử Chọn Lọc", tone: "", sort: "pick" },
+  { id: "trending", label: "Thịnh hành", title: "Bảng Đang Thịnh Hành", tone: "is-rose", sort: "trending" },
+  { id: "new", label: "Tân thư", title: "Bảng Tân Thư Nổi Bật", tone: "is-sky", sort: "new" },
+  { id: "classic", label: "Kinh điển", title: "Bảng Kinh Điển Full", tone: "", sort: "classic" },
+  { id: "chapters", label: "Trường thiên", title: "Bảng Trường Thiên", tone: "is-rose", sort: "chapters" },
 ];
+
+const RANK_GENRES = [
+  "all",
+  "Huyền huyễn",
+  "Võ hiệp, tiên hiệp",
+  "Đô thị",
+  "Khoa học viễn tưởng",
+  "Võng du",
+  "Ngôn tình",
+  "Đồng nhân",
+];
+
+function normalizeBoardParam(raw: string | null): BoardId {
+  if (raw === "reads" || raw === "trending") return "trending";
+  if (raw === "sources" || raw === "classic") return "classic";
+  if (raw === "new") return "new";
+  if (raw === "chapters") return "chapters";
+  if (raw === "featured") return "featured";
+  return "pick";
+}
 
 function shortGenre(b: Book) {
   return genre(b).split(",")[0].trim() || "Khác";
@@ -66,11 +90,10 @@ function RankBookRow({
 }
 
 export function MobileLeaderboard() {
-  const { data = [], error } = useBooks();
+  const { data: home, error: homeErr } = useHomeShelves();
   const [board, setBoard] = useState<BoardId>(() => {
     if (typeof window === "undefined") return "pick";
-    const b = new URLSearchParams(window.location.search).get("board");
-    return b === "reads" || b === "chapters" || b === "sources" ? b : "pick";
+    return normalizeBoardParam(new URLSearchParams(window.location.search).get("board"));
   });
   const [filter, setFilter] = useState(() => {
     if (typeof window === "undefined") return "all";
@@ -81,34 +104,21 @@ export function MobileLeaderboard() {
     document.title = "Bảng xếp hạng · Thong Thả";
   }, []);
 
-  const choices = [
-    "all",
-    ...new Set(
-      data
-        .map(genre)
-        .filter((g) => !/quân sự|đam mỹ|quan trường/i.test(g)),
-    ),
-  ];
+  const activeBoardMeta =
+    BOARD_TABS.find((t) => t.id === board) || BOARD_TABS[0];
 
-  const filtered = data.filter(
-    (b) => filter === "all" || filter === genre(b),
-  );
+  const boardQuery = useMemo(() => {
+    if (demo) return "";
+    if (board === "pick" && filter === "all" && home) return "";
+    const qs = new URLSearchParams();
+    qs.set("sort", activeBoardMeta.sort);
+    qs.set("limit", "36");
+    if (filter !== "all") qs.set("genre", filter);
+    return base + "/api/library?" + qs.toString();
+  }, [board, filter, home, activeBoardMeta.sort]);
 
-  const sortFor = (bKey: BoardId) => {
-    const arr = [...filtered];
-    if (bKey === "chapters") {
-      arr.sort((a, b) => (b.total || 0) - (a.total || 0));
-    } else if (bKey === "sources") {
-      arr.sort(
-        (a, b) =>
-          (b.sourceCount || 0) - (a.sourceCount || 0) ||
-          (b.total || 0) - (a.total || 0),
-      );
-    } else {
-      arr.sort((a, b) => (b.reads || 0) - (a.reads || 0));
-    }
-    return arr;
-  };
+  const { data: libRes, error: libErr } = useData<{ items: Book[] }>(boardQuery);
+  const error = libErr || homeErr;
 
   function select(id: BoardId, g: string) {
     setBoard(id);
@@ -125,6 +135,11 @@ export function MobileLeaderboard() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  const filterGenre = (arr: Book[] = []) =>
+    filter === "all" ? arr : arr.filter((b) => genre(b) === filter);
+
+  const genrePool = filter !== "all" ? (home?.byGenre?.[filter] ?? libRes?.items ?? []) : [];
+
   const overviewBoards: {
     id: BoardId;
     title: string;
@@ -133,37 +148,51 @@ export function MobileLeaderboard() {
     metric: (b: Book) => string;
   }[] = [
     {
-      id: "reads",
-      title: "Bảng Lượt Đọc",
+      id: "featured",
+      title: "Bảng Đề Cử Chọn Lọc",
       tone: "",
-      items: sortFor("reads").slice(0, 5),
-      metric: (b) => `${format(b.reads || 0)} lượt đọc`,
+      items: (filter === "all" ? home?.featured : genrePool)?.slice(0, 5) ?? [],
+      metric: (b) => `${b.sourceCount || 1} nguồn mở`,
     },
     {
-      id: "chapters",
-      title: "Bảng Nhiều Chương",
+      id: "trending",
+      title: "Bảng Đang Thịnh Hành",
       tone: "is-rose",
-      items: sortFor("chapters").slice(0, 5),
+      items: (filter === "all" ? home?.trending : filterGenre(home?.trending).length >= 3 ? filterGenre(home?.trending) : genrePool)?.slice(0, 5) ?? [],
       metric: (b) => `${formatCh(b.total)} chương`,
     },
     {
-      id: "sources",
-      title: "Bảng Đa Nguồn",
+      id: "new",
+      title: "Bảng Tân Thư Nổi Bật",
       tone: "is-sky",
-      items: sortFor("sources").slice(0, 5),
-      metric: (b) => `${b.sourceCount || 1} nguồn mở`,
+      items: (filter === "all" ? home?.newHot : filterGenre(home?.newHot).length >= 3 ? filterGenre(home?.newHot) : genrePool)?.slice(0, 5) ?? [],
+      metric: (b) => `${formatCh(b.total)} chương`,
+    },
+    {
+      id: "classic",
+      title: "Bảng Kinh Điển Full",
+      tone: "",
+      items: (filter === "all" ? home?.classic : genrePool.filter((b) => b.status === "Hoàn thành"))?.slice(0, 5) ?? [],
+      metric: (b) => `${formatCh(b.total)} chương`,
     },
   ];
 
-  const activeBoardMeta =
-    BOARD_TABS.find((t) => t.id === board) || BOARD_TABS[0];
-  const fullList = sortFor(board);
+  const fullList: Book[] = useMemo(() => {
+    if (libRes?.items) return libRes.items;
+    if (!home) return [];
+    if (board === "trending") return filterGenre(home.trending);
+    if (board === "new") return filterGenre(home.newHot);
+    if (board === "classic") return filterGenre(home.classic);
+    if (board === "chapters") return filterGenre(home.byChapters);
+    return filterGenre(home.featured);
+  }, [libRes, home, board, filter]);
+
+  const loading = !home && !libRes;
 
   return (
     <div className="qmi-page">
       <MobileSubHeader title="Bảng xếp hạng" showSearch />
 
-      {/* Sticky Board Pill Strip (Ảnh 1 style) */}
       <nav className="qmi-sticky-tabs" aria-label="Chọn bảng xếp hạng">
         {BOARD_TABS.map((tab) => (
           <button
@@ -177,26 +206,23 @@ export function MobileLeaderboard() {
         ))}
       </nav>
 
-      {/* Genre Chips */}
-      {choices.length > 1 && (
-        <div className="qmi-chip-strip" role="group" aria-label="Lọc thể loại">
-          {choices.map((g) => (
-            <button
-              key={g}
-              type="button"
-              className={"qmi-chip" + (g === filter ? " is-active" : "")}
-              onClick={() => select(board, g)}
-            >
-              {g === "all" ? "Tất cả thể loại" : g}
-            </button>
-          ))}
-        </div>
-      )}
+      <div className="qmi-chip-strip" role="group" aria-label="Lọc thể loại">
+        {RANK_GENRES.map((g) => (
+          <button
+            key={g}
+            type="button"
+            className={"qmi-chip" + (g === filter ? " is-active" : "")}
+            onClick={() => select(board, g)}
+          >
+            {g === "all" ? "Tất cả thể loại" : g}
+          </button>
+        ))}
+      </div>
 
       <main>
-        {error ? (
+        {error && loading ? (
           <div className="qmi-card qmi-empty">{error}</div>
-        ) : data.length === 0 ? (
+        ) : loading ? (
           <div className="qmi-card qmi-card-pad">
             {Array.from({ length: 5 }).map((_, i) => (
               <div key={i} className="qmi-sk-row" aria-hidden="true">
@@ -209,43 +235,45 @@ export function MobileLeaderboard() {
             ))}
           </div>
         ) : board === "pick" ? (
-          overviewBoards.map((ob) => (
-            <section
-              key={ob.id}
-              className="qmi-card"
-              aria-label={ob.title}
-            >
-              <div className={`qmi-rank-banner ${ob.tone}`}>
-                <span className="qmi-laurel" aria-hidden="true">
-                  ✦
-                </span>
-                <span>{ob.title}</span>
-                <span className="qmi-laurel" aria-hidden="true">
-                  ✦
-                </span>
-              </div>
-              <div className="qmi-rank-list">
-                {ob.items.map((b, idx) => (
-                  <RankBookRow
-                    key={b.id}
-                    book={b}
-                    rank={idx + 1}
-                    metric={ob.metric(b)}
-                  />
-                ))}
-              </div>
-              <div className="qmi-card-more-wrap">
-                <button
-                  type="button"
-                  className="qmi-card-more"
-                  onClick={() => select(ob.id, filter)}
-                >
-                  <span>Xem thêm</span>
-                  <span aria-hidden="true">›</span>
-                </button>
-              </div>
-            </section>
-          ))
+          overviewBoards
+            .filter((ob) => ob.items.length > 0)
+            .map((ob) => (
+              <section
+                key={ob.id}
+                className="qmi-card"
+                aria-label={ob.title}
+              >
+                <div className={`qmi-rank-banner ${ob.tone}`}>
+                  <span className="qmi-laurel" aria-hidden="true">
+                    ✦
+                  </span>
+                  <span>{ob.title}</span>
+                  <span className="qmi-laurel" aria-hidden="true">
+                    ✦
+                  </span>
+                </div>
+                <div className="qmi-rank-list">
+                  {ob.items.map((b, idx) => (
+                    <RankBookRow
+                      key={b.id}
+                      book={b}
+                      rank={idx + 1}
+                      metric={ob.metric(b)}
+                    />
+                  ))}
+                </div>
+                <div className="qmi-card-more-wrap">
+                  <button
+                    type="button"
+                    className="qmi-card-more"
+                    onClick={() => select(ob.id, filter)}
+                  >
+                    <span>Xem thêm</span>
+                    <span aria-hidden="true">›</span>
+                  </button>
+                </div>
+              </section>
+            ))
         ) : fullList.length === 0 ? (
           <div className="qmi-card qmi-empty">
             Chưa có truyện nào trong bảng xếp hạng này.
@@ -268,11 +296,9 @@ export function MobileLeaderboard() {
                   book={b}
                   rank={idx + 1}
                   metric={
-                    board === "chapters"
-                      ? `${formatCh(b.total)} chương`
-                      : board === "sources"
-                        ? `${b.sourceCount || 1} nguồn mở`
-                        : `${format(b.reads || 0)} lượt đọc`
+                    board === "featured"
+                      ? `${b.sourceCount || 1} nguồn mở`
+                      : `${formatCh(b.total)} chương`
                   }
                 />
               ))}

@@ -157,6 +157,41 @@ function pickGenreStyle(genre?: string): GenreStyle {
 const PLACEHOLDER_COVER_RE =
   /(?:default[-_]?book[-_]?cover|nocover|no[-_]?pic|no[-_]?img|nophoto|blank\.gif)/i;
 
+// Shared singleton IntersectionObserver so offscreen third-party book covers don't flood
+// mobile 4G bandwidth during Hero LCP (loads smoothly 340px ahead of scroll!).
+let coverObserver: IntersectionObserver | null = null;
+const coverCallbacks = new WeakMap<Element, () => void>();
+
+function observeCoverNearViewport(el: Element, onVisible: () => void): () => void {
+  if (typeof window === "undefined" || typeof IntersectionObserver === "undefined") {
+    onVisible();
+    return () => {};
+  }
+  if (!coverObserver) {
+    coverObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting || entry.intersectionRatio > 0) {
+            const cb = coverCallbacks.get(entry.target);
+            if (cb) {
+              coverCallbacks.delete(entry.target);
+              coverObserver?.unobserve(entry.target);
+              cb();
+            }
+          }
+        }
+      },
+      { rootMargin: "340px 0px" },
+    );
+  }
+  coverCallbacks.set(el, onVisible);
+  coverObserver.observe(el);
+  return () => {
+    coverCallbacks.delete(el);
+    coverObserver?.unobserve(el);
+  };
+}
+
 export function BookCover({
   title,
   author,
@@ -166,7 +201,9 @@ export function BookCover({
   priority = false,
 }: BookCoverProps) {
   const cleanCoverUrl = (coverUrl || "").trim();
+  const rootRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
+  const [inView, setInView] = useState<boolean>(priority);
   const [photoState, setPhotoState] = useState<{
     url: string;
     status: "loading" | "loaded" | "error";
@@ -174,22 +211,40 @@ export function BookCover({
 
   const imgState =
     photoState.url === cleanCoverUrl ? photoState.status : "loading";
-  const hasRealCover =
+  const validCoverUrl =
     /^https?:\/\//i.test(cleanCoverUrl) &&
-    !PLACEHOLDER_COVER_RE.test(cleanCoverUrl) &&
-    imgState !== "error";
+    !PLACEHOLDER_COVER_RE.test(cleanCoverUrl);
+  const hasRealCover = validCoverUrl && imgState !== "error";
+  const shouldRenderImg = hasRealCover && (priority || inView);
 
   useEffect(() => {
+    if (priority || inView || !validCoverUrl) return;
+    const el = rootRef.current;
+    if (!el) return;
+    return observeCoverNearViewport(el, () => setInView(true));
+  }, [priority, inView, validCoverUrl]);
+
+  useEffect(() => {
+    if (!shouldRenderImg || !cleanCoverUrl) return;
     const img = imgRef.current;
-    if (!img || !cleanCoverUrl) return;
-    if (img.complete) {
-      if (img.naturalWidth >= 24 && img.naturalHeight >= 24) {
+    if (img && img.complete) {
+      if (img.naturalWidth >= 32 && img.naturalHeight >= 40) {
         setPhotoState({ url: cleanCoverUrl, status: "loaded" });
       } else {
         setPhotoState({ url: cleanCoverUrl, status: "error" });
       }
+      return;
     }
-  }, [cleanCoverUrl]);
+    // Fail gracefully to our crisp typographic cover if a slow third-party host stalls > 6.5s
+    const timer = window.setTimeout(() => {
+      setPhotoState((prev) =>
+        prev.url === cleanCoverUrl && prev.status === "loaded"
+          ? prev
+          : { url: cleanCoverUrl, status: "error" },
+      );
+    }, 6500);
+    return () => clearTimeout(timer);
+  }, [shouldRenderImg, cleanCoverUrl]);
 
   const p = pickPalette(genre);
   const gs = pickGenreStyle(genre);
@@ -211,6 +266,7 @@ export function BookCover({
 
   return (
     <div
+      ref={rootRef}
       className={`tt-cover ${showIllustratedBg ? "tt-cover-illustrated" : ""} ${gs.className} ${className || ""}`}
       style={{
         background: showIllustratedBg
@@ -254,7 +310,7 @@ export function BookCover({
 
       <div className="tt-cover-spine" aria-hidden="true" />
 
-      {hasRealCover && (
+      {shouldRenderImg && (
         <img
           ref={imgRef}
           src={cleanCoverUrl}
@@ -266,7 +322,7 @@ export function BookCover({
           referrerPolicy="no-referrer"
           onLoad={(e) => {
             const img = e.currentTarget;
-            if (img.naturalWidth < 24 || img.naturalHeight < 24) {
+            if (img.naturalWidth < 32 || img.naturalHeight < 40) {
               setPhotoState({ url: cleanCoverUrl, status: "error" });
             } else {
               setPhotoState({ url: cleanCoverUrl, status: "loaded" });

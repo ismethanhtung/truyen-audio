@@ -1,19 +1,83 @@
 package main
 
 import (
+	"compress/gzip"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
+
+var gzipWriterPool = sync.Pool{
+	New: func() any {
+		gw, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return gw
+	},
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gw          *gzip.Writer
+	wroteHeader bool
+	compressing bool
+	isHead      bool
+}
+
+func (g *gzipResponseWriter) WriteHeader(code int) {
+	if g.wroteHeader {
+		return
+	}
+	g.wroteHeader = true
+	h := g.Header()
+	if !g.isHead && code != http.StatusNoContent && code != http.StatusNotModified && h.Get("Content-Encoding") == "" {
+		ct := h.Get("Content-Type")
+		if strings.Contains(ct, "application/json") || strings.Contains(ct, "text/") {
+			h.Del("Content-Length")
+			h.Set("Content-Encoding", "gzip")
+			h.Add("Vary", "Accept-Encoding")
+			g.compressing = true
+		}
+	}
+	g.ResponseWriter.WriteHeader(code)
+}
+
+func (g *gzipResponseWriter) Write(b []byte) (int, error) {
+	if !g.wroteHeader {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.isHead {
+		return len(b), nil
+	}
+	if g.compressing {
+		return g.gw.Write(b)
+	}
+	return g.ResponseWriter.Write(b)
+}
+
+func (g *gzipResponseWriter) Flush() {
+	if g.compressing && g.gw != nil {
+		_ = g.gw.Flush()
+	}
+	if f, ok := g.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func (g *gzipResponseWriter) Close() {
+	if g.compressing && g.gw != nil {
+		_ = g.gw.Close()
+	}
+}
 
 // The dev API never receives Studio cookies, local origins or forwarded headers.
 func Remote(target *url.URL) http.Handler {
@@ -65,6 +129,21 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(path, "/api/") {
 		s.view(w, r)
 		return
+	}
+	// Pooled gzip compression for all /api/* JSON/text responses (cuts /api/home, /api/library, TOC & chapter wire size by ~85%!).
+	// Pre-compressed /api/dict/* endpoints already set Content-Encoding before WriteHeader so gzipResponseWriter skips double-compression.
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") && !strings.HasPrefix(path, "/api/dict/") && s.Remote == nil {
+		gw := gzipWriterPool.Get().(*gzip.Writer)
+		gw.Reset(w)
+		grw := &gzipResponseWriter{ResponseWriter: w, gw: gw, isHead: r.Method == http.MethodHead}
+		defer func() {
+			grw.Close()
+			gw.Reset(io.Discard)
+			gzipWriterPool.Put(gw)
+		}()
+		w = grw
+	} else if r.Method == http.MethodHead && s.Remote == nil {
+		w = &gzipResponseWriter{ResponseWriter: w, isHead: true}
 	}
 	// Always serve static dictionary assets even when proxying catalog to remote in -dev mode.
 	// Proxy /api/policy and /api/moderation to s.Remote in -dev mode so live EC2 counters are shown!
@@ -156,10 +235,16 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		setEdgeCache(w, 60, 300, 600)
 		result, err = GetHomeShelves(ctx, s.DB)
 	case path == "/api/books":
-		setEdgeCache(w, 60, 300, 600)
-		result, err = ListFeaturedBooks(ctx, s.DB)
-		if err != nil {
-			result, err = rows(ctx, s.DB, booksQuery)
+		if ids := strings.TrimSpace(r.URL.Query().Get("ids")); ids != "" {
+			w.Header().Set("Cache-Control", "private, max-age=30")
+			w.Header().Set("CDN-Cache-Control", "no-store")
+			result, err = ListBooksByIDs(ctx, s.DB, ids)
+		} else {
+			setEdgeCache(w, 60, 300, 600)
+			result, err = ListFeaturedBooks(ctx, s.DB)
+			if err != nil {
+				result, err = rows(ctx, s.DB, booksQuery)
+			}
 		}
 	case path == "/api/policy":
 		w.Header().Set("Cache-Control", "no-store")

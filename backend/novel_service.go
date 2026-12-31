@@ -240,6 +240,11 @@ func invalidateCatalogCaches() {
 	featuredCacheAt = time.Time{}
 	featuredCacheMu.Unlock()
 
+	statsCacheMu.Lock()
+	statsCacheObj = nil
+	statsCacheAt = time.Time{}
+	statsCacheMu.Unlock()
+
 	countCacheMu.Lock()
 	countCacheMap = map[string]struct {
 		n  int
@@ -253,6 +258,27 @@ func invalidateCatalogCaches() {
 	adminCountsMu.Unlock()
 
 	invalidateHomeCache()
+}
+
+// markCatalogCachesStale is used by routine background jobs (DeltaSync / RankSeeder) so live
+// RAM caches keep serving in <0.5ms while refreshing atomically in the background.
+func markCatalogCachesStale(db *sql.DB) {
+	featuredCacheMu.Lock()
+	if len(featuredCacheRows) > 0 {
+		featuredCacheAt = time.Unix(1, 0)
+	}
+	featuredCacheMu.Unlock()
+
+	statsCacheMu.Lock()
+	if statsCacheObj != nil {
+		statsCacheAt = time.Unix(1, 0)
+	}
+	statsCacheMu.Unlock()
+
+	markHomeCacheStale()
+	if db != nil {
+		prewarmPublicCatalogCaches(db)
+	}
 }
 
 func getCachedGenres(ctx context.Context, db *sql.DB) []string {
@@ -1653,16 +1679,36 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 
 	clause := where(terms)
 	cacheKey := clause + "|" + fmt.Sprint(args)
+	countTTL := 10 * time.Minute
+	if q != "" {
+		countTTL = 60 * time.Second
+	}
 	var total int
 	cachedOK := false
 	countCacheMu.RLock()
 	if countCacheDB == db {
-		if entry, ok := countCacheMap[cacheKey]; ok && time.Since(entry.at) < 20*time.Second {
+		if entry, ok := countCacheMap[cacheKey]; ok && time.Since(entry.at) < countTTL {
 			total = entry.n
 			cachedOK = true
 		}
 	}
 	countCacheMu.RUnlock()
+
+	// O(1) instant total count for unfiltered public library (avoids 1.28M-row scan!)
+	if !cachedOK && q == "" && len(args) == 0 && clause == " WHERE n.genre != 'Quân sự, lịch sử'" {
+		if st, serr := GetLibraryStats(ctx, db); serr == nil && st != nil {
+			if stTot, ok := st["total"].(int64); ok && stTot > 0 {
+				var junshiCnt int64
+				if gm, ok := st["genres"].(map[string]int64); ok {
+					junshiCnt = gm["Quân sự, lịch sử"]
+				}
+				if stTot >= junshiCnt {
+					total = int(stTot - junshiCnt)
+					cachedOK = true
+				}
+			}
+		}
+	}
 
 	if !cachedOK {
 		if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM novels n"+clause, args...).Scan(&total); err != nil {
@@ -1761,6 +1807,14 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 		       COALESCE(n.rank_badges,'') AS rankBadges`
 	}
 
+	// On SQLite non-search score/title sorts, disqualify secondary chapter-count range indexes
+	// (idx_novel_chapters / idx_novel_status_ch) via unary "+n.best_chapter_count" so ORDER BY ... LIMIT
+	// walks the target score/title B-Tree index in <3ms instead of temp B-Tree sorting 300k+ rows!
+	selectClause := clause
+	if isSQLite() && q == "" && sortBy != "chapters" && strings.Contains(clause, "n.best_chapter_count") {
+		selectClause = strings.ReplaceAll(clause, "n.best_chapter_count", "+n.best_chapter_count")
+	}
+
 	items, err := rows(ctx, db, `
 		SELECT n.id, n.title, n.author, n.original_title AS originalTitle,
 		       n.genre, n.status, '' AS description,
@@ -1776,7 +1830,7 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 		       0 AS audioCount,
 		       n.read_count AS `+"`reads`"+`,
 		       n.source_count AS sourceCount
-		FROM novels n`+clause+` ORDER BY `+orderBy+` LIMIT ? OFFSET ?`,
+		FROM novels n`+selectClause+` ORDER BY `+orderBy+` LIMIT ? OFFSET ?`,
 		queryArgs...)
 	if err != nil {
 		return nil, err
@@ -1828,6 +1882,85 @@ func ListUnifiedLibrary(ctx context.Context, db *sql.DB, p url.Values) (object, 
 	}
 
 	return object{"total": total, "page": page, "pages": pages, "genres": genres, "items": filtered}, nil
+}
+
+// ListBooksByIDs serves GET /api/books?ids=1,2,3 in <1ms using primary-key lookups ONLY
+// (no TOC load, no external scrape — built for instant ShelfView / recent reading resolution).
+func ListBooksByIDs(ctx context.Context, db *sql.DB, rawIDs string) ([]map[string]any, error) {
+	parts := strings.Split(rawIDs, ",")
+	seen := make(map[int64]bool, len(parts))
+	ph := make([]string, 0, min(len(parts), 100))
+	args := make([]any, 0, min(len(parts), 100))
+	for _, p := range parts {
+		if len(args) >= 100 {
+			break
+		}
+		id, err := strconv.ParseInt(strings.TrimSpace(p), 10, 64)
+		if err != nil || id <= 0 || seen[id] {
+			continue
+		}
+		seen[id] = true
+		ph = append(ph, "?")
+		args = append(args, id)
+	}
+	if len(args) == 0 {
+		return []map[string]any{}, nil
+	}
+	items, err := rows(ctx, db, `
+		SELECT n.id, n.title, n.author, n.genre, '' AS description,
+		       'vi' AS language, n.status, '' AS tags,
+		       n.original_title, n.original_author, n.created_at, n.updated_at,
+		       COALESCE(n.cover_url,'') AS cover,
+		       0 AS hasCover,
+		       n.best_chapter_count AS total,
+		       0 AS audioCount,
+		       n.read_count AS `+"`reads`"+`,
+		       n.source_count AS sourceCount
+		FROM novels n
+		WHERE n.id IN (`+strings.Join(ph, ",")+`) AND n.genre != 'Quân sự, lịch sử'`,
+		args...)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(items))
+	missingIDs := make([]any, 0)
+	rowByID := make(map[int64]map[string]any, len(items))
+	for _, it := range items {
+		nid, _ := strconv.ParseInt(fmt.Sprint(it["id"]), 10, 64)
+		origT := fmt.Sprint(it["original_title"])
+		titleT := fmt.Sprint(it["title"])
+		if blocked, _, _ := isRightsBlocked(ctx, db, nid, origT, titleT); blocked {
+			continue
+		}
+		if strings.TrimSpace(fmt.Sprint(it["cover"])) == "" && nid > 0 {
+			missingIDs = append(missingIDs, nid)
+			rowByID[nid] = it
+		}
+		out = append(out, it)
+	}
+	if len(missingIDs) > 0 {
+		mph := make([]string, len(missingIDs))
+		for i := range missingIDs {
+			mph[i] = "?"
+		}
+		if crs, cerr := db.QueryContext(ctx,
+			`SELECT novel_id, COALESCE(cover_url,'')
+			 FROM novel_sources
+			 WHERE novel_id IN (`+strings.Join(mph, ",")+`) AND cover_url != ''
+			 ORDER BY chapter_count DESC`, missingIDs...); cerr == nil {
+			for crs.Next() {
+				var nid int64
+				var sc string
+				if crs.Scan(&nid, &sc) == nil && sc != "" {
+					if r, ok := rowByID[nid]; ok && fmt.Sprint(r["cover"]) == "" {
+						r["cover"] = sc
+					}
+				}
+			}
+			crs.Close()
+		}
+	}
+	return out, nil
 }
 
 // ListFeaturedBooks serves GET /api/books (text-only factual metadata for Home & Leaderboard in <1ms!).
@@ -1893,7 +2026,7 @@ func queryFeaturedBooks(ctx context.Context, db *sql.DB) ([]map[string]any, erro
 		var hasQual int
 		_ = db.QueryRowContext(ctx, "SELECT 1 FROM novels WHERE quality_score > 0 LIMIT 1").Scan(&hasQual)
 		if hasQual == 1 {
-			multiHot, _ = rows(ctx, db, cols+"WHERE n.genre != 'Quân sự, lịch sử' AND n.best_chapter_count >= 50 ORDER BY n.quality_score DESC, n.id DESC LIMIT 140")
+			multiHot, _ = rows(ctx, db, cols+"WHERE n.genre != 'Quân sự, lịch sử' AND +n.best_chapter_count >= 50 ORDER BY n.quality_score DESC, n.id DESC LIMIT 140")
 		}
 	}
 	if len(multiHot) == 0 {

@@ -332,7 +332,7 @@ func runShardDeltaSync(ctx context.Context, db *sql.DB, cfg shardDeltaConfig) (d
 	)
 	saveDeltaJobNote(db, "delta:"+cfg.providerID, "finished", st.Pages, st.NewItems+st.UpdatedItems, st.Message)
 	if st.NewItems > 0 || st.UpdatedItems > 0 {
-		invalidateCatalogCaches()
+		markCatalogCachesStale(db)
 	}
 	return st, nil
 }
@@ -507,7 +507,7 @@ func deltaSyncTTShu8(ctx context.Context, db *sql.DB) (deltaSyncStats, error) {
 	)
 	saveDeltaJobNote(db, "delta:ttshu8", "finished", st.Pages, st.NewItems+st.UpdatedItems, st.Message)
 	if tailNew > 0 {
-		invalidateCatalogCaches()
+		markCatalogCachesStale(db)
 	}
 	return st, nil
 }

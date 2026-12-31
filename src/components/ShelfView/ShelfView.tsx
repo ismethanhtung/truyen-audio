@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   usePositions,
-  useBooks,
+  useBooksByIds,
   savePosition,
   base,
   demo,
@@ -23,7 +23,9 @@ export function ShelfView({ active }: PageProps) {
   const isMobile = useIsMobileViewport(768);
   const { t } = useI18n();
   const { items, set, ready, error, signed } = usePositions();
-  const { data: books = [], error: bookError } = useBooks();
+  const { data: books = [], error: bookError } = useBooksByIds(
+    items.map((x) => x.story),
+  );
   const [selectedRecent, toggle] = useState<boolean | null>(() =>
     typeof window !== "undefined" && window.location.hash === "#da-doc"
       ? true
@@ -134,8 +136,11 @@ function ShelfRow({ item, summary, recent, onRemove }: {
   onRemove: () => void;
 }) {
   const id = encodeURIComponent(item.story);
-  const endpoint = /^\d+$/.test(id) ? "/api/books/" : "/api/library/";
-  const { data: detail } = useData<Book>(summary || demo ? "" : base + endpoint + id);
+  const isNumericId = /^\d+$/.test(id);
+  // Numeric IDs are already resolved in 1ms via batch useBooksByIds; only fetch legacy slug IDs individually
+  const { data: detail } = useData<Book>(
+    summary || demo || isNumericId ? "" : base + "/api/library/" + id,
+  );
   const b = summary ?? detail;
   const title = b?.title || `Truyện #${item.story}`;
   const url = "/truyen/" + id;

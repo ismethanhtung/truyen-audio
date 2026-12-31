@@ -15,6 +15,7 @@ import {
   norm,
   useBooks,
   useData,
+  useHomeShelves,
 } from "../../lib/api";
 
 type Result = {
@@ -223,77 +224,142 @@ function Card({
   );
 }
 
-const boards = {
+const boards: Record<string, string> = {
   pick: "Tổng hợp các bảng",
-  reads: "Bảng Lượt Đọc",
-  chapters: "Bảng Nhiều Chương",
-  sources: "Bảng Đa Nguồn",
+  featured: "Bảng Đề Cử Chọn Lọc",
+  trending: "Bảng Đang Thịnh Hành",
+  new: "Bảng Tân Thư Nổi Bật",
+  classic: "Bảng Kinh Điển Hoàn Thành",
+  chapters: "Bảng Trường Thiên Nhiều Chương",
 };
 
+const RANK_GENRES = [
+  "all",
+  "Huyền huyễn",
+  "Võ hiệp, tiên hiệp",
+  "Đô thị",
+  "Khoa học viễn tưởng",
+  "Võng du",
+  "Ngôn tình",
+  "Đồng nhân",
+];
+
+function mapBoardToSort(bKey: string): string {
+  if (bKey === "trending" || bKey === "reads") return "trending";
+  if (bKey === "new") return "new";
+  if (bKey === "classic" || bKey === "sources") return "classic";
+  if (bKey === "chapters") return "chapters";
+  return "pick";
+}
+
 export function Rankings() {
-  const { data = [], error } = useBooks();
-  const [board, change] = useState("pick"),
-    [filter, set] = useState("all");
+  const { data: home, error: homeErr } = useHomeShelves();
+  const [board, change] = useState(() => {
+    if (typeof window === "undefined") return "pick";
+    const raw = new URLSearchParams(location.search).get("board") || "pick";
+    if (raw === "reads") return "trending";
+    if (raw === "sources") return "classic";
+    return boards[raw] ? raw : "pick";
+  });
+  const [filter, set] = useState(() => {
+    if (typeof window === "undefined") return "all";
+    return new URLSearchParams(location.search).get("genre") || "all";
+  });
 
   useEffect(() => {
-    const q = new URLSearchParams(location.search);
-    change(q.get("board") || "pick");
-    set(q.get("genre") || "all");
+    const onPop = () => {
+      const q = new URLSearchParams(location.search);
+      const raw = q.get("board") || "pick";
+      change(raw === "reads" ? "trending" : raw === "sources" ? "classic" : boards[raw] ? raw : "pick");
+      set(q.get("genre") || "all");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
   }, []);
 
-  const choices = ["all", ...new Set(data.map(genre))];
-  const filtered = data.filter(
-    (b) =>
-      (filter === "all" || filter === genre(b)) &&
-      (board !== "audio" || b.audioCount > 0),
-  );
-  const sortFor = (bKey: string) => {
-    const arr = [...filtered];
-    if (bKey === "audio")
-      arr.sort((a, b) => (b.audioCount || 0) - (a.audioCount || 0));
-    else if (bKey === "chapters")
-      arr.sort((a, b) => (b.total || 0) - (a.total || 0));
-    else if (bKey === "sources")
-      arr.sort(
-        (a, b) =>
-          (b.sourceCount || 0) - (a.sourceCount || 0) ||
-          (b.total || 0) - (a.total || 0),
-      );
-    else arr.sort((a, b) => (b.reads || 0) - (a.reads || 0));
-    return arr;
-  };
-  const list = sortFor(board);
+  // Fetch full 36-item curated leaderboard from 1.28M SQLite index when viewing a specific board or genre filter
+  const boardQuery = useMemo(() => {
+    if (demo) return "";
+    if (board === "pick" && filter === "all" && home) return "";
+    const qs = new URLSearchParams();
+    qs.set("sort", mapBoardToSort(board));
+    qs.set("limit", "36");
+    if (filter !== "all") qs.set("genre", filter);
+    return base + "/api/library?" + qs.toString();
+  }, [board, filter, home]);
+
+  const { data: libBoard, error: libErr } = useData<Result>(boardQuery);
+  const error = libErr || homeErr;
+
+  const filterGenre = (arr: Book[] = []) =>
+    filter === "all" ? arr : arr.filter((b) => genre(b) === filter);
+
+  const genreBase = filter !== "all" ? (home?.byGenre?.[filter] ?? libBoard?.items ?? []) : [];
+
+  const overviewBoards = [
+    {
+      id: "featured",
+      title: "Bảng Đề Cử",
+      items: (filter === "all" ? home?.featured : genreBase)?.slice(0, 10) ?? filterGenre(libBoard?.items).slice(0, 10),
+      val: (b: Book) => `${b.sourceCount || 1} nguồn`,
+    },
+    {
+      id: "trending",
+      title: "Bảng Thịnh Hành",
+      items: (filter === "all" ? home?.trending : filterGenre(home?.trending).length >= 3 ? filterGenre(home?.trending) : genreBase)?.slice(0, 10) ?? [],
+      val: (b: Book) => `${formatCh(b.total)} ch.`,
+    },
+    {
+      id: "new",
+      title: "Bảng Tân Thư",
+      items: (filter === "all" ? home?.newHot : filterGenre(home?.newHot).length >= 3 ? filterGenre(home?.newHot) : genreBase)?.slice(0, 10) ?? [],
+      val: (b: Book) => `${formatCh(b.total)} ch.`,
+    },
+    {
+      id: "classic",
+      title: "Bảng Kinh Điển Full",
+      items: (filter === "all" ? home?.classic : genreBase.filter((b) => b.status === "Hoàn thành"))?.slice(0, 10) ?? [],
+      val: (b: Book) => "Hoàn thành",
+    },
+    {
+      id: "chapters",
+      title: "Bảng Trường Thiên",
+      items: (filter === "all" ? home?.byChapters : [...genreBase].sort((a, b) => (b.total || 0) - (a.total || 0)))?.slice(0, 10) ?? [],
+      val: (b: Book) => `${formatCh(b.total)} ch.`,
+    },
+    {
+      id: "featured_multi",
+      targetBoard: "featured",
+      title: "Bảng Đa Nguồn",
+      items: [...(filter === "all" ? (home?.featured ?? []) : genreBase)]
+        .sort((a, b) => (b.sourceCount || 0) - (a.sourceCount || 0) || (b.total || 0) - (a.total || 0))
+        .slice(0, 10),
+      val: (b: Book) => `${b.sourceCount || 1} nguồn`,
+    },
+  ];
+
+  const list: Book[] = useMemo(() => {
+    if (libBoard?.items) return libBoard.items;
+    if (!home) return [];
+    if (board === "trending") return filterGenre(home.trending);
+    if (board === "new") return filterGenre(home.newHot);
+    if (board === "classic") return filterGenre(home.classic);
+    if (board === "chapters") return filterGenre(home.byChapters);
+    return filterGenre(home.featured);
+  }, [libBoard, home, board, filter]);
 
   function select(id: string, g: string) {
     change(id);
     set(g);
+    const qs = new URLSearchParams();
+    if (id !== "pick") qs.set("board", id);
+    if (g !== "all") qs.set("genre", g);
     history.replaceState(
       null,
       "",
-      "?" + new URLSearchParams({ board: id, genre: g }),
+      location.pathname + (qs.size ? "?" + qs.toString() : ""),
     );
   }
-
-  const overviewBoards = [
-    {
-      id: "reads",
-      title: "Bảng Lượt Đọc",
-      items: sortFor("reads").slice(0, 10),
-      val: (b: Book) => `${format(b.reads || 0)} đọc`,
-    },
-    {
-      id: "chapters",
-      title: "Bảng Nhiều Chương",
-      items: sortFor("chapters").slice(0, 10),
-      val: (b: Book) => `${formatCh(b.total)} ch.`,
-    },
-    {
-      id: "sources",
-      title: "Bảng Đa Nguồn",
-      items: sortFor("sources").slice(0, 10),
-      val: (b: Book) => `${b.sourceCount || 1} nguồn`,
-    },
-  ];
 
   return (
     <main className="rank-main">
@@ -342,7 +408,7 @@ export function Rankings() {
           </div>
 
           <div className="rank-genre-strip">
-            {choices.map((g) => (
+            {RANK_GENRES.map((g) => (
               <button
                 key={g}
                 type="button"
@@ -362,6 +428,7 @@ export function Rankings() {
             <div className="rank-overview-grid">
               {overviewBoards.map((ob) => {
                 const top1 = ob.items[0];
+                const jumpBoard = ("targetBoard" in ob && ob.targetBoard) ? ob.targetBoard : ob.id;
                 return (
                   <div key={ob.id} className="rank-ov-col">
                     <div className="rank-ov-head">
@@ -369,7 +436,7 @@ export function Rankings() {
                       <button
                         type="button"
                         className="rank-ov-more"
-                        onClick={() => select(ob.id, filter)}
+                        onClick={() => select(jumpBoard, filter)}
                       >
                         Xem thêm ›
                       </button>
@@ -442,9 +509,12 @@ function SearchBox({
   const [text, set] = useState(query),
     [recent, remember] = useState<string[]>([]),
     [open, toggle] = useState(false),
+    [suggestReady, setSuggestReady] = useState(false),
     [embedding, setEmbedding] = useState(false),
     [embedError, setEmbedError] = useState("");
-  const { data = [] } = useBooks();
+  const { data = [] } = useData<Book[]>(
+    suggestReady ? (demo ? "/stories.json" : base + "/api/books") : "",
+  );
 
   useEffect(() => {
     set(query);
@@ -502,9 +572,11 @@ function SearchBox({
             aria-label="Tìm truyện hoặc dán link truyện Trung"
             value={text}
             placeholder="Nhập tên truyện, tác giả hoặc dán link PTWXZ, Qimao, Tadu, Zongheng…"
+            onFocus={() => setSuggestReady(true)}
             onChange={(e) => {
               set(e.target.value);
               setEmbedError("");
+              setSuggestReady(true);
               toggle(true);
             }}
             onBlur={() => window.setTimeout(() => toggle(false), 150)}
@@ -788,7 +860,6 @@ export function Catalog({ search = false }: { search?: boolean }) {
         typeof window !== "undefined" ? window.location.search : "",
       ),
   );
-  const { data: featured = [] } = useBooks();
 
   useEffect(() => {
     const read = () => set(new URLSearchParams(location.search));

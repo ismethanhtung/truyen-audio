@@ -7,7 +7,7 @@ import {
   format,
   formatChLong,
   savePosition,
-  useBooks,
+  useBooksByIds,
   useData,
   usePositions,
 } from "../../lib/api";
@@ -28,9 +28,9 @@ function MobileShelfRow({
   onRemove: () => void;
 }) {
   const id = encodeURIComponent(item.story);
-  const endpoint = /^\d+$/.test(id) ? "/api/books/" : "/api/library/";
+  const isNumericId = /^\d+$/.test(id);
   const { data: detail } = useData<Book>(
-    summary || demo ? "" : base + endpoint + id,
+    summary || demo || isNumericId ? "" : base + "/api/library/" + id,
   );
   const b = summary ?? detail;
   const title = b?.title || `Truyện #${item.story}`;
@@ -92,7 +92,9 @@ function MobileShelfRow({
 
 export function MobileShelf() {
   const { items, set, ready, error, signed } = usePositions();
-  const { data: books = [], error: bookError } = useBooks();
+  const { data: books = [], error: bookError } = useBooksByIds(
+    items.map((x) => x.story),
+  );
   const [selectedRecent, setSelectedRecent] = useState<boolean | null>(() =>
     typeof window !== "undefined" && window.location.hash === "#da-doc"
       ? true

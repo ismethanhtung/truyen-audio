@@ -35,6 +35,29 @@
           if (t === "dark" || t === "light") document.documentElement.dataset.siteTheme = t;
           var l = localStorage.getItem("thongtha-locale");
           if (l === "vi" || l === "en" || l === "zh") document.documentElement.lang = l;
+          if (document.documentElement.dataset.api !== "demo" && typeof fetch === "function") {
+            var p = location.pathname;
+            var u = "";
+            if (p === "/" || p === "") {
+              u = "/api/home";
+            } else if (p === "/thu-vien") {
+              u = "/api/library?" + (location.search ? location.search.slice(1) : "");
+            } else if (p === "/tim-kiem") {
+              var sp = new URLSearchParams(location.search);
+              if (!sp.get("limit")) sp.set("limit", "48");
+              u = "/api/library?" + sp.toString();
+            } else if (p === "/bang-xep-hang") {
+              u = "/api/home";
+            }
+            if (u) {
+              window.__THONGTHA_BOOT__ = {
+                url: u,
+                promise: fetch(u).then(function (r) {
+                  return r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status));
+                }),
+              };
+            }
+          }
         } catch (e) {}
       })();
     </script>

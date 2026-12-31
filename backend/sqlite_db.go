@@ -91,14 +91,21 @@ func openSQLiteDB(dbPath string) (*sql.DB, error) {
 	if strings.Contains(dbPath, "?") {
 		sep = "&"
 	}
+	isMem := dbPath == ":memory:" || strings.Contains(dbPath, "mode=memory")
+	cacheKB := "-65536"     // 64 MB B-Tree page cache on production disk DB
+	mmapBytes := "536870912" // 512 MB shared OS page-cache mmap (zero extra physical RSS, avoids pread syscalls)
+	if isMem {
+		cacheKB = "-8192"
+		mmapBytes = "0"
+	}
 	dsn := dbPath + sep + strings.Join([]string{
 		"_pragma=journal_mode(WAL)",
 		"_pragma=synchronous(NORMAL)",
 		"_pragma=busy_timeout(15000)",
 		"_pragma=wal_autocheckpoint(4000)",
-		"_pragma=cache_size(-8192)",
+		"_pragma=cache_size(" + cacheKB + ")",
 		"_pragma=temp_store(MEMORY)",
-		"_pragma=mmap_size(0)",
+		"_pragma=mmap_size(" + mmapBytes + ")",
 		"_pragma=foreign_keys(ON)",
 	}, "&")
 
@@ -106,11 +113,11 @@ func openSQLiteDB(dbPath string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	if dbPath == ":memory:" {
+	if isMem {
 		db.SetMaxOpenConns(1)
 	} else {
-		db.SetMaxOpenConns(12)
-		db.SetMaxIdleConns(4)
+		db.SetMaxOpenConns(16)
+		db.SetMaxIdleConns(8)
 	}
 	if err := db.Ping(); err != nil {
 		db.Close()

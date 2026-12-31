@@ -148,7 +148,15 @@ const GENRE_PAIR_BLOCKS = [
   { title: "Ngôn tình · Văn học", match: "Ngôn tình" },
 ];
 
-function BookThumb({ book, className }: { book: Book; className: string }) {
+function BookThumb({
+  book,
+  className,
+  priority = false,
+}: {
+  book: Book;
+  className: string;
+  priority?: boolean;
+}) {
   return (
     <div className={className}>
       <BookCover
@@ -156,6 +164,7 @@ function BookThumb({ book, className }: { book: Book; className: string }) {
         author={book.author}
         genre={book.genre}
         coverUrl={book.cover}
+        priority={priority}
       />
     </div>
   );
@@ -178,28 +187,35 @@ function useLastLibraryCount(scope: string, live: number | undefined) {
 export function LandingPage(_props: PageProps) {
   const isMobile = useIsMobileViewport();
   const { t, tGenre } = useI18n();
-  const { data: homeData } = useHomeShelves();
-  const { data: loadedBooks, error: booksError } = useBooks();
+  const { data: homeData, error: homeError } = useHomeShelves();
+  // Only fetch fallback /api/books in demo mode or if /api/home failed (saves 1 redundant API request on every visit!)
+  const needFallbackBooks = demo || Boolean(homeError);
+  const { data: loadedBooks, error: fallbackError } = useData<Book[]>(
+    needFallbackBooks ? (demo ? "/stories.json" : base + "/api/books") : "",
+  );
   const home: HomeShelves | undefined = homeData;
+  const booksError = home?.featured?.length ? undefined : (fallbackError || homeError);
   const books =
     home?.featured && home.featured.length > 0
       ? home.featured
       : (loadedBooks ?? []);
-  const stats = useData<{
+  // /api/home already embeds stats; only call /api/stats separately if missing!
+  const fallbackStats = useData<{
     total: number;
     multiSource: number;
     completed: number;
     genres: Record<string, number>;
-  }>(demo ? "" : base + "/api/stats");
+  }>(!demo && home && !home.stats ? base + "/api/stats" : !demo && homeError ? base + "/api/stats" : "");
+  const statsData = home?.stats ?? fallbackStats.data;
   const libraryTotal = useLastLibraryCount(
     "all",
-    demo ? loadedBooks?.length : stats.data?.total,
+    demo ? loadedBooks?.length : statsData?.total,
   );
-  const genreCounts = stats.data?.genres ?? {};
+  const genreCounts = statsData?.genres ?? {};
   const totals: Record<string, number | undefined> = {
     "Tất cả": libraryTotal,
-    "Đa nguồn": stats.data?.multiSource,
-    "Hoàn thành": stats.data?.completed,
+    "Đa nguồn": statsData?.multiSource,
+    "Hoàn thành": statsData?.completed,
   };
   for (const item of GENRE_SIDEBAR) {
     if (item.slug) {
@@ -213,9 +229,22 @@ export function LandingPage(_props: PageProps) {
   const [policy, setPolicy] = useState<SystemPolicy | null>(null);
 
   useEffect(() => {
-    fetchPolicy()
-      .then(setPolicy)
-      .catch(() => {});
+    // Defer non-critical footer compliance counter until browser idle so Hero LCP gets 100% bandwidth
+    const run = () => {
+      fetchPolicy()
+        .then(setPolicy)
+        .catch(() => {});
+    };
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof w.requestIdleCallback === "function") {
+      const id = w.requestIdleCallback(run, { timeout: 1500 });
+      return () => w.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(run, 800);
+    return () => clearTimeout(timer);
   }, []);
 
   const heroBooks = useMemo(
@@ -519,7 +548,7 @@ function AuthorPortrait({ name }: { name: string }) {
                       {activeHero.author} · {formatChLong(activeHero.total)}
                     </div>
                   </div>
-                  <BookThumb book={activeHero} className="qd-slide-cover" />
+                  <BookThumb book={activeHero} className="qd-slide-cover" priority />
                 </a>
               ) : (
                 <div className="qd-sk-hero" aria-hidden="true">
