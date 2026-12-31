@@ -225,6 +225,7 @@ type ObsSummary = {
     hostMemTotal: number;
     hostMemAvail: number;
     cgroupMemUsed: number;
+    cgroupFileCache?: number;
     cgroupMemMax: number;
     heapAlloc: number;
     heapInuse: number;
@@ -1763,13 +1764,19 @@ export function ObservabilityPanel({
               </div>
               <div className="ht-stat-list">
                 <div>
-                  <span>Container RSS / Limit</span>
+                  <span>Container Working RAM / Limit</span>
                   <b>
                     {data.infra.cgroupMemUsed > 0
                       ? `${fmtBytes(data.infra.cgroupMemUsed)} / ${fmtBytes(data.infra.cgroupMemMax)}`
                       : `${fmtBytes(data.infra.memSys)} (Go Sys)`}
                   </b>
                 </div>
+                {(data.infra.cgroupFileCache || 0) > 0 && (
+                  <div>
+                    <span>OS Page Cache (SQLite mmap · tự thu hồi)</span>
+                    <b>{fmtBytes(data.infra.cgroupFileCache)}</b>
+                  </div>
+                )}
                 <div>
                   <span>Go Heap Alloc / Inuse / Sys</span>
                   <b>
