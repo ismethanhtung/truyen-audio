@@ -543,7 +543,7 @@ func quarantineNovelAuto(ctx context.Context, db *sql.DB, novelID int64, origTit
 			WHERE NOT EXISTS (SELECT 1 FROM rights_blacklist WHERE novel_id=? AND status IN ('blocked','quarantined'))`,
 			novelID, cut(origTitle, 250), cut(title, 250), holder, dbReason, ts, novelID)
 	}
-	invalidateRightsCache()
+	addRightsCacheEntry(db, novelID, origTitle, title, holder, "")
 	invalidateCatalogCaches()
 }
 
@@ -578,32 +578,60 @@ type rightsBlockEntry struct {
 
 var rightsMemCache struct {
 	sync.RWMutex
-	db       *sql.DB
-	loadedAt time.Time
-	byID     map[int64]rightsBlockEntry
-	byOrig   map[string]rightsBlockEntry
-	byTitle  map[string]rightsBlockEntry
+	db         *sql.DB
+	loadedAt   time.Time
+	refreshing bool
+	byID       map[int64]rightsBlockEntry
+	byOrig     map[string]rightsBlockEntry
+	byTitle    map[string]rightsBlockEntry
 }
+
+var rightsLoadMu sync.Mutex
 
 func invalidateRightsCache() {
 	rightsMemCache.Lock()
 	rightsMemCache.loadedAt = time.Time{}
+	rightsMemCache.refreshing = false
 	rightsMemCache.Unlock()
 }
 
-func ensureRightsCache(ctx context.Context, db *sql.DB) {
+// addRightsCacheEntry updates the in-RAM rights_blacklist cache in O(1) without wiping
+// 73,000+ rows or triggering a synchronous SQLite scan + GC storm on user searches!
+func addRightsCacheEntry(db *sql.DB, novelID int64, origTitle, title, holder, officialURL string) {
 	if db == nil {
 		return
 	}
-	rightsMemCache.RLock()
-	fresh := rightsMemCache.db == db && !rightsMemCache.loadedAt.IsZero() && time.Since(rightsMemCache.loadedAt) < 30*time.Second
-	rightsMemCache.RUnlock()
-	if fresh {
-		return
+	ent := rightsBlockEntry{holder: holder, officialURL: officialURL}
+	rightsMemCache.Lock()
+	if rightsMemCache.db == db && !rightsMemCache.loadedAt.IsZero() {
+		if novelID > 0 {
+			rightsMemCache.byID[novelID] = ent
+		}
+		if o := strings.TrimSpace(origTitle); o != "" {
+			rightsMemCache.byOrig[o] = ent
+		}
+		if t := strings.ToLower(strings.TrimSpace(title)); t != "" {
+			rightsMemCache.byTitle[t] = ent
+		}
 	}
-	var holderCol, urlCol string
-	_ = holderCol
-	_ = urlCol
+	rightsMemCache.Unlock()
+	if novelID > 0 {
+		globalSearchMeta.markBlocked(db, novelID)
+	}
+}
+
+func loadRightsCacheFromDB(ctx context.Context, db *sql.DB) bool {
+	rightsLoadMu.Lock()
+	defer rightsLoadMu.Unlock()
+
+	// Double-check after acquiring singleflight lock so concurrent goroutines never stampede!
+	rightsMemCache.RLock()
+	if rightsMemCache.db == db && !rightsMemCache.loadedAt.IsZero() && time.Since(rightsMemCache.loadedAt) < 30*time.Minute {
+		rightsMemCache.RUnlock()
+		return true
+	}
+	rightsMemCache.RUnlock()
+
 	// Fast check: in unit tests that only mock the point-lookup query, fall back gracefully if full load fails
 	rs, err := db.QueryContext(ctx, `
 		SELECT COALESCE(novel_id, 0), COALESCE(original_title, ''), COALESCE(title, ''),
@@ -611,12 +639,12 @@ func ensureRightsCache(ctx context.Context, db *sql.DB) {
 		FROM rights_blacklist
 		WHERE status IN ('quarantined','blocked')`)
 	if err != nil {
-		return
+		return false
 	}
 	defer rs.Close()
-	byID := make(map[int64]rightsBlockEntry)
-	byOrig := make(map[string]rightsBlockEntry)
-	byTitle := make(map[string]rightsBlockEntry)
+	byID := make(map[int64]rightsBlockEntry, 1024)
+	byOrig := make(map[string]rightsBlockEntry, 1024)
+	byTitle := make(map[string]rightsBlockEntry, 1024)
 	for rs.Next() {
 		var nid int64
 		var orig, tit, holder, urlStr string
@@ -634,13 +662,54 @@ func ensureRightsCache(ctx context.Context, db *sql.DB) {
 			byTitle[t] = ent
 		}
 	}
+	if rs.Err() != nil {
+		return false
+	}
+	loadedAt := time.Now()
 	rightsMemCache.Lock()
 	rightsMemCache.db = db
 	rightsMemCache.byID = byID
 	rightsMemCache.byOrig = byOrig
 	rightsMemCache.byTitle = byTitle
-	rightsMemCache.loadedAt = time.Now()
+	rightsMemCache.loadedAt = loadedAt
+	rightsMemCache.refreshing = false
 	rightsMemCache.Unlock()
+	globalSearchMeta.syncBlockedIDs(db, byID, loadedAt)
+	return true
+}
+
+func ensureRightsCache(ctx context.Context, db *sql.DB) {
+	if db == nil {
+		return
+	}
+	rightsMemCache.RLock()
+	loaded := rightsMemCache.db == db && !rightsMemCache.loadedAt.IsZero()
+	if loaded {
+		stale := time.Since(rightsMemCache.loadedAt) >= 30*time.Minute
+		alreadyRefreshing := rightsMemCache.refreshing
+		rightsMemCache.RUnlock()
+		// Non-blocking Stale-While-Revalidate: NEVER stall user searches after initial warm!
+		if stale && !alreadyRefreshing {
+			rightsMemCache.Lock()
+			if !rightsMemCache.refreshing {
+				rightsMemCache.refreshing = true
+				go func() {
+					defer func() {
+						rightsMemCache.Lock()
+						rightsMemCache.refreshing = false
+						rightsMemCache.Unlock()
+					}()
+					bgCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+					defer cancel()
+					loadRightsCacheFromDB(bgCtx, db)
+				}()
+			}
+			rightsMemCache.Unlock()
+		}
+		return
+	}
+	rightsMemCache.RUnlock()
+	loadRightsCacheFromDB(ctx, db)
 }
 
 // Layer 2: Check rights_blacklist by novel_id, original_title, or title in O(1) RAM (0 SQL per book!).
@@ -795,7 +864,7 @@ func handleTakedown(w http.ResponseWriter, r *http.Request, db *sql.DB) {
 			INSERT INTO rights_blacklist(novel_id, original_title, title, rights_holder, reason, official_url, status, created_at)
 			VALUES(?,?,?,?,'copyright_claim',?,'quarantined',?)`,
 			nidArg, origTitle, in.Title, holder, in.OfficialURL, ts)
-		invalidateRightsCache()
+		addRightsCacheEntry(db, in.NovelID, origTitle, in.Title, holder, in.OfficialURL)
 		invalidateCatalogCaches()
 	}
 
@@ -1044,7 +1113,7 @@ func adminAddRightsBlacklist(ctx context.Context, db *sql.DB, novelID int, origT
 		Reason:        "rights",
 		MatchedRule:   reason,
 	}})
-	invalidateRightsCache()
+	addRightsCacheEntry(db, int64(novelID), origTitle, title, holder, officialURL)
 	invalidateCatalogCaches()
 	return object{"ok": true, "message": "Đã đưa tác phẩm vào danh sách đen bản quyền."}, nil
 }

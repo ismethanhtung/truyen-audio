@@ -311,14 +311,17 @@ func prewarmPublicCatalogCaches(db *sql.DB) {
 		idxCtx, idxCancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		ensureRankingScoreIndexes(idxCtx, db)
 		refreshHanVietNormIdxFlag(idxCtx, db)
+		ensureRightsCache(idxCtx, db)
 		ensureSearchMetaLoaded(idxCtx, db)
 		idxCancel()
 
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_, _ = queryLibraryStats(ctx, db)
+		_ = getCachedGenres(ctx, db)
 		_, _ = queryFeaturedBooks(ctx, db)
 		_, _ = queryHomeShelves(ctx, db)
+		prewarmHotSearchTokens(db)
 	}()
 }
 

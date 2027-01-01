@@ -2707,6 +2707,11 @@ func adminObservabilitySummary(ctx context.Context, db *sql.DB, rangeStr string)
 	ftsEntries := len(ftsCacheMap)
 	ftsCacheMu.RUnlock()
 
+	hotTokMu.RLock()
+	hotTokCnt := len(hotTokMap)
+	hotTokMB := math.Round((float64(hotTokBytes)/(1024*1024))*10) / 10
+	hotTokMu.RUnlock()
+
 	tocTitleCacheMu.RLock()
 	tocEntries := len(tocTitleCacheMap)
 	tocTitleCacheMu.RUnlock()
@@ -2744,12 +2749,14 @@ func adminObservabilitySummary(ctx context.Context, db *sql.DB, rangeStr string)
 		"searchMeta": object{
 			"loaded":       smLoaded,
 			"blocks":       smBlocks,
-			"ramMb":        smRamMB,
+			"ramMb":        math.Round((smRamMB+hotTokMB)*10) / 10,
 			"hanvietIndex": hasHanVietNormIdx.Load(),
+			"hotTokens":    hotTokCnt,
+			"hotTokensMb":  hotTokMB,
 		},
 		"ftsCache": object{
 			"entries": ftsEntries,
-			"max":     32,
+			"max":     ftsCacheMaxEntries,
 			"hits":    obs.caches.FTSHits.Load(),
 			"misses":  obs.caches.FTSMisses.Load(),
 			"hitRate": hitRate(obs.caches.FTSHits.Load(), 0, obs.caches.FTSMisses.Load()),

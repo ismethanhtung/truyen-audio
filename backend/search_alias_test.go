@@ -270,3 +270,97 @@ func TestLegacy4ColFTSUpgradeAndSynonymRescue(t *testing.T) {
 		}
 	}
 }
+
+func TestZeroSleepSearchHotTokensAndTopKHeap(t *testing.T) {
+	// 1. Delta-varint round-trip & sorted intersection correctness
+	rawA := []uint32{1, 2, 5, 130, 131, 4099, 99999, 1280001}
+	encA := encodeVarintIDs(rawA)
+	decA := decodeVarintIDs(encA, len(rawA))
+	if len(decA) != len(rawA) {
+		t.Fatalf("varint length mismatch: got %d want %d", len(decA), len(rawA))
+	}
+	for i := range rawA {
+		if decA[i] != rawA[i] {
+			t.Fatalf("varint mismatch at %d: got %d want %d", i, decA[i], rawA[i])
+		}
+	}
+	inter := intersectSortedUint32(rawA, []uint32{2, 130, 500, 4099, 1280001, 2000000})
+	wantInter := []uint32{2, 130, 4099, 1280001}
+	if len(inter) != len(wantInter) {
+		t.Fatalf("intersection mismatch: got %v want %v", inter, wantInter)
+	}
+	for i := range wantInter {
+		if inter[i] != wantInter[i] {
+			t.Fatalf("intersection[%d]: got %d want %d", i, inter[i], wantInter[i])
+		}
+	}
+
+	// 2. End-to-end Top-K heap + hotTokenCache multi-token RAM intersection across 620 novels
+	db, err := openSQLiteDB(":memory:")
+	if err != nil {
+		t.Fatalf("openSQLiteDB: %v", err)
+	}
+	defer db.Close()
+	globalSearchMeta.invalidate()
+	invalidateFTSSearchCache()
+	invalidateRightsCache()
+
+	ctx := context.Background()
+	for i := 1; i <= 620; i++ {
+		title := fmt.Sprintf("Thiên Địa Kiếm Quyết %d", i)
+		orig := fmt.Sprintf("天地剑诀%d", i)
+		if i%3 == 0 {
+			title = fmt.Sprintf("Thiên Tôn Đạo %d", i)
+			orig = fmt.Sprintf("天尊道%d", i)
+		}
+		_, err := db.ExecContext(ctx, `
+			INSERT INTO novels(original_title, original_author, title, author, title_norm, hanviet_norm, author_norm, search_extra, genre, status, best_chapter_count, quality_score, source_count, created_at, updated_at)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			orig, "作者", title, "Tác Giả", normalizeVI(title), normalizeVI(title), "tac gia", "", "Huyền huyễn", "Đang ra",
+			i*2, int64(i*100), 2, 1000, 1000)
+		if err != nil {
+			t.Fatalf("insert novel %d: %v", i, err)
+		}
+	}
+
+	// Single-token search triggers hotTokenCache + Top-K min-heap (620 > 72*2)
+	res1, err := ListUnifiedLibrary(ctx, db, url.Values{"q": {"thiên"}, "sort": {"chapters"}, "limit": {"18"}, "page": {"1"}})
+	if err != nil {
+		t.Fatalf("search thiên failed: %v", err)
+	}
+	if toInt64Any(res1["total"]) != 620 {
+		t.Fatalf("expected 620 total for thiên, got %v", res1["total"])
+	}
+	items1, _ := res1["items"].([]map[string]any)
+	if len(items1) != 18 || toInt64Any(items1[0]["total"]) != 1240 || toInt64Any(items1[1]["total"]) != 1238 {
+		t.Fatalf("Top-K heap order mismatch on page 1: first=%v second=%v", items1[0], items1[1])
+	}
+
+	// Warm second token "địa" then verify multi-token RAM intersection "thiên địa"
+	resDia, err := ListUnifiedLibrary(ctx, db, url.Values{"q": {"địa"}, "sort": {"chapters"}, "limit": {"18"}, "page": {"1"}})
+	if err != nil {
+		t.Fatalf("search địa failed: %v", err)
+	}
+	wantDia := int64(620 - 620/3) // 414 novels
+	if toInt64Any(resDia["total"]) != wantDia {
+		t.Fatalf("expected %d total for địa, got %v", wantDia, resDia["total"])
+	}
+	resBoth, err := ListUnifiedLibrary(ctx, db, url.Values{"q": {"thiên địa"}, "sort": {"chapters"}, "limit": {"18"}, "page": {"1"}})
+	if err != nil {
+		t.Fatalf("search thiên địa failed: %v", err)
+	}
+	if toInt64Any(resBoth["total"]) != wantDia {
+		t.Fatalf("expected %d total for RAM-intersected thiên địa, got %v", wantDia, resBoth["total"])
+	}
+
+	// Verify incremental addRightsCacheEntry blocks a novel immediately without wiping cache
+	topID := toInt64Any(items1[0]["id"])
+	addRightsCacheEntry(db, topID, "天地剑诀620", "Thiên Địa Kiếm Quyết 620", "Test Holder", "")
+	resAfter, err := ListUnifiedLibrary(ctx, db, url.Values{"q": {"thiên"}, "sort": {"chapters"}, "limit": {"18"}, "page": {"1"}})
+	if err != nil {
+		t.Fatalf("search after block failed: %v", err)
+	}
+	if toInt64Any(resAfter["total"]) != 619 {
+		t.Fatalf("expected 619 total after incremental block, got %v", resAfter["total"])
+	}
+}

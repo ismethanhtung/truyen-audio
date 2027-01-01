@@ -112,8 +112,8 @@ func openSQLiteDB(dbPath string) (*sql.DB, error) {
 		sep = "&"
 	}
 	isMem := dbPath == ":memory:" || strings.Contains(dbPath, "mode=memory")
-	cacheKB := "-65536"     // 64 MB B-Tree page cache on production disk DB
-	mmapBytes := "536870912" // 512 MB shared OS page-cache mmap (zero extra physical RSS, avoids pread syscalls)
+	cacheKB := "-65536"        // 64 MB B-Tree page cache on production disk DB
+	mmapBytes := "1073741824" // 1 GB shared OS page-cache mmap (zero extra private RSS; keeps FTS5 index mapped without pread overhead)
 	if isMem {
 		cacheKB = "-8192"
 		mmapBytes = "0"
@@ -652,8 +652,13 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 	ts := now()
 	idByTitle := make(map[string]int64, len(safe))
 	touchedIDs := make(map[int64]struct{}, len(safe))
+	type junshiAdd struct {
+		nid   int64
+		orig  string
+		title string
+	}
+	var junshiAdds []junshiAdd
 	var updatedSources int64
-	junshiBlocked := false
 
 	for _, e := range safe {
 		nt := normalizeOrigTitle(e.OriginalTitle)
@@ -711,7 +716,7 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 		}
 		if isJunshiSection(e.Section) {
 			_, _ = stmtJunshiBlock.ExecContext(ctx, nid, cut(nt, 250), cut(e.Title, 250), ts, nid)
-			junshiBlocked = true
+			junshiAdds = append(junshiAdds, junshiAdd{nid: nid, orig: cut(nt, 250), title: cut(e.Title, 250)})
 		}
 		extID := catalogExternalID(e)
 		res, err := stmtSource.ExecContext(ctx,
@@ -817,11 +822,9 @@ func sqliteBatchUpsertEntries(ctx context.Context, db *sql.DB, safe []catalogEnt
 	for _, ms := range metaSyncs {
 		globalSearchMeta.upsertRow(db, ms.id, ms.genre, ms.status, ms.chapters, ms.srcCount, ms.qs, ms.ts, ms.cs, ms.origLen, 0, ms.titleNorm)
 	}
-	if len(metaSyncs) > 0 {
-		invalidateFTSSearchCache()
-	}
-	if junshiBlocked {
-		invalidateRightsCache()
+	// Update rightsMemCache incrementally in O(1) — NEVER wipe 73k+ rows or flush ftsCache on routine crawler batches!
+	for _, ja := range junshiAdds {
+		addRightsCacheEntry(db, ja.nid, ja.orig, ja.title, "Bộ lọc Thể loại (Quân sự / Lịch sử)", "")
 	}
 	return int64(len(safe)), updatedSources, nil
 }

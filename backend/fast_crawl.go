@@ -541,7 +541,6 @@ func fastBatchUpsertEntries(ctx context.Context, db *sql.DB, entries []catalogEn
 		}
 
 		// 3b. Auto-blacklist archived junshi (Quân sự / Lịch sử) novels so they stay hidden & HTTP 451
-		junshiBlocked := false
 		for _, nt := range origTitles {
 			e := novelMap[nt]
 			if !isJunshiSection(e.Section) {
@@ -557,10 +556,7 @@ func fastBatchUpsertEntries(ctx context.Context, db *sql.DB, entries []catalogEn
 				FROM DUAL
 				WHERE NOT EXISTS (SELECT 1 FROM rights_blacklist WHERE novel_id=? AND status IN ('blocked','quarantined'))`,
 				nid, cut(nt, 250), cut(e.Title, 250), ts, nid)
-			junshiBlocked = true
-		}
-		if junshiBlocked {
-			invalidateRightsCache()
+			addRightsCacheEntry(db, nid, cut(nt, 250), cut(e.Title, 250), "Bộ lọc Thể loại (Quân sự / Lịch sử)", "")
 		}
 
 		// 4. Bulk UPDATE novels.source_count & best_chapter_count for touched IDs

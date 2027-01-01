@@ -217,6 +217,7 @@ func run() error {
 	if app.DB != nil {
 		initObservability(ctx, app.DB)
 		prewarmPublicCatalogCaches(app.DB)
+		startSearchKeepWarmLoop(ctx, app.DB)
 		resumeCrawls(app.DB)
 		startAutoDeltaSyncScheduler(ctx, app.DB)
 		startRankingScheduler(ctx, app.DB)
