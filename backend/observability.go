@@ -2699,7 +2699,7 @@ func adminObservabilitySummary(ctx context.Context, db *sql.DB, rangeStr string)
 	// SearchMeta & RAM caches status
 	globalSearchMeta.mu.RLock()
 	smLoaded := globalSearchMeta.loaded
-	smBlocks := len(globalSearchMeta.blocks)
+	smBlocks := globalSearchMeta.blockCount
 	globalSearchMeta.mu.RUnlock()
 	smRamMB := math.Round((float64(smBlocks*searchMetaBlockSize*20)/(1024*1024))*10) / 10
 

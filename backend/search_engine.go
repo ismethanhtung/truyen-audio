@@ -59,13 +59,13 @@ type searchMetaStore struct {
 	loaded          bool
 	loading         bool
 	blockedSyncedAt time.Time
-	blocks          map[uint32]*[searchMetaBlockSize]novelSearchMeta
+	blocks          []*[searchMetaBlockSize]novelSearchMeta
+	blockCount      int
 	genreToID       map[string]uint8
 	nextGenreID     uint8
 }
 
 var globalSearchMeta = &searchMetaStore{
-	blocks:      make(map[uint32]*[searchMetaBlockSize]novelSearchMeta, 512),
 	genreToID:   make(map[string]uint8, 24),
 	nextGenreID: 1,
 }
@@ -151,11 +151,17 @@ func (s *searchMetaStore) putLocked(id int64, m novelSearchMeta) {
 		return
 	}
 	u := uint32(id)
-	bi := u >> searchMetaBlockShift
+	bi := int(u >> searchMetaBlockShift)
+	if bi >= len(s.blocks) {
+		grown := make([]*[searchMetaBlockSize]novelSearchMeta, bi+64)
+		copy(grown, s.blocks)
+		s.blocks = grown
+	}
 	blk := s.blocks[bi]
 	if blk == nil {
 		blk = new([searchMetaBlockSize]novelSearchMeta)
 		s.blocks[bi] = blk
+		s.blockCount++
 	}
 	blk[u&searchMetaBlockMask] = m
 }
@@ -185,21 +191,24 @@ func (s *searchMetaStore) updateScores(db *sql.DB, id int64, qScore, tScore, cSc
 		return
 	}
 	u := uint32(id)
-	if blk := s.blocks[u>>searchMetaBlockShift]; blk != nil {
-		slot := &blk[u&searchMetaBlockMask]
-		if slot.Flags&smFlagExists != 0 {
-			if qScore > 2147483647 {
-				qScore = 2147483647
+	bi := int(u >> searchMetaBlockShift)
+	if bi < len(s.blocks) {
+		if blk := s.blocks[bi]; blk != nil {
+			slot := &blk[u&searchMetaBlockMask]
+			if slot.Flags&smFlagExists != 0 {
+				if qScore > 2147483647 {
+					qScore = 2147483647
+				}
+				if tScore > 2147483647 {
+					tScore = 2147483647
+				}
+				if cScore > 2147483647 {
+					cScore = 2147483647
+				}
+				slot.QualityScore = int32(qScore)
+				slot.TrendScore = int32(tScore)
+				slot.ClassicScore = int32(cScore)
 			}
-			if tScore > 2147483647 {
-				tScore = 2147483647
-			}
-			if cScore > 2147483647 {
-				cScore = 2147483647
-			}
-			slot.QualityScore = int32(qScore)
-			slot.TrendScore = int32(tScore)
-			slot.ClassicScore = int32(cScore)
 		}
 	}
 	s.mu.Unlock()
@@ -212,10 +221,13 @@ func (s *searchMetaStore) markBlocked(db *sql.DB, id int64) {
 	s.mu.Lock()
 	if s.db == db && s.loaded {
 		u := uint32(id)
-		if blk := s.blocks[u>>searchMetaBlockShift]; blk != nil {
-			slot := &blk[u&searchMetaBlockMask]
-			if slot.Flags&smFlagExists != 0 {
-				slot.Flags |= smFlagBlocked
+		bi := int(u >> searchMetaBlockShift)
+		if bi < len(s.blocks) {
+			if blk := s.blocks[bi]; blk != nil {
+				slot := &blk[u&searchMetaBlockMask]
+				if slot.Flags&smFlagExists != 0 {
+					slot.Flags |= smFlagBlocked
+				}
 			}
 		}
 	}
@@ -229,6 +241,9 @@ func (s *searchMetaStore) syncBlockedIDs(db *sql.DB, byID map[int64]rightsBlockE
 		return
 	}
 	for _, blk := range s.blocks {
+		if blk == nil {
+			continue
+		}
 		for i := range blk {
 			blk[i].Flags &^= smFlagBlocked
 		}
@@ -238,10 +253,13 @@ func (s *searchMetaStore) syncBlockedIDs(db *sql.DB, byID map[int64]rightsBlockE
 			continue
 		}
 		u := uint32(id)
-		if blk := s.blocks[u>>searchMetaBlockShift]; blk != nil {
-			slot := &blk[u&searchMetaBlockMask]
-			if slot.Flags&smFlagExists != 0 {
-				slot.Flags |= smFlagBlocked
+		bi := int(u >> searchMetaBlockShift)
+		if bi < len(s.blocks) {
+			if blk := s.blocks[bi]; blk != nil {
+				slot := &blk[u&searchMetaBlockMask]
+				if slot.Flags&smFlagExists != 0 {
+					slot.Flags |= smFlagBlocked
+				}
 			}
 		}
 	}
@@ -253,7 +271,8 @@ func (s *searchMetaStore) invalidate() {
 	s.mu.Lock()
 	s.db = nil
 	s.loaded = false
-	s.blocks = make(map[uint32]*[searchMetaBlockSize]novelSearchMeta, 64)
+	s.blocks = nil
+	s.blockCount = 0
 	s.genreToID = make(map[string]uint8, 24)
 	s.nextGenreID = 1
 	s.mu.Unlock()
@@ -306,7 +325,8 @@ func ensureSearchMetaLoaded(ctx context.Context, db *sql.DB) bool {
 	defer cancel()
 
 	t0 := time.Now()
-	newBlocks := make(map[uint32]*[searchMetaBlockSize]novelSearchMeta, 512)
+	newBlocks := make([]*[searchMetaBlockSize]novelSearchMeta, 0, 2048)
+	newBlockCnt := 0
 	newGenres := make(map[string]uint8, 24)
 	var nextGID uint8 = 1
 	getGID := func(g string) uint8 {
@@ -351,11 +371,17 @@ func ensureSearchMetaLoaded(ctx context.Context, db *sql.DB) bool {
 			continue
 		}
 		u := uint32(id)
-		bi := u >> searchMetaBlockShift
+		bi := int(u >> searchMetaBlockShift)
+		if bi >= len(newBlocks) {
+			grown := make([]*[searchMetaBlockSize]novelSearchMeta, bi+128)
+			copy(grown, newBlocks)
+			newBlocks = grown
+		}
 		blk := newBlocks[bi]
 		if blk == nil {
 			blk = new([searchMetaBlockSize]novelSearchMeta)
 			newBlocks[bi] = blk
+			newBlockCnt++
 		}
 		blk[u&searchMetaBlockMask] = buildNovelSearchMeta(genre, status, ch, sc, qs, ts, cs, origLen, aud, tPref, getGID(genre))
 		count++
@@ -375,6 +401,7 @@ func ensureSearchMetaLoaded(ctx context.Context, db *sql.DB) bool {
 	globalSearchMeta.mu.Lock()
 	globalSearchMeta.db = db
 	globalSearchMeta.blocks = newBlocks
+	globalSearchMeta.blockCount = newBlockCnt
 	globalSearchMeta.genreToID = newGenres
 	globalSearchMeta.nextGenreID = nextGID
 	globalSearchMeta.loaded = true
@@ -383,7 +410,7 @@ func ensureSearchMetaLoaded(ctx context.Context, db *sql.DB) bool {
 
 	if count >= 10000 {
 		log.Printf("[SearchMeta] Loaded ALL %d novels into %d paged RAM blocks (~%.1f MB) in %s",
-			count, len(newBlocks), float64(len(newBlocks)*searchMetaBlockSize*20)/(1024*1024), time.Since(t0).Round(time.Millisecond))
+			count, newBlockCnt, float64(newBlockCnt*searchMetaBlockSize*20)/(1024*1024), time.Since(t0).Round(time.Millisecond))
 	}
 	// Sync rights_blacklist flags into globalSearchMeta so search hot loop skips map lookups!
 	ensureRightsCache(loadCtx, db)
@@ -919,8 +946,8 @@ func getFTSQueryCandidates(ctx context.Context, db *sql.DB, rawQuery string) (*f
 		cnt = runFTSFull(exactFTS)
 	}
 
-	// 3. Only if exact token match found < 12 novels, expand final >=3-char token with prefix '*'
-	if cnt < 12 {
+	// 3. Only if NO exact title pin was found AND exact token match found < 6 novels, expand final >=3-char token with prefix '*'
+	if len(exactPins) == 0 && cnt < 6 {
 		prefFTS := buildFTS5Query(rawQuery)
 		if prefFTS != "" && prefFTS != exactFTS {
 			cnt += runFTSFull(prefFTS)
@@ -1104,10 +1131,17 @@ func executeSQLiteFullSearch(
 	}
 	total := 0
 	blocks := globalSearchMeta.blocks
+	numBlocks := uint32(len(blocks))
 	checkMapBlocked := len(blockedByID) > 0 && !globalSearchMeta.blockedSyncedAt.Equal(rightsAt)
+	hasExactPins := len(cand.exactPins) > 0
+	hasPrefixPins := len(cand.prefixPins) > 0
 
 	for _, u := range cand.allIDs {
-		blk := blocks[u>>searchMetaBlockShift]
+		bi := u >> searchMetaBlockShift
+		if bi >= numBlocks {
+			continue
+		}
+		blk := blocks[bi]
 		if blk == nil {
 			continue
 		}
@@ -1169,21 +1203,32 @@ func executeSQLiteFullSearch(
 			tier = 0
 			primary = -int64(m.TitleKey)
 		default: // Relevance ("pick" or "")
-			if _, ok := cand.exactPins[u]; ok {
-				if ch > 0 {
-					tier = 0
-				} else {
-					tier = 1
+			if hasExactPins {
+				if _, ok := cand.exactPins[u]; ok {
+					if ch > 0 {
+						tier = 0
+					} else {
+						tier = 1
+					}
+					primary = int64(m.QualityScore)
+					goto pushHit
 				}
-			} else if _, ok := cand.prefixPins[u]; ok {
-				tier = 2
-			} else if ch > 0 {
+			}
+			if hasPrefixPins {
+				if _, ok := cand.prefixPins[u]; ok {
+					tier = 2
+					primary = int64(m.QualityScore)
+					goto pushHit
+				}
+			}
+			if ch > 0 {
 				tier = 3
 			} else {
 				tier = 4
 			}
 			primary = int64(m.QualityScore)
 		}
+	pushHit:
 
 		total++
 		sh := scoredHit{
